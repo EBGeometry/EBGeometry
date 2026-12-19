@@ -58,6 +58,8 @@ CPUs and GPUs, from the same code, with no dependencies.
 * [The examples](https://ebgeometry.github.io/EBGeometry/Examples.html): short programs that build on each other, each with
   a page ([`Examples/`](Examples/README.md)).
 * [The API reference](https://ebgeometry.github.io/EBGeometry/doxygen/html/index.html): every class and function.
+* [The benchmarks](https://ebgeometry.github.io/EBGeometry-benchmarks/): EBGeometry beside other open-source libraries on
+  the queries they share, measured on contributors' machines.
 
 ## Help, contributing and citing
 

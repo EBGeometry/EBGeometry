@@ -82,6 +82,7 @@ html_theme_options = {
         {'title': 'Download', 'url': 'TryTheStudio'},
         {'title': 'Examples', 'url': 'Examples'},
         {'title': 'API reference', 'url': 'doxygen/html/index'},
+        {'title': 'Benchmarks', 'url': 'https://ebgeometry.github.io/EBGeometry-benchmarks/'},
     ],
 }
 
