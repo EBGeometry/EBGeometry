@@ -89,34 +89,28 @@ caption "A click picks a surface: the wall of the hole" 4.5
 click frame 0.53 0.43
 wait 3.5
 
-# A section plane across the body, the side cut away ghosted, with the distance field and its lines of equal distance
-# drawn on the cut; then the plane moved through the body in steps (while it moves, the studio draws a coarse preview).
+# A section plane across the body, both sides kept and the cut's lines of equal distance drawn; the plane rolled
+# towards the camera (Ctrl + wheel), the side towards the camera then taken away, and the plane rolled back to the
+# middle.
 click "7/mode"
-caption "A section plane: the distance field on the cut, with lines of equal distance" 7
+caption "A section plane: the distance field on the cut, with lines of equal distance" 6
 click "Plane"
-click "Across z"
-wait 0.6
+click "Across z" 0.4
 click "Keep the other side"
-wait 1.0
 click "Removed side"
-click "Ghosted"
-wait 1.0
+click "Solid" 0.4
 click "Lines of equal distance"
-click "Fine"
-wait 1.5
-caption "The plane moved through the body" 9
-drag "Offset" to window 0.0955 0.142 0.5
+click "Fine" 0.4
 wait 1.0
-drag "Offset" to window 0.0955 0.142 0.5
-wait 1.0
-drag "Offset" to window 0.0955 0.142 0.5
-wait 1.4
-drag "Offset" to window 0.0565 0.142 0.5
-wait 1.0
-drag "Offset" to window 0.0565 0.142 0.5
-wait 1.0
-drag "Offset" to window 0.0565 0.142 0.5
-wait 2.5
+caption "Ctrl + wheel: the plane towards the camera" 3
+wheel frame 0.25 0.50 -8 ctrl 2.0
+wait 0.6
+caption "The side towards the camera taken away, and the plane back to the middle" 6
+click "Removed side"
+click "Left out" 0.4
+wait 0.8
+wheel frame 0.25 0.50 8 ctrl 2.0
+wait 1.2
 
 # The plane taken away, and the shaded body colored by its surface's normal, turned once more.
 caption "Shaded, colored by the surface's normal" 7
@@ -127,6 +121,4 @@ click "##color by"
 click "Normal"
 wait 1.5
 drag frame 0.45 0.85 to frame 0.38 0.83 1.6
-wait 1.2
-drag frame 0.38 0.85 to frame 0.45 0.83 1.6
-wait 3.0
+wait 2.0

@@ -19,6 +19,9 @@
 //   move TARGET [SECONDS]            the pointer to a target
 //   click TARGET [ctrl] [SECONDS]    the pointer to a target, then a left click (with Ctrl held)
 //   drag TARGET to TARGET [SECONDS]  a left drag from one target to the other
+//   wheel TARGET STEPS [ctrl] [shift] [SECONDS]
+//                                    the wheel rolled at a target, STEPS notches (up when positive, down when
+//                                    negative) spread over SECONDS, with Ctrl or Shift held
 //   key NAME [ctrl] [shift]          a key pressed and released: a letter, a digit, enter, escape, tab or backspace
 //   type "TEXT"                      the text typed into the field with the focus, replacing what is there
 //   file "PATH"                      the answer to the next file dialog (the dialog itself is not shown)
@@ -106,6 +109,7 @@ public:
       Move,
       Click,
       Drag,
+      Wheel,
       Key,
       Type,
       File,
@@ -120,7 +124,8 @@ public:
     bool        m_ctrl    = false;
     bool        m_shift   = false;
     std::string m_text;
-    int         m_line = 0;
+    int         m_notches = 0;
+    int         m_line    = 0;
   };
 
   // Read a script; false, with the reason, when it does not read.
@@ -202,6 +207,28 @@ public:
         while (words >> word) {
           if (word == "ctrl") {
             step.m_ctrl = true;
+          }
+          else if (!number_(word, step.m_seconds)) {
+            return bad("unknown word '" + word + "'");
+          }
+        }
+      }
+      else if (verb == "wheel") {
+        step.m_kind    = Step::Kind::Wheel;
+        step.m_seconds = 0.6;
+
+        if (!readTarget(words, step.m_from) || !(words >> step.m_notches) || step.m_notches == 0) {
+          return bad("wheel takes a target and the notches rolled, not 0");
+        }
+
+        std::string word;
+
+        while (words >> word) {
+          if (word == "ctrl") {
+            step.m_ctrl = true;
+          }
+          else if (word == "shift") {
+            step.m_shift = true;
           }
           else if (!number_(word, step.m_seconds)) {
             return bad("unknown word '" + word + "'");
@@ -877,9 +904,21 @@ private:
   void
   holdCtrl(const bool a_down)
   {
-    SDL_SetModState(a_down ? KMOD_LCTRL : KMOD_NONE);
+    this->holdModifiers(KMOD_LCTRL, a_down);
+  }
 
-    this->push(keyEvent(a_down, SDLK_LCTRL, a_down ? Uint16(KMOD_LCTRL) : Uint16(KMOD_NONE)));
+  // Ctrl and Shift (those in a_mods) held, or let go, likewise.
+  void
+  holdModifiers(const Uint16 a_mods, const bool a_down)
+  {
+    SDL_SetModState(a_down ? SDL_Keymod(a_mods) : KMOD_NONE);
+
+    if ((a_mods & KMOD_LCTRL) != 0) {
+      this->push(keyEvent(a_down, SDLK_LCTRL, a_down ? a_mods : Uint16(KMOD_NONE)));
+    }
+    if ((a_mods & KMOD_LSHIFT) != 0) {
+      this->push(keyEvent(a_down, SDLK_LSHIFT, a_down ? a_mods : Uint16(KMOD_NONE)));
+    }
   }
 
   // The step under way, or the next one, played on to the time now; false when it waits for a later frame.
@@ -902,7 +941,8 @@ private:
     // A step's targets are found when it starts, among the items last drawn; an item not drawn yet (a menu opening) is
     // waited for, a while.
     if (!m_started) {
-      if (step.m_kind == Step::Kind::Move || step.m_kind == Step::Kind::Click || step.m_kind == Step::Kind::Drag) {
+      if (step.m_kind == Step::Kind::Move || step.m_kind == Step::Kind::Click || step.m_kind == Step::Kind::Drag ||
+          step.m_kind == Step::Kind::Wheel) {
         if (!this->where(step.m_from, m_to) || (step.m_kind == Step::Kind::Drag && !this->where(step.m_to, m_dragTo))) {
           if (elapsed > 3.0) {
             m_error = "line " + std::to_string(step.m_line) + ": no item '" +
@@ -997,6 +1037,58 @@ private:
         if (done) {
           this->button(false, m_dragTo);
         }
+      }
+
+      break;
+    }
+    case Step::Kind::Wheel: {
+      // To the target; the modifiers held, the notches rolled one at a time, evenly, and the modifiers let go.
+      const double reach = 0.5;
+      const Uint16 mods  = Uint16((step.m_ctrl ? KMOD_LCTRL : 0) | (step.m_shift ? KMOD_LSHIFT : 0));
+      const int    total = step.m_notches < 0 ? -step.m_notches : step.m_notches;
+
+      if (elapsed < reach) {
+        this->moveTo(lerp(m_moveFrom, m_to, ease(elapsed / reach)));
+
+        done = false;
+
+        break;
+      }
+
+      if (m_rolled == 0 && !m_holding) {
+        this->moveTo(m_to);
+        this->holdModifiers(mods, true);
+
+        m_holding = true;
+      }
+
+      const double share = (elapsed - reach) / step.m_seconds;
+      const int    due   = share >= 1.0 ? total : 1 + int(share * double(total - 1));
+
+      for (; m_rolled < due; m_rolled++) {
+        SDL_Event event{};
+
+        event.type            = SDL_MOUSEWHEEL;
+        event.wheel.y         = step.m_notches < 0 ? -1 : 1;
+        event.wheel.direction = SDL_MOUSEWHEEL_NORMAL;
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+        event.wheel.preciseY = float(event.wheel.y);
+#endif
+#if SDL_VERSION_ATLEAST(2, 26, 0)
+        event.wheel.mouseX = int(std::lround(m_to.x));
+        event.wheel.mouseY = int(std::lround(m_to.y));
+#endif
+
+        this->push(event);
+      }
+
+      done = m_rolled >= total && elapsed >= reach + step.m_seconds + 0.1;
+
+      if (done) {
+        this->holdModifiers(mods, false);
+
+        m_rolled  = 0;
+        m_holding = false;
       }
 
       break;
@@ -1096,6 +1188,8 @@ private:
   size_t            m_next     = 0;
   bool              m_started  = false;
   bool              m_finished = false;
+  int               m_rolled   = 0;
+  bool              m_holding  = false;
   std::string       m_error;
 
   Clock::time_point m_begin  = Clock::now();

@@ -15,8 +15,9 @@ a model in a window and draws it with the library's renderer. Nothing to compile
                aria-label="A session in the studio: a mesh read from a file, a hole drilled through it, other views, the render on the CPU and on the GPU, the hole's wall picked, a section plane with lines of equal distance, and the body colored by its normal"></video>
         <figcaption>A session in the studio: a mesh read from a file, a cylinder typed in and subtracted from it, the
         same model in X-ray and as the ray tracer's cost per pixel, the render on the CPU and on the GPU, the wall of the
-        hole picked, and a section plane moved through the body, with the distance field and its lines of equal distance
-        on the cut, and the body colored by its surface's normal. The Stanford Armadillo, from the
+        hole picked, a section plane with the distance field and its lines of equal distance on the cut, rolled towards
+        the camera and back with the near side cut away, and the body colored by its surface's normal. The Stanford
+        Armadillo, from the
         <a href="http://graphics.stanford.edu/data/3Dscanrep/">Stanford 3D Scanning Repository</a>.</figcaption>
       </figure>
 
