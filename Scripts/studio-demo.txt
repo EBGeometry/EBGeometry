@@ -21,11 +21,14 @@ wait 0.6
 click "Create"#2
 wait 1.5
 
-# The armadillo seen from its front (the second press of Front turns the camera round), and a cylinder through its
-# body, typed into the creator's form.
+# The armadillo seen from its front (the second press of Front turns the camera round), turned about 30 degrees so
+# that the hole is seen in depth (a drag over the background orbits by 0.4 degrees a pixel), and a cylinder through
+# its body, typed into the creator's form.
 click "Front"
 wait 0.4
 click "Front"
+wait 0.4
+drag frame 0.12 0.50 to frame 0.18 0.50 1.0
 wait 0.6
 caption "A cylinder through it, typed in" 5
 click "cylinder/tile"
