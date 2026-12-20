@@ -27,6 +27,15 @@ CPUs and GPUs, from the same code, with no dependencies.
 * **[Try it in the studio](https://ebgeometry.github.io/EBGeometry/TryTheStudio.html):**
   [download ebgstudio](https://github.com/EBGeometry/EBGeometry/releases/latest) for Linux (x86-64) or Windows (x64), unpack
   it and open one of the models it comes with. Nothing to compile.
+
+<p align="center">
+   <img src="https://github.com/EBGeometry/EBGeometry/releases/download/media/studio_demo.gif" width="800" alt="A session in the studio: a mesh read from a file, a hole drilled through it, other views, the render on the CPU and on the GPU, and the hole's wall picked"/>
+   <br/>
+   <sub>A session in the studio: a mesh read from a file, a cylinder typed in and subtracted from it, other views, the
+   render on the CPU and on the GPU, and the wall of the hole picked. The Stanford Armadillo, from the
+   <a href="http://graphics.stanford.edu/data/3Dscanrep/">Stanford 3D Scanning Repository</a>.</sub>
+</p>
+
 * **[Use it in code](https://ebgeometry.github.io/EBGeometry/Quickstart.html):** include `EBGeometry.hpp` and compile with
   C++17; nothing to build or link. The first example:
 

@@ -42,6 +42,14 @@ jobs:
         run: |
           Scripts/build-doc-figures.sh
 
+      # The studio's animation is an asset of the media release, not a file in the repository (see
+      # Scripts/record-studio-demo.sh); it is served from the site itself, as a video.
+      - name: Download the studio's animation
+        working-directory: ${{ github.workspace }}
+        run: |
+          curl -fsSL --retry 3 -o Docs/Sphinx/source/_static/studio_demo.mp4 \
+            https://github.com/EBGeometry/EBGeometry/releases/download/media/studio_demo.mp4
+
       - name: Build HTML documentation
         working-directory: ${{ github.workspace }}/Docs/Sphinx
         run: |

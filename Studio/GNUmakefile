@@ -78,7 +78,9 @@ PFD_URL := https://raw.githubusercontent.com/samhocevar/portable-file-dialogs/c1
 PFD_SHA := 5cb1e6e63af588a274c676519be4cd763ce77904632c58a5b1393b438d1c7c6a
 
 ifeq ($(VIEWER),SDL2)
-  CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends -I_deps/pfd
+  # IMGUI_ENABLE_TEST_ENGINE: ImGui's item hooks, which a demo's script finds the panes' items by (Demo.hpp), defined
+  # alike for ImGui's sources and the studio's.
+  CXXFLAGS += -DEBGEOMETRY_VIEWER_SDL2 -DIMGUI_ENABLE_TEST_ENGINE $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends -I_deps/pfd
   LDLIBS   += $(shell sdl2-config --libs)
   ifeq ($(GPU),CUDA)
     CXXFLAGS += -DSDL_DISABLE_IMMINTRIN_H
@@ -108,7 +110,7 @@ JOBS    ?= 7
 LIBRARY  := $(wildcard $(EBGEOMETRY_HOME)/EBGeometry.hpp $(EBGEOMETRY_HOME)/Source/*.hpp)
 SETTINGS := $(CXX) $(CXXFLAGS) $(DEFINES) $(LDLIBS)
 $(shell printf '%s\n' '$(SETTINGS)' | cmp -s - .build-flags || printf '%s\n' '$(SETTINGS)' > .build-flags)
-DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp Theme.hpp Document.hpp LineEndings.hpp) \
+DEPENDS  := .build-flags $(LIBRARY) $(wildcard Window.hpp Panels.hpp Creator.hpp Demo.hpp Theme.hpp Document.hpp LineEndings.hpp) \
             $(if $(IMGUI_OBJECTS),$(IMGUI_DIR)/imgui.h _deps/pfd/portable-file-dialogs.h)
 
 ifeq ($(GPU),CUDA)
@@ -144,8 +146,8 @@ _deps/ebgstudio-resources.o: ebgstudio.rc ebgstudio.manifest
 $(IMGUI_DIR)/imgui.h:
 	git clone --quiet --depth 1 --branch $(IMGUI_TAG) https://github.com/ocornut/imgui.git $(IMGUI_DIR)
 
-_deps/imgui-%.o: $(IMGUI_DIR)/imgui.h
-	$(HOSTCXX) -std=c++17 -O2 $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends -c \
+_deps/imgui-%.o: $(IMGUI_DIR)/imgui.h GNUmakefile
+	$(HOSTCXX) -std=c++17 -O2 -DIMGUI_ENABLE_TEST_ENGINE $(shell sdl2-config --cflags) -I$(IMGUI_DIR) -I$(IMGUI_DIR)/backends -c \
 	  $(firstword $(wildcard $(IMGUI_DIR)/$*.cpp $(IMGUI_DIR)/backends/$*.cpp)) -o $@
 
 # The fonts: fetched once and checked, then turned into C arrays by ImGui's own tool (made extern: a const array at

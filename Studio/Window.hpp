@@ -33,6 +33,7 @@
 #include "imgui_impl_sdlrenderer2.h"
 
 #include "Creator.hpp"
+#include "Demo.hpp"
 #include "EBGeometry.hpp"
 #include "Panels.hpp"
 #include "Source/EBGeometry_LanguageEdit.hpp"
@@ -50,9 +51,9 @@ namespace Studio {
 class Window
 {
 public:
-  // Open a window over most of the screen, or of a size in screen units when the screen's is unknown; ok() says
-  // whether it opened.
-  Window(const int a_width, const int a_height)
+  // Open a window over most of the screen, or of a size in screen units when the screen's is unknown (always, with
+  // a_exact: a demo's recording); ok() says whether it opened.
+  Window(const int a_width, const int a_height, const bool a_exact = false)
   {
     SDL_SetMainReady();
 
@@ -68,7 +69,7 @@ public:
     int      height = a_height;
     SDL_Rect usable{};
 
-    if (SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0) {
+    if (!a_exact && SDL_GetDisplayUsableBounds(0, &usable) == 0 && usable.w > 0 && usable.h > 0) {
       width  = int(0.85F * float(usable.w));
       height = int(0.85F * float(usable.h));
     }
@@ -249,6 +250,8 @@ public:
     m_title.clear();
 
     while (!m_quit) {
+      this->demoFeed();
+
       SDL_Event event;
 
       bool got = SDL_WaitEventTimeout(&event, 50) != 0;
@@ -289,6 +292,7 @@ public:
 
       ImGui_ImplSDLRenderer2_NewFrame();
       ImGui_ImplSDL2_NewFrame();
+      this->demoNewFrame();
       ImGui::NewFrame();
 
       if (ImGui::BeginMainMenuBar()) {
@@ -365,6 +369,7 @@ public:
 
       ImGui::End();
 
+      this->demoOverlay();
       ImGui::Render();
 
       const ImVec4 behind = ImGui::GetStyle().Colors[ImGuiCol_WindowBg];
@@ -376,6 +381,7 @@ public:
 
       ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), m_screen);
 
+      this->demoCapture();
       SDL_RenderPresent(m_screen);
     }
 
@@ -387,6 +393,22 @@ public:
   ok() const noexcept
   {
     return m_ok;
+  }
+
+  // Play a scripted session in the window (see Demo.hpp); the window closes when it ends.
+  void
+  play(Demo& a_demo)
+  {
+    m_demo = &a_demo;
+
+    a_demo.start();
+  }
+
+  // Whether the demo played to its end (true without a demo).
+  bool
+  demoPlayed() const noexcept
+  {
+    return m_demo == nullptr || (m_demo->finished() && m_demo->error().empty());
   }
 
   // Run a viewer in the window until it closes (false) or the hooks ask to reload (true).
@@ -483,6 +505,8 @@ public:
       if (a_hooks.m_reload && a_hooks.m_reload()) {
         return true;
       }
+
+      this->demoFeed();
 
       // Wait a little for the first event, then take every one that is queued.
       SDL_Event event;
@@ -801,6 +825,7 @@ public:
 
       ImGui_ImplSDLRenderer2_NewFrame();
       ImGui_ImplSDL2_NewFrame();
+      this->demoNewFrame();
       ImGui::NewFrame();
 
       m_panes = &a_model;
@@ -848,6 +873,7 @@ public:
         ImGui::End();
       }
 
+      this->demoOverlay();
       ImGui::Render();
 
       // The viewer renders at the size of the space the panes leave the frame.
@@ -862,6 +888,7 @@ public:
 
       ImGui_ImplSDLRenderer2_RenderDrawData(ImGui::GetDrawData(), m_screen);
 
+      this->demoCapture();
       SDL_RenderPresent(m_screen);
 
       // The title: the model's name. The program's notes (what was written, why not) go to the messages.
@@ -3045,8 +3072,11 @@ private:
   bool
   startMeshForm()
   {
+    std::string                    answer;
     const std::vector<std::string> chosen =
-      pfd::open_file("A mesh", this->folder(), {"Meshes", "*.stl *.ply *.obj *.vtk", "All files", "*"}).result();
+      this->demoFile(answer)
+        ? std::vector<std::string>{answer}
+        : pfd::open_file("A mesh", this->folder(), {"Meshes", "*.stl *.ply *.obj *.vtk", "All files", "*"}).result();
 
     if (chosen.empty()) {
       return false;
@@ -6230,9 +6260,12 @@ private:
       break;
     }
     case Then::Open: {
+      std::string                    answer;
       const std::vector<std::string> chosen =
-        pfd::open_file("Open a model", this->folder(), {"EBGeometry models (.ebg)", "*.ebg", "All files", "*"})
-          .result();
+        this->demoFile(answer)
+          ? std::vector<std::string>{answer}
+          : pfd::open_file("Open a model", this->folder(), {"EBGeometry models (.ebg)", "*.ebg", "All files", "*"})
+              .result();
 
       if (!chosen.empty()) {
         m_session->m_request     = Request::Open;
@@ -6304,10 +6337,13 @@ private:
   {
     this->flushEdit();
 
-    const std::string path = pfd::save_file("Save the model as",
-                                            m_session->m_document.path(),
-                                            {"EBGeometry models (.ebg)", "*.ebg", "All files", "*"})
-                               .result();
+    std::string       answer;
+    const std::string path = this->demoFile(answer)
+                               ? answer
+                               : pfd::save_file("Save the model as",
+                                                m_session->m_document.path(),
+                                                {"EBGeometry models (.ebg)", "*.ebg", "All files", "*"})
+                                   .result();
 
     if (path.empty()) {
       return false;
@@ -6622,6 +6658,57 @@ private:
     ImGui::End();
   }
 
+  // The demo's part of each frame (nothing without one): its input, its items, its overlay, its recording, and the
+  // window closed when it ends or fails.
+  void
+  demoFeed()
+  {
+    if (m_demo != nullptr) {
+      m_demo->feed(m_window, m_frameAt, m_frameSize);
+    }
+  }
+
+  void
+  demoNewFrame()
+  {
+    if (m_demo != nullptr) {
+      m_demo->newFrame();
+    }
+  }
+
+  void
+  demoOverlay() const
+  {
+    if (m_demo != nullptr) {
+      m_demo->overlay();
+    }
+  }
+
+  void
+  demoCapture()
+  {
+    if (m_demo == nullptr) {
+      return;
+    }
+
+    m_demo->capture(m_screen);
+
+    if (!m_demo->error().empty()) {
+      std::printf("ebgstudio: the demo stopped: %s\n", m_demo->error().c_str());
+    }
+    if (m_demo->finished() || !m_demo->error().empty()) {
+      m_quit = true;
+    }
+  }
+
+  // The demo's answer to a file dialog, if it gives one.
+  bool
+  demoFile(std::string& a_path)
+  {
+    return m_demo != nullptr && m_demo->fileAnswer(a_path);
+  }
+
+  Demo*                    m_demo   = nullptr;
   SDL_Window*              m_window = nullptr;
   SDL_Renderer*            m_screen = nullptr;
   SDL_Texture*             m_frame  = nullptr;

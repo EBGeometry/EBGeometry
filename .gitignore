@@ -37,6 +37,9 @@ Docs/Sphinx/source/_static/**/*.png
 /clang-tidy.log
 __pycache__/
 
+# The studio's animation, recorded by Scripts/record-studio-demo.sh: kept as assets of the media release, not in git.
+Docs/Sphinx/source/_static/studio_demo.*
+
 # ebgstudio built in Studio/ with its GNUmakefile.
 Studio/ebgstudio
 Studio/*.o

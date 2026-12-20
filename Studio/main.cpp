@@ -93,6 +93,9 @@ commands:
                                                    the GPU in a GPU build)
   view    MODEL [--explode F]                      the viewer (as ebgstudio MODEL); --explode opens it with
                                                    the regions moved apart by F (Ctrl + E in the window)
+          [MODEL] --demo SCRIPT [--record FILE]    the window playing a scripted session (see Demo.hpp), recorded
+                                                   into an MP4 file through ffmpeg; the documentation's
+                                                   animation of the studio (Scripts/record-studio-demo.sh)
 
 options of every command:
   -D NAME=VALUE                                    a value for a param, written as in a file
@@ -114,6 +117,8 @@ struct Options
   uint32_t                 m_width      = 960;
   uint32_t                 m_height     = 960;
   double                   m_explode    = 0.0;
+  std::string              m_demo;
+  std::string              m_record;
 };
 
 // Stop with a message and the usage.
@@ -137,19 +142,20 @@ parseArguments(const int a_argc, char** a_argv)
     return options;
   }
 
-  // A first word that is no command is the model, opened in the viewer.
+  // A first word that is no command is the model, opened in the viewer; an option first, the window with no model.
   const std::string first = a_argv[1];
   const bool        command =
     first == "check" || first == "print" || first == "params" || first == "render" || first == "view";
+  const bool noModel = !command && first.rfind("--", 0) == 0;
 
   if (command && a_argc < 3) {
     fail("no model");
   }
 
   options.m_command = command ? first : "view";
-  options.m_model   = command ? a_argv[2] : first;
+  options.m_model   = command ? a_argv[2] : (noModel ? std::string() : first);
 
-  for (int i = command ? 3 : 2; i < a_argc; i++) {
+  for (int i = command ? 3 : (noModel ? 1 : 2); i < a_argc; i++) {
     const std::string arg = a_argv[i];
 
     const auto value = [&]() -> std::string {
@@ -216,6 +222,12 @@ parseArguments(const int a_argc, char** a_argv)
         fail("--explode takes a factor from 0 to 10; got '" + text + "'");
       }
     }
+    else if (arg == "--demo") {
+      options.m_demo = value();
+    }
+    else if (arg == "--record") {
+      options.m_record = value();
+    }
     else if (arg == "--size") {
       const auto size = [&](const std::string& a_text) {
         try {
@@ -236,6 +248,10 @@ parseArguments(const int a_argc, char** a_argv)
     else {
       fail("unknown option '" + arg + "'");
     }
+  }
+
+  if (!options.m_record.empty() && options.m_demo.empty()) {
+    fail("--record records a demo: it needs --demo");
   }
 
   return options;
@@ -2739,10 +2755,26 @@ view(const Options& a_options)
   }
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
-  Studio::Window window(1280, 900);
+  // A scripted session, read before the window opens at the size it asks for.
+  Studio::Demo demo;
+  std::string  error;
+
+  if (!a_options.m_demo.empty() && (!demo.load(a_options.m_demo, error) ||
+                                    (!a_options.m_record.empty() && !demo.record(a_options.m_record, error)))) {
+    std::cerr << "ebgstudio: " << error << "\n";
+
+    return 1;
+  }
+
+  const bool     playing = !a_options.m_demo.empty();
+  Studio::Window window(playing ? demo.width() : 1280, playing ? demo.height() : 900, playing);
 
   if (!window.ok()) {
     return 1;
+  }
+
+  if (playing) {
+    window.play(demo);
   }
 
   Studio::Session session;
@@ -2773,7 +2805,7 @@ view(const Options& a_options)
   for (;;) {
     if (!shown) {
       if (!window.runEmpty(session)) {
-        return 0;
+        return window.demoPlayed() ? 0 : 1;
       }
 
       shown = open(session.m_request, session.m_requestPath);
@@ -2783,7 +2815,7 @@ view(const Options& a_options)
 
     try {
       if (viewModel(a_options, session, window) == Ended::Quit) {
-        return 0;
+        return window.demoPlayed() ? 0 : 1;
       }
     } catch (const Language::Error& e) {
       std::cerr << e.what() << "\n";
