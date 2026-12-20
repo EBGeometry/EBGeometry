@@ -21,7 +21,10 @@ wait 0.6
 click "Create"#2
 wait 1.5
 
-# A cylinder through its body, typed into the creator's form.
+# The armadillo seen from its front (the second press of Front turns the camera round), and a cylinder through its
+# body, typed into the creator's form.
+click "Front"
+wait 0.4
 click "Front"
 wait 0.6
 caption "A cylinder through it, typed in" 5
@@ -89,7 +92,9 @@ click "7/mode"
 caption "A section plane: the distance field on the cut, with lines of equal distance" 7
 click "Plane"
 click "Across z"
-wait 1.2
+wait 0.6
+click "Keep the other side"
+wait 1.0
 click "Removed side"
 click "Ghosted"
 wait 1.0
