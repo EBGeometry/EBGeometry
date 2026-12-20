@@ -81,3 +81,30 @@ click "5/mode"
 caption "A click picks a surface: the wall of the hole" 4.5
 click frame 0.53 0.43
 wait 3.5
+
+# A section plane across the body, the side cut away ghosted, with the distance field and its lines of equal distance
+# drawn on the cut; then the plane moved through the body in steps (while it moves, the studio draws a coarse preview).
+click "7/mode"
+caption "A section plane: the distance field on the cut, with lines of equal distance" 7
+click "Plane"
+click "Across z"
+wait 1.2
+click "Removed side"
+click "Ghosted"
+wait 1.0
+click "Lines of equal distance"
+click "Fine"
+wait 1.5
+caption "The plane moved through the body" 9
+drag "Offset" to window 0.0955 0.142 0.5
+wait 1.0
+drag "Offset" to window 0.0955 0.142 0.5
+wait 1.0
+drag "Offset" to window 0.0955 0.142 0.5
+wait 1.4
+drag "Offset" to window 0.0565 0.142 0.5
+wait 1.0
+drag "Offset" to window 0.0565 0.142 0.5
+wait 1.0
+drag "Offset" to window 0.0565 0.142 0.5
+wait 2.5

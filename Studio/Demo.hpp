@@ -25,7 +25,8 @@
 //   items                           the labels of the items last drawn, with their places, printed (to write a script)
 // A target is "LABEL" (an item labeled LABEL, or whose ID path is LABEL: "cylinder/tile" for the item "tile" under
 // PushID("cylinder"), "##view" for a combo; or, when there is none, one whose label before "##" is; "LABEL"#N for the
-// N-th such item in the order they are drawn), frame X Y (a point of the rendered frame, X and Y from 0 to 1) or window X Y.
+// N-th such item in the order they are drawn), frame X Y (a point of the rendered frame, X and Y from 0 to 1) or
+// window X Y (a point of the window, X and Y from 0 to 1 too).
 
 #ifndef EBGEOMETRY_STUDIO_DEMO_HPP
 #define EBGEOMETRY_STUDIO_DEMO_HPP

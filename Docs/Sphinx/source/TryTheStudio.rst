@@ -12,10 +12,11 @@ a model in a window and draws it with the library's renderer. Nothing to compile
 
       <figure class="ebg-hero">
         <video src="_static/studio_demo.mp4" autoplay loop muted playsinline preload="auto"
-               aria-label="A session in the studio: a mesh read from a file, a hole drilled through it, other views, the render on the CPU and on the GPU, and the hole's wall picked"></video>
+               aria-label="A session in the studio: a mesh read from a file, a hole drilled through it, other views, the render on the CPU and on the GPU, the hole's wall picked, and a section plane with lines of equal distance"></video>
         <figcaption>A session in the studio: a mesh read from a file, a cylinder typed in and subtracted from it, the
-        same model in X-ray and as the ray tracer's cost per pixel, the render on the CPU and on the GPU, and the wall of
-        the hole picked. The Stanford Armadillo, from the
+        same model in X-ray and as the ray tracer's cost per pixel, the render on the CPU and on the GPU, the wall of the
+        hole picked, and a section plane moved through the body, with the distance field and its lines of equal distance
+        on the cut. The Stanford Armadillo, from the
         <a href="http://graphics.stanford.edu/data/3Dscanrep/">Stanford 3D Scanning Repository</a>.</figcaption>
       </figure>
 
