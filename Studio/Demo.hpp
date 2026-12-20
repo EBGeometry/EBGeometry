@@ -38,6 +38,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -76,6 +77,14 @@
 #define EBGEOMETRY_STUDIO_NULL_DEVICE "/dev/null"
 #define EBGEOMETRY_STUDIO_POPEN(a_command) popen(a_command, "w")
 #define EBGEOMETRY_STUDIO_PCLOSE(a_pipe) pclose(a_pipe)
+#endif
+
+// A pipe whose reader has gone raises SIGPIPE on POSIX systems, which ends the program unless it is ignored: then the
+// write fails instead, and the demo stops with the reason.
+#if defined(_WIN32)
+#define EBGEOMETRY_STUDIO_IGNORE_SIGPIPE()
+#else
+#define EBGEOMETRY_STUDIO_IGNORE_SIGPIPE() std::signal(SIGPIPE, SIG_IGN)
 #endif
 
 namespace Studio {
@@ -245,8 +254,15 @@ public:
         std::string word;
 
         while (words >> word) {
-          step.m_ctrl  = step.m_ctrl || word == "ctrl";
-          step.m_shift = step.m_shift || word == "shift";
+          if (word == "ctrl") {
+            step.m_ctrl = true;
+          }
+          else if (word == "shift") {
+            step.m_shift = true;
+          }
+          else {
+            return bad("unknown word '" + word + "'");
+          }
         }
 
         if (keyOf(step.m_text) == SDLK_UNKNOWN) {
@@ -313,6 +329,13 @@ public:
   record(const std::string& a_path, std::string& a_error)
   {
     m_output = a_path;
+
+    // The path goes into a shell command in double quotes, which these would break out of.
+    if (a_path.find_first_of("\"$`") != std::string::npos) {
+      a_error = "--record takes a path without \", $ or `";
+
+      return false;
+    }
 
     if (std::system("ffmpeg -version > " EBGEOMETRY_STUDIO_NULL_DEVICE " 2>&1") != 0) {
       a_error = "--record needs ffmpeg on the PATH";
@@ -497,6 +520,8 @@ public:
       command << "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s " << w << "x" << h << " -r " << Rate
               << " -i - -c:v libx264 -preset slow -crf 18 -pix_fmt yuv420p -movflags +faststart \"" << m_output << "\"";
 
+      EBGEOMETRY_STUDIO_IGNORE_SIGPIPE();
+
       m_pipe   = EBGEOMETRY_STUDIO_POPEN(command.str().c_str());
       m_pipeW  = w;
       m_pipeH  = h;
@@ -532,7 +557,11 @@ public:
     }
 
     for (; m_frames < due; m_frames++) {
-      std::fwrite(m_pixels.data(), 1, m_pixels.size(), m_pipe);
+      if (std::fwrite(m_pixels.data(), 1, m_pixels.size(), m_pipe) != m_pixels.size()) {
+        m_error = "ffmpeg stopped taking frames";
+
+        return;
+      }
     }
   }
 
@@ -1170,13 +1199,18 @@ private:
     return done;
   }
 
+  // The recording finished: ffmpeg's exit status is the demo's error if it failed (a recording cut short).
   void
   close()
   {
     if (m_pipe != nullptr) {
-      EBGEOMETRY_STUDIO_PCLOSE(m_pipe);
+      const int status = EBGEOMETRY_STUDIO_PCLOSE(m_pipe);
 
       m_pipe = nullptr;
+
+      if (status != 0 && m_error.empty()) {
+        m_error = "ffmpeg failed to write " + m_output + " (status " + std::to_string(status) + ")";
+      }
     }
   }
 

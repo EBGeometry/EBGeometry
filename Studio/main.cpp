@@ -253,6 +253,9 @@ parseArguments(const int a_argc, char** a_argv)
   if (!options.m_record.empty() && options.m_demo.empty()) {
     fail("--record records a demo: it needs --demo");
   }
+  if (!options.m_demo.empty() && options.m_command != "view") {
+    fail("--demo plays a session in the window: it takes no command, only a model if any");
+  }
 
   return options;
 }
