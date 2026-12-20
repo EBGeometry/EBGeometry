@@ -14,6 +14,7 @@
 //
 // The script, one step a line ('#' starts a comment):
 //   size W H                        the window's size (in the first lines; 1600 x 900 when not given)
+//   supersample N                    N x N rays per pixel from the start, as the View panel's slider sets (1 to 8)
 //   wait SECONDS
 //   move TARGET [SECONDS]            the pointer to a target
 //   click TARGET [ctrl] [SECONDS]    the pointer to a target, then a left click (with Ctrl held)
@@ -164,6 +165,14 @@ public:
 
         continue;
       }
+
+      if (verb == "supersample") {
+        if (!(words >> m_raysPerSide) || m_raysPerSide < 1 || m_raysPerSide > 8) {
+          return bad("supersample takes the rays per pixel along each side, 1 to 8");
+        }
+
+        continue;
+      }
       if (verb == "wait") {
         step.m_kind = Step::Kind::Wait;
 
@@ -263,6 +272,13 @@ public:
   height() const noexcept
   {
     return m_height;
+  }
+
+  // The rays per pixel along each side the script asks for; 0 when it leaves the studio's own.
+  int
+  raysPerSide() const noexcept
+  {
+    return m_raysPerSide;
   }
 
   // Start recording into a file, through ffmpeg (on the PATH); false, with the reason, when it cannot start.
@@ -1072,8 +1088,9 @@ private:
     }
   }
 
-  int m_width  = 1600;
-  int m_height = 900;
+  int m_width       = 1600;
+  int m_height      = 900;
+  int m_raysPerSide = 0;
 
   std::vector<Step> m_steps;
   size_t            m_next     = 0;

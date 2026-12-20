@@ -401,6 +401,10 @@ public:
   {
     m_demo = &a_demo;
 
+    if (a_demo.raysPerSide() > 0) {
+      m_raysPerSide = static_cast<uint32_t>(a_demo.raysPerSide());
+    }
+
     a_demo.start();
   }
 

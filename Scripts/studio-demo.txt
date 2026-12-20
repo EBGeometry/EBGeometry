@@ -5,6 +5,7 @@
 # Studio/Demo.hpp), recorded by Scripts/record-studio-demo.sh. Paths are from the repository's root.
 
 size 1600 900
+supersample 3
 caption "ebgstudio, EBGeometry's modeler" 3
 wait 0.8
 
@@ -108,3 +109,16 @@ drag "Offset" to window 0.0565 0.142 0.5
 wait 1.0
 drag "Offset" to window 0.0565 0.142 0.5
 wait 2.5
+
+# The plane taken away, and the shaded body colored by its surface's normal, turned once more.
+caption "Shaded, colored by the surface's normal" 7
+click "Plane"
+click "Off"
+wait 0.8
+click "##color by"
+click "Normal"
+wait 1.5
+drag frame 0.45 0.85 to frame 0.38 0.83 1.6
+wait 1.2
+drag frame 0.38 0.85 to frame 0.45 0.83 1.6
+wait 3.0
