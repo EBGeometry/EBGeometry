@@ -15,7 +15,7 @@ EBGeometry turns meshes, analytic shapes, point clouds and compositions of them 
 CPUs and GPUs, from the same code, with no dependencies.
 
 <p align="center">
-   <img src="Docs/Sphinx/source/_static/f18_assembly.gif" width="800" alt="A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as the ray tracer's cost per pixel"/>
+   <img src="https://github.com/EBGeometry/EBGeometry/releases/download/media/f18_assembly.gif" width="800" alt="A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as the ray tracer's cost per pixel"/>
    <br/>
    <sub>A 61-part, 310,000-triangle assembly in one BVH-accelerated union. Model adapted from the
    Boeing EA-18G Growler by Leo Zeng, from

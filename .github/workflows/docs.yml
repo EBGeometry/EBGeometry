@@ -42,13 +42,15 @@ jobs:
         run: |
           Scripts/build-doc-figures.sh
 
-      # The studio's animation is an asset of the media release, not a file in the repository (see
-      # Scripts/record-studio-demo.sh); it is served from the site itself, as a video.
-      - name: Download the studio's animation
-        working-directory: ${{ github.workspace }}
+      # The animations on the pages (the F18 on the landing page, the studio's in TryTheStudio) are assets of the
+      # media release, not files in the repository (see Scripts/record-studio-demo.sh); they are served from the site
+      # itself, as videos.
+      - name: Download the animations
+        working-directory: ${{ github.workspace }}/Docs/Sphinx/source/_static
         run: |
-          curl -fsSL --retry 3 -o Docs/Sphinx/source/_static/studio_demo.mp4 \
-            https://github.com/EBGeometry/EBGeometry/releases/download/media/studio_demo.mp4
+          for video in f18_assembly.mp4 studio_demo.mp4; do
+            curl -fsSL --retry 3 -o "${video}" "https://github.com/EBGeometry/EBGeometry/releases/download/media/${video}"
+          done
 
       - name: Build HTML documentation
         working-directory: ${{ github.workspace }}/Docs/Sphinx
