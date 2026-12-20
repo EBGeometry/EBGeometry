@@ -43,6 +43,7 @@ command uses are compiled. A change of the settings or of the library's headers 
 ./ebgstudio print Models/cooling_block/setup.ebg --flatten        # the model as one text, in canonical form
 ./ebgstudio params Models/cooling_block/flow.ebg -D inflow=0.8    # the params, one changed
 ./ebgstudio render Models/cooling_block/setup.ebg -o block.ppm    # one frame, as the window opens
+./ebgstudio --demo SCRIPT --record demo.mp4                       # a scripted session, recorded (Demo.hpp)
 ```
 
 A model is the `.ebg` file named and the files it includes.

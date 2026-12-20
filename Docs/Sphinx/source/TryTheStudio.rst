@@ -6,6 +6,21 @@ Try it in the studio
 The quickest way to see what EBGeometry does is ``ebgstudio``, its modeler: a program, ready to download, that opens
 a model in a window and draws it with the library's renderer. Nothing to compile, and no code to write.
 
+.. only:: html
+
+   .. raw:: html
+
+      <figure class="ebg-hero">
+        <video src="_static/studio_demo.mp4" autoplay loop muted playsinline preload="auto"
+               aria-label="A session in the studio: a mesh read from a file, a hole drilled through it, other views, the render on the CPU and on the GPU, the hole's wall picked, a section plane with lines of equal distance, and the body colored by its normal"></video>
+        <figcaption>A session in the studio: a mesh read from a file, a cylinder typed in and subtracted from it, the
+        same model in X-ray and as the ray tracer's cost per pixel, the render on the CPU and on the GPU, the wall of the
+        hole picked, a section plane with the distance field and its lines of equal distance on the cut, rolled towards
+        the camera and back with the near side cut away, and the body colored by its surface's normal. The Stanford
+        Armadillo, from the
+        <a href="http://graphics.stanford.edu/data/3Dscanrep/">Stanford 3D Scanning Repository</a>.</figcaption>
+      </figure>
+
 Download and open a model
 -------------------------
 

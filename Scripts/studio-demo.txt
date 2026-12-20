@@ -1,0 +1,124 @@
+# SPDX-FileCopyrightText: 2026 Robert Marskar <robert.marskar@sintef.no>
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# The studio's animation in the documentation: a session played by ebgstudio --demo (the steps are described in
+# Studio/Demo.hpp), recorded by Scripts/record-studio-demo.sh. Paths are from the repository's root.
+
+size 1600 900
+supersample 3
+caption "ebgstudio, EBGeometry's modeler" 3
+wait 0.8
+
+# A new model, and a mesh read from a file into it.
+click "File"
+click "New"
+wait 0.6
+caption "A mesh from a file" 3.5
+click "Create"
+file "common-3d-test-models/data/armadillo.obj"
+click "Mesh from a file..."
+wait 0.6
+click "Create"#2
+wait 1.5
+
+# The armadillo seen from its front (the second press of Front turns the camera round), turned about 30 degrees so
+# that the hole is seen in depth (a drag over the background orbits by 0.4 degrees a pixel), and a cylinder through
+# its body, typed into the creator's form.
+click "Front"
+wait 0.4
+click "Front"
+wait 0.4
+drag frame 0.12 0.50 to frame 0.18 0.50 1.0
+wait 0.6
+caption "A cylinder through it, typed in" 5
+click "cylinder/tile"
+click "##value"#1
+type "(0, 30, -90)"
+click "##value"#2
+type "(0, 30, 90)"
+click "##value"#3
+type "14"
+click "Add"
+wait 1.2
+
+# The two bodies marked, the cylinder taken away: a hole.
+caption "Click the body, Ctrl + click the cylinder, Subtract" 5
+click frame 0.50 0.27
+click frame 0.50 0.46 ctrl
+wait 0.4
+click "Subtract"
+wait 1.0
+drag frame 0.45 0.80 to frame 0.52 0.86 1.4
+wait 1.0
+
+# Other views of the same model; the cost per pixel on the CPU, where it shows the BVH's boxes (on a GPU, the threads
+# of a warp wait for each other, and the boxes blur).
+caption "Other views: X-ray, and the ray tracer's cost per pixel" 4.5
+click "##view"
+click "X-ray view"
+wait 1.8
+click "##view"
+click "Cost of firstHit()"
+wait 1.5
+caption "G: the same render on the CPU, where the cost shows the BVH's boxes" 5.5
+key g
+wait 4.0
+click "##view"
+click "Shaded view"
+wait 0.6
+
+# Back on the GPU, from the View panel (the status bar says where the frame is rendered, and how long it takes).
+caption "Back on the GPU: the View panel (the eye), Render on the GPU" 7
+wait 0.8
+move "6/mode" 1.2
+wait 0.8
+click "6/mode" 0.2
+wait 1.2
+move "Render on the GPU (G)" 1.2
+wait 0.6
+click "Render on the GPU (G)" 0.2
+wait 1.5
+drag frame 0.45 0.85 to frame 0.40 0.83 1.2
+wait 0.8
+drag frame 0.40 0.85 to frame 0.45 0.83 1.2
+wait 0.8
+
+# A surface picked: the hole's wall, a surface of its own.
+click "5/mode"
+caption "A click picks a surface: the wall of the hole" 4.5
+click frame 0.53 0.43
+wait 3.5
+
+# A section plane across the body, both sides kept and the cut's lines of equal distance drawn; the plane rolled
+# towards the camera (Ctrl + wheel), the side towards the camera then taken away, and the plane rolled back to the
+# middle.
+click "7/mode"
+caption "A section plane: the distance field on the cut, with lines of equal distance" 6
+click "Plane"
+click "Across z" 0.4
+click "Keep the other side"
+click "Removed side"
+click "Solid" 0.4
+click "Lines of equal distance"
+click "Fine" 0.4
+wait 1.0
+caption "Ctrl + wheel: the plane towards the camera" 3
+wheel frame 0.25 0.50 -8 ctrl 2.0
+wait 0.6
+caption "The side towards the camera taken away, and the plane back to the middle" 6
+click "Removed side"
+click "Left out" 0.4
+wait 0.8
+wheel frame 0.25 0.50 8 ctrl 2.0
+wait 1.2
+
+# The plane taken away, and the shaded body colored by its surface's normal, turned once more.
+caption "Shaded, colored by the surface's normal" 7
+click "Plane"
+click "Off"
+wait 0.8
+click "##color by"
+click "Normal"
+wait 1.5
+drag frame 0.45 0.85 to frame 0.38 0.83 1.6
+wait 2.0

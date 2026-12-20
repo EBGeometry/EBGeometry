@@ -202,6 +202,9 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
   target_include_directories(ebgstudio_imgui SYSTEM PUBLIC "${_imgui}" "${_imgui}/backends")
   target_link_libraries(ebgstudio_imgui PUBLIC $<IF:$<TARGET_EXISTS:SDL2::SDL2>,SDL2::SDL2,SDL2::SDL2-static>)
   target_compile_features(ebgstudio_imgui PUBLIC cxx_std_17)
+  # ImGui's item hooks, which a demo's script finds the panes' items by (Demo.hpp): defined alike for ImGui's sources and
+  # the studio's.
+  target_compile_definitions(ebgstudio_imgui PUBLIC IMGUI_ENABLE_TEST_ENGINE)
   # Another project's code: its warnings are its own (a build with -Werror in CMAKE_CXX_FLAGS still builds it).
   target_compile_options(ebgstudio_imgui PRIVATE ${_studio_quiet})
 

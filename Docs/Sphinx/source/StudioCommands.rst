@@ -11,6 +11,7 @@ Commands
    ebgstudio params MODEL [--json]
    ebgstudio render MODEL -o FILE [--size W H]
    ebgstudio view   MODEL [--explode F]
+   ebgstudio [MODEL] --demo SCRIPT [--record FILE]
 
 ``MODEL`` is a ``.ebg`` file, read with the files it includes, each once; nothing is read that is not named. The
 geometry usually goes in one file and what is computed on it (materials, domains, couplings, the view) in a setup
@@ -133,3 +134,13 @@ render
 
 One frame, as the window opens on the model, written as a PPM image: the camera and colors of the model's ``view``
 block, regions colored by material. ``--size W H`` sets its size in pixels.
+
+``--demo``, a scripted session
+------------------------------
+
+The window playing a session written in a script: the pointer moves to the panes' items and to points of the frame,
+clicks, drags, presses keys and types, with captions along the foot of the window, and the window closes at the end.
+``--record FILE`` also writes every frame into a video (MP4, through ``ffmpeg``, which must be on the path). The
+animation of the studio in this guide is made this way, by ``Scripts/record-studio-demo.sh`` from
+``Scripts/studio-demo.txt``, and kept as assets of the repository's ``media`` release rather than in its history; the
+steps a script can take are listed at the top of ``Studio/Demo.hpp``.

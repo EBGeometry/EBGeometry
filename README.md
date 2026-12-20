@@ -15,7 +15,7 @@ EBGeometry turns meshes, analytic shapes, point clouds and compositions of them 
 CPUs and GPUs, from the same code, with no dependencies.
 
 <p align="center">
-   <img src="Docs/Sphinx/source/_static/f18_assembly.gif" width="800" alt="A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as the ray tracer's cost per pixel"/>
+   <img src="https://github.com/EBGeometry/EBGeometry/releases/download/media/f18_assembly.gif" width="800" alt="A fighter jet assembled from its parts, then cut open to show its distance field, shown in X-ray, and as the ray tracer's cost per pixel"/>
    <br/>
    <sub>A 61-part, 310,000-triangle assembly in one BVH-accelerated union. Model adapted from the
    Boeing EA-18G Growler by Leo Zeng, from
@@ -27,6 +27,17 @@ CPUs and GPUs, from the same code, with no dependencies.
 * **[Try it in the studio](https://ebgeometry.github.io/EBGeometry/TryTheStudio.html):**
   [download ebgstudio](https://github.com/EBGeometry/EBGeometry/releases/latest) for Linux (x86-64) or Windows (x64), unpack
   it and open one of the models it comes with. Nothing to compile.
+
+<p align="center">
+   <img src="https://github.com/EBGeometry/EBGeometry/releases/download/media/studio_demo.gif" width="800" alt="A session in the studio: a mesh read from a file, a hole drilled through it, other views, the render on the CPU and on the GPU, the hole's wall picked, a section plane with lines of equal distance, and the body colored by its normal"/>
+   <br/>
+   <sub>A session in the studio: a mesh read from a file, a cylinder typed in and subtracted from it, other views, the
+   render on the CPU and on the GPU, the wall of the hole picked, a section plane with the distance field and its lines
+   of equal distance on the cut, rolled towards the camera and back with the near side cut away, and the body colored by
+   its surface's normal. The Stanford Armadillo, from the
+   <a href="http://graphics.stanford.edu/data/3Dscanrep/">Stanford 3D Scanning Repository</a>.</sub>
+</p>
+
 * **[Use it in code](https://ebgeometry.github.io/EBGeometry/Quickstart.html):** include `EBGeometry.hpp` and compile with
   C++17; nothing to build or link. The first example:
 
@@ -58,6 +69,8 @@ CPUs and GPUs, from the same code, with no dependencies.
 * [The examples](https://ebgeometry.github.io/EBGeometry/Examples.html): short programs that build on each other, each with
   a page ([`Examples/`](Examples/README.md)).
 * [The API reference](https://ebgeometry.github.io/EBGeometry/doxygen/html/index.html): every class and function.
+* [The benchmarks](https://ebgeometry.github.io/EBGeometry-benchmarks/): EBGeometry beside other open-source libraries on
+  the queries they share, measured on contributors' machines.
 
 ## Help, contributing and citing
 
