@@ -167,8 +167,8 @@ public:
   }
 
   /**
-   * @brief A build through GPU::parallelFor(): the sort key of every point, (cell << 32) | cloud index, and
-   * padding keys that sort last. Defined in EBGeometry_PointCloudHashGridBuildImplem.hpp.
+   * @brief A build through GPU::parallelFor(): the sort key of every point, (cell << 32) | cloud index.
+   * Defined in EBGeometry_PointCloudHashGridBuildImplem.hpp.
    * @details Internal; not part of the public API. The three functors are public only because nvcc
    * rejects a private nested type as the template argument of a kernel; as nested types they can still
    * use the grid's private cell arithmetic.
