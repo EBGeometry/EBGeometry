@@ -82,6 +82,8 @@ path = [
   "Integrations/**/GNUmakefile",
   "Integrations/**/Make.package",
   "Integrations/**/README.md",
+  "Integrations/**/*.ebg",
+  "Integrations/**/*.csv",
 ]
 SPDX-FileCopyrightText = "2022 Robert Marskar <robert.marskar@sintef.no>"
 SPDX-License-Identifier = "BSD-3-Clause"

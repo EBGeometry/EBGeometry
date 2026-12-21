@@ -1,0 +1,43 @@
+Integrations/AMReX/ParticleMerging
+----------------------------------
+
+Merging AMReX particles that are close. In each tile, a `PointCloudBVH` is built over the tile's particles, reading
+their positions from AMReX's own array (a `FromTile` source, so nothing is copied). Each particle's nearest neighbor
+in the tile comes from `nearestNeighbor()`, and every two particles that are each other's nearest neighbor and closer
+than the merge distance are merged into one: the particle with the lower index takes the pair's mass, momentum and
+center of mass, and the other is marked invalid, for `Redistribute()` to remove. Such pairs never share a particle,
+so each is merged by one thread without locks. It mirrors the [`PointClouds`](../../../Examples/PointClouds/README.md)
+and [`ParticleNeighbors`](../../../Examples/ParticleNeighbors/README.md) examples.
+
+Particles merge only with particles of their own tile: two close particles on either side of a tile's boundary are
+not merged. One call merges each particle at most once; calling it again merges further.
+
+The same code runs on CPUs and, in a CUDA or HIP build of AMReX, on GPUs: the BVH's pool is in device memory, where
+`build()` runs on the device and reads the particles where they are.
+
+Compiling
+---------
+
+Install AMReX and point `AMREX_HOME` to it, then:
+
+    make -s -j8 DIM=3
+    make -s -j8 DIM=3 USE_CUDA=TRUE CUDA_ARCH=80      # or USE_HIP=TRUE AMD_ARCH=gfx90a
+
+SYCL builds of AMReX are rejected at compile time: EBGeometry has no SYCL memory resource yet.
+
+Running
+-------
+
+    mpirun -np 8 ./main3d.<something>.ex
+
+Options (on the command line or in an inputs file):
+
+* `n_cell = <integer>`: cells along each side of the unit cube, which is periodic (default 64).
+* `max_grid_size = <integer>`: the largest box (default 32).
+* `num_particles = <integer>`: particles at random places, each of mass 1 and at rest (default 200000).
+* `merge_distance = <real>`: the largest distance between two particles that merge (default 0.002).
+
+It prints the number of merges, the time they took (the BVHs' builds, the queries, the merges and `Redistribute()`,
+on the slowest rank) and the merges per second. It writes one plot file, `plt`, with the number of particles in each
+cell before and after the merge, in `count_original` and `count_merged`, and both sets of particles, with their mass
+and velocity: `original`, as they were before the merge, and `merged`.
