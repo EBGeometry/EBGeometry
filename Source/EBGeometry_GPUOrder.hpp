@@ -48,9 +48,9 @@ namespace GPU {
  * writable) there: device or managed memory for a device-accessible a_where, host memory otherwise. This is not
  * checked.
  *
- * Scratch, a 16-byte key per point (on a device two of them, and the radix sort's counts) and a few bytes for the box, is
- * allocated on a_where and released before returning. Aborts with a message unless n is at most 2^31 and every point
- * is finite.
+ * Scratch, a 16-byte key per point (on a device two of them, and the radix sort's counts) and a few bytes for the
+ * box, is allocated on a_where and released before returning. Aborts with a message unless n is at most 2^31 and every
+ * point is finite.
  *
  * @code
  * PODVector<uint32_t> order;

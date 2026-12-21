@@ -36,8 +36,9 @@ namespace EBGeometry {
  * the two are interchangeable -- but it circumvents the tree entirely. Points are sorted into a dense
  * grid of cells (a CSR bucket array keyed by integer cell coordinates), with no recursive partitioning
  * and no tree nodes: on the host by a counting sort, an O(N) build; in device-accessible memory by a
- * bitonic sort of (cell, cloud index) keys through GPU::parallelFor(), which needs no atomics, so the
- * grid does not depend on thread scheduling and is the host's, array for array. The grid keeps its own
+ * radix sort of (cell, cloud index) keys by cell through GPU::parallelFor(), which keeps equal cells in
+ * cloud-index order and needs no atomics, so the grid does not depend on thread scheduling and is the
+ * host's, array for array. The grid keeps its own
  * copy of the positions in cell order, so a cell's points are read from consecutive memory, and a map
  * from each cloud index to its slot.
  *

@@ -571,7 +571,7 @@ TEST_CASE("GPU radix sort orders keys by a bit range and keeps equal ones in the
 
       for (uint32_t i = 0; i < n; i++) {
         state   = state * 6364136223846793005ULL + 1442695040888963407ULL;
-        data[i] = ((state >> 33) % (hiBit == 64U ? 1000U : 1024U) << 32) | uint64_t(i);
+        data[i] = (((state >> 33) % (hiBit == 64U ? 1000U : 1024U)) << 32) | uint64_t(i);
       }
 
       std::vector<uint64_t> expected(data, data + n);

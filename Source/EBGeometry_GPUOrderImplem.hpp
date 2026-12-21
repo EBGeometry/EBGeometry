@@ -197,7 +197,7 @@ mortonOrder(MemoryResource& a_where, const Source& a_source, const PODSpan<uint3
 
   uint32_t* order = a_order.begin();
 
-  // A host build's launches are host loops, where a sort of the keys beats a bitonic network.
+  // A host build's launches are host loops, where a sort of the keys beats the radix sort's passes.
   if (!enabled || !a_where.isDeviceAccessible()) {
     OrderDetail::onHost<T>(a_source, count, order);
 

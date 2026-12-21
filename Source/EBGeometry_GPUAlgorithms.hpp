@@ -699,7 +699,8 @@ radixSort(Key*           a_keys,
           const uint32_t a_hiBit,
           Key*           a_scratch)
 {
-  static_assert(std::is_trivially_copyable_v<Key>, "GPU::radixSort: the key type must be trivially copyable");
+  static_assert(std::is_trivially_copyable_v<Key>,
+                "GPU::AlgorithmsDetail::radixSort: the key type must be trivially copyable");
 
   EBGEOMETRY_EXPECT(a_loBit <= a_hiBit && a_hiBit <= 64U);
 
