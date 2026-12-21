@@ -750,11 +750,13 @@ jobs:
   Windows-MinGW:
     needs: [Formatting, Codespell, Reuse, Doxygen-check]
     # Native Windows with MinGW-w64's GCC from MSYS2's UCRT64 environment, with its CMake, Ninja and SDL2: the debug
-    # unit tests in both precisions, and ebgstudio with its window.
+    # unit tests in both precisions, and ebgstudio with its window. The debug build is most of the job's time, and the
+    # Windows runners' speed varies widely from run to run, so its timeout is set well above the slowest recent run,
+    # like the MSVC job's, so that a slow runner does not end it partway.
     name: Windows MinGW-w64 (debug tests, ebgstudio)
     runs-on: windows-2025
     if: ${{ !github.event.pull_request.draft }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     defaults:
       run:
         shell: msys2 {0}
