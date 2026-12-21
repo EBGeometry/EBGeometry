@@ -16,6 +16,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <map>
 
 using namespace amrex;
 
@@ -61,21 +62,41 @@ struct FromTile
 class AMReXArenaResource final : public EBGeometry::MemoryResource
 {
 public:
-  // The arena hands out blocks aligned to Arena::align_size, which is at least the pool's alignment.
+  // The arena hands out blocks aligned to Arena::align_size. Where that is less than the alignment asked for (the
+  // pool's, with an AMReX older than 26.05), the block is allocated larger, the pointer is moved up to the alignment,
+  // and the arena's own pointer is kept to free it with.
   [[nodiscard]] void*
   allocate(const std::size_t a_bytes, const std::size_t a_alignment) override
   {
-    if (a_alignment > Arena::align_size) {
-      amrex::Abort("AMReXArenaResource: an alignment above Arena::align_size");
+    const std::size_t bytes = a_bytes > 0 ? a_bytes : 1;
+
+    if (a_alignment <= Arena::align_size) {
+      return The_Arena()->alloc(bytes);
     }
 
-    return The_Arena()->alloc(a_bytes > 0 ? a_bytes : 1);
+    void* const          raw     = The_Arena()->alloc(bytes + a_alignment);
+    const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(raw);
+    void* const          aligned = reinterpret_cast<void*>((address + a_alignment - 1) / a_alignment * a_alignment);
+
+    m_moved[aligned] = raw;
+
+    return aligned;
   }
 
   void
   deallocate(void* a_ptr, std::size_t, std::size_t) noexcept override
   {
-    if (a_ptr != nullptr) {
+    if (a_ptr == nullptr) {
+      return;
+    }
+
+    const auto moved = m_moved.find(a_ptr);
+
+    if (moved != m_moved.end()) {
+      The_Arena()->free(moved->second);
+      m_moved.erase(moved);
+    }
+    else {
       The_Arena()->free(a_ptr);
     }
   }
@@ -116,6 +137,10 @@ public:
       Gpu::dtod_memcpy(a_dst, a_src, a_bytes);
     }
   }
+
+private:
+  // The blocks whose pointer was moved up to their alignment, by that pointer: the arena's own pointer to each.
+  std::map<void*, void*> m_moved;
 };
 
 // Merge, in every tile, the particles that are each other's nearest neighbor and closer than the merge distance. Such
