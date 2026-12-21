@@ -202,7 +202,8 @@ namespace SFCDetail {
 
 /**
  * @brief A point's sort key: its cell's Morton code, then its index, so that no two keys are equal and every sort
- * (std::sort on the host, GPU::bitonicSort() on a device) gives the one order.
+ * (std::sort on the host, a radix sort by code that keeps equal codes in index order on a device) gives the one
+ * order.
  */
 struct MortonKey
 {
@@ -222,6 +223,26 @@ struct MortonKey
   operator<(const MortonKey& a_other) const noexcept
   {
     return m_code < a_other.m_code || (m_code == a_other.m_code && m_index < a_other.m_index);
+  }
+};
+
+/**
+ * @brief A Morton key's sort value for GPU::AlgorithmsDetail::radixSort(): its code. Keys made in index order and
+ * sorted by their code with it come out ordered as MortonKey::operator< orders them, since the sort keeps equal codes
+ * in index order.
+ */
+struct MortonKeyCode
+{
+  /**
+   * @brief The key's code.
+   * @param[in] a_key The key.
+   * @return The code.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  uint64_t
+  operator()(const MortonKey& a_key) const noexcept
+  {
+    return a_key.m_code;
   }
 };
 

@@ -47,8 +47,9 @@ namespace EBGeometry {
  *
  * 1. The cloud's box, every coordinate checked finite.
  * 2. Each point's key: its 63-bit Morton code over the box, its longest side scaled to the code's span,
- *    and its cloud index, which breaks ties. The keys are sorted (std::sort on the host, a bitonic sort
- *    through GPU::parallelFor()); the keys are distinct, so both give one order.
+ *    and its cloud index, which breaks ties. The keys are sorted (std::sort on the host; through
+ *    GPU::parallelFor(), a radix sort by code that keeps equal codes in index order); the keys are
+ *    distinct, so both give one order.
  * 3. The tree is grown one level at a time, breadth first. A node holds a range of the sorted points;
  *    one of at most max(a_targetLeafSize, K) points is a leaf, and any other is cut into K ranges, its
  *    children. The K ranges come from K - 1 binary cuts, made as a midpoint build makes them (the

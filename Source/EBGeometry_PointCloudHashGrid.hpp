@@ -36,8 +36,9 @@ namespace EBGeometry {
  * the two are interchangeable -- but it circumvents the tree entirely. Points are sorted into a dense
  * grid of cells (a CSR bucket array keyed by integer cell coordinates), with no recursive partitioning
  * and no tree nodes: on the host by a counting sort, an O(N) build; in device-accessible memory by a
- * bitonic sort of (cell, cloud index) keys through GPU::parallelFor(), which needs no atomics, so the
- * grid does not depend on thread scheduling and is the host's, array for array. The grid keeps its own
+ * radix sort of (cell, cloud index) keys by cell through GPU::parallelFor(), which keeps equal cells in
+ * cloud-index order and needs no atomics, so the grid does not depend on thread scheduling and is the
+ * host's, array for array. The grid keeps its own
  * copy of the positions in cell order, so a cell's points are read from consecutive memory, and a map
  * from each cloud index to its slot.
  *
@@ -166,8 +167,8 @@ public:
   }
 
   /**
-   * @brief A build through GPU::parallelFor(): the sort key of every point, (cell << 32) | cloud index, and
-   * padding keys that sort last. Defined in EBGeometry_PointCloudHashGridBuildImplem.hpp.
+   * @brief A build through GPU::parallelFor(): the sort key of every point, (cell << 32) | cloud index.
+   * Defined in EBGeometry_PointCloudHashGridBuildImplem.hpp.
    * @details Internal; not part of the public API. The three functors are public only because nvcc
    * rejects a private nested type as the template argument of a kernel; as nested types they can still
    * use the grid's private cell arithmetic.
@@ -440,7 +441,8 @@ private:
   PODVector<std::uint32_t> m_slotOf;
 
   /**
-   * @brief A build through GPU::parallelFor(): the cell keys, a power of two of them; empty for a grid in host memory.
+   * @brief A build through GPU::parallelFor(): the cell keys, and the radix sort's scratch after them; empty for a grid
+   * in host memory.
    */
   PODVector<std::uint64_t> m_keys;
 

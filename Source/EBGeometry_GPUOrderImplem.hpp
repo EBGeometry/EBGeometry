@@ -57,7 +57,7 @@ template <class Source>
 using SourcePrecision = typename PrecisionOf<std::decay_t<std::invoke_result_t<const Source&, uint32_t>>>::type;
 
 /**
- * @brief Launch: the keys of the points, and keys that sort last past the last point (padding to a power of two).
+ * @brief Launch: the keys of the points, in index order.
  * @tparam T      Precision.
  * @tparam Source Source type.
  */
@@ -73,9 +73,6 @@ struct MakeKeys
   /// @brief The keys.
   SFCDetail::MortonKey* m_keys;
 
-  /// @brief Number of points.
-  uint32_t m_count;
-
   /**
    * @brief Write key i.
    * @param[in] a_i Key index.
@@ -86,7 +83,7 @@ struct MakeKeys
   {
     const auto i = static_cast<uint32_t>(a_i);
 
-    m_keys[i] = (i < m_count) ? m_grid.key(m_source(i), i) : SFCDetail::MortonKey{UINT64_MAX, UINT32_MAX};
+    m_keys[i] = m_grid.key(m_source(i), i);
   }
 };
 
@@ -200,26 +197,21 @@ mortonOrder(MemoryResource& a_where, const Source& a_source, const PODSpan<uint3
 
   uint32_t* order = a_order.begin();
 
-  // A host build's launches are host loops, where a sort of the keys beats a bitonic network.
+  // A host build's launches are host loops, where a sort of the keys beats the radix sort's passes.
   if (!enabled || !a_where.isDeviceAccessible()) {
     OrderDetail::onHost<T>(a_source, count, order);
 
     return;
   }
 
-  // Where the launches run: the box, the keys padded to a power of two, a bitonic sort, the order read off them.
-  uint32_t padded = 1;
-
-  while (padded < count) {
-    padded *= 2;
-  }
-
+  // Where the launches run: the box, the keys in index order, a radix sort by code that keeps equal codes in index
+  // order (its scratch after the keys), the order read off them.
   Pool scratch(a_where);
 
   PODVector<SFCDetail::MortonKey> keys;
   PODVector<Vec3T<T>>             corners;
 
-  keys.reserveSizedFrom(scratch, padded);
+  keys.reserveSizedFrom(scratch, count + AlgorithmsDetail::radixSortScratchSize<SFCDetail::MortonKey>(count));
   corners.reserveSizedFrom(scratch, boundingBoxScratchSize(count));
 
   void* base = scratch.base();
@@ -233,8 +225,8 @@ mortonOrder(MemoryResource& a_where, const Source& a_source, const PODSpan<uint3
 
   SFCDetail::MortonKey* sorted = keys.data(base);
 
-  parallelFor(padded, OrderDetail::MakeKeys<T, Source>{a_source, grid, sorted, count});
-  bitonicSort(sorted, padded);
+  parallelFor(count, OrderDetail::MakeKeys<T, Source>{a_source, grid, sorted});
+  AlgorithmsDetail::radixSort(sorted, count, SFCDetail::MortonKeyCode{}, 0U, 64U, sorted + count);
   parallelFor(count, OrderDetail::ReadOrder{sorted, order});
 }
 
