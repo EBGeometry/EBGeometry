@@ -34,7 +34,7 @@ generation as one wetted surface; the fourth merges AMReX particles through a `P
 |---|---|
 | `Nozzle` | The inside of a nozzle, its surfaces labeled `inlet`, `wall` and `outlet` in the model, and each cut cell given the boundary condition of the surface closest to it. |
 | `MeshCSG` | The armadillo with a cylinder bored through it, the fluid around it, and the level set at every cell center. |
-| `PackedBed` | The particles of the `SphereClouds` example, read from a CSV file and cut out of a cylinder, the fluid between them, and each cut cell labeled with its closest particle. |
+| `PackedBed` | The particles of the `SphereClouds` example, read from a CSV file and standing free, the fluid around them, and each cut cell labeled with its closest particle. |
 | `ParticleMerging` | AMReX particles merged in pairs within each tile: each particle's nearest neighbor from a `PointCloudBVH` built where the particles are, and every two that are each other's nearest and closer than a merge distance merged into one. |
 
 > [!IMPORTANT]

@@ -2,9 +2,9 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// A packed bed: the particles of the SphereClouds example, read from a CSV file into a cloud of spheres, cut out of a
-// cylinder in a .ebg model (bed.ebg), compiled into a Tape and handed to AMReX's EB2 grid generation as an implicit
-// function: the fluid fills the space between the particles. Each cut cell is labeled with the particle closest to
+// A packed bed: the particles of the SphereClouds example, read from a CSV file into a cloud of spheres in a .ebg model
+// (bed.ebg), compiled into a Tape and handed to AMReX's EB2 grid generation as an implicit function: the particles
+// stand free, and the fluid flows around them. Each cut cell is labeled with the particle closest to
 // it. The same code runs on CPUs and, in a CUDA or HIP build of AMReX, on GPUs. See README.md.
 
 #include <AMReX.H>
@@ -32,8 +32,8 @@ using Tape  = EBGeometry::Tape<T>;
 using Label = EBGeometry::SurfaceLabelId;
 
 // AMReX's implicit function, which also names the particle closest to a point. EBGeometry's value is negative inside
-// the object and AMReX reads negative values as fluid, so the value is passed on as it is: the object is the cylinder
-// with the particles cut out, and the fluid fills it. Deriving from GPUable lets EB2 and ParallelFor evaluate it in
+// the object and AMReX reads negative values as fluid, so the value is negated: the object is the particles, and the
+// fluid is around them. Deriving from GPUable lets EB2 and ParallelFor evaluate it in
 // device kernels. It holds the tape twice, as a view of the host pool and of its device mirror (the same object in a
 // CPU build), and each compilation pass uses its own.
 class PackedBedIF : public GPUable
@@ -47,7 +47,7 @@ public:
   Real
   operator()(AMREX_D_DECL(Real x, Real y, Real z)) const noexcept
   {
-    return tape().signedDistance(Vec3(x, y, z));
+    return -tape().signedDistance(Vec3(x, y, z));
   }
 
   Real
@@ -57,7 +57,7 @@ public:
   }
 
   // The particle whose surface is closest to a point, found by the particles' label: its line in the CSV file, the
-  // header and comments not counted; -1 where the cylinder's wall is closer. Stored in a Real, it is exact up to 2^24
+  // header and comments not counted; -1 for a surface without the particles' label. Stored in a Real, it is exact up to 2^24
   // particles when AMReX is built in single precision.
   AMREX_GPU_HOST_DEVICE
   Real

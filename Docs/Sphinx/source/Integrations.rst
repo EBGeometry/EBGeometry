@@ -85,8 +85,8 @@ merges AMReX particles through a ``PointCloudBVH``. The geometry lives in an EBG
 :ref:`Chap:MemoryModel`) that must outlive every evaluation, and the implicit function holds the object by value.
 
 Everything in EBGeometry is negative inside an object and positive outside it, and AMReX reads negative values as
-fluid. Where the fluid fills the object (the inside of a nozzle, the space between a bed's particles), the implicit
-function returns EBGeometry's value as it is; where the fluid is around the object, it returns the negated value. The
+fluid. Where the fluid fills the object (the inside of a nozzle), the implicit function returns EBGeometry's value
+as it is; where the fluid is around the object (the armadillo, a bed's particles), it returns the negated value. The
 sign is flipped at the boundary between the two codes, never by complementing the EBGeometry object.
 
 .. list-table::
@@ -106,8 +106,8 @@ sign is flipped at the boundary between the two codes, never by complementing th
        function's value at every cell center, a level set of the fluid's boundary.
      - :ref:`Chap:ExampleMeshCSG`, :ref:`Chap:ExampleLanguageCSG`
    * - :file:`PackedBed`
-     - The particles of the :ref:`Chap:ExampleSphereClouds` example, read from a CSV file (``spheres``) and cut
-       out of a cylinder, the fluid between them; each cut cell is labeled with the particle closest to it.
+     - The particles of the :ref:`Chap:ExampleSphereClouds` example, read from a CSV file (``spheres``) and
+       standing free, the fluid around them; each cut cell is labeled with the particle closest to it.
      - :ref:`Chap:ExampleSphereClouds`
    * - :file:`ParticleMerging`
      - AMReX particles merged in pairs: in each tile, a ``PointCloudBVH`` built over the particles where they are

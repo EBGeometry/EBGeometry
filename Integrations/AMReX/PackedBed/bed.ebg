@@ -1,8 +1,8 @@
 ebg 1
 
-# The particles of the SphereClouds example, packed in a cylinder along y from 0 to 1 of radius 0.4, and that
-# cylinder with them cut out: the space between the particles, which the fluid fills. A particle near the wall sticks
-# out of the cylinder, and cuts a dimple in it. The label names the particles' surfaces for the plot file.
+# The particles of the SphereClouds example, packed as if in a cylinder along y from 0 to 1 of radius 0.4, standing
+# free without it: the object is the particles, and the fluid flows around them. The label names the particles'
+# surfaces for the plot file.
 particles = spheres("bed.csv").label("particles")
 
-object difference(cylinder((0, 0, 0), (0, 1, 0), 0.4), particles)
+object particles
