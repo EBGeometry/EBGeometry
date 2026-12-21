@@ -768,8 +768,8 @@ memberIndexOf(const U& a_union, const uint32_t a_position) noexcept
   }
   else {
     const auto unbounded = a_union.getUnboundedPrimitives();
-    const auto leaf      = (a_position < unbounded.size()) ? unbounded[a_position]
-                                                           : a_union.getBVH().getPrimitives()[a_position - unbounded.size()];
+    const auto leaf = (a_position < unbounded.size()) ? unbounded[a_position]
+                                                      : a_union.getBVH().getPrimitives()[a_position - unbounded.size()];
 
     return typeStart(layout.m_arrays, leaf.m_type) + leaf.m_index;
   }

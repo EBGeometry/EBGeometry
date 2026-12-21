@@ -891,10 +891,10 @@ smokeReport(
     return verdict.level;
   }
 
-  const std::string summary = counted(cases, "case") + ", " + std::to_string(added) + " new, " +
-                              std::to_string(failed) + " failed or missing on a side, " +
-                              counted(checksums, "checksum difference") + ", " +
-                              counted(differ, "host/device disagreement");
+  const std::string summary  = counted(cases, "case") + ", " + std::to_string(added) + " new, " +
+                               std::to_string(failed) + " failed or missing on a side, " +
+                               counted(checksums, "checksum difference") + ", " +
+                               counted(differ, "host/device disagreement");
   const char* const footnote = "* Information only: one repetition at the smoke sizes, dominated by start-up and "
                                "launch overhead\n  and far from the cache and traversal behavior of the full sizes; "
                                "never judged.\n";

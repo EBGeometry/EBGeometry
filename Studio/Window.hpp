@@ -1583,8 +1583,8 @@ private:
     const auto& was  = a_before.empty() ? after.back().m_piece : a_before.back().m_piece;
     const auto& now  = after.back().m_piece;
     const bool  same = !a_before.empty() && a_before.size() == after.size() && a_before.back().m_level == 0U &&
-                      was.m_surface == now.m_surface && was.m_part == now.m_part &&
-                      was.m_ownerRegion == now.m_ownerRegion && was.m_neighborRegion == now.m_neighborRegion;
+                       was.m_surface == now.m_surface && was.m_part == now.m_part &&
+                       was.m_ownerRegion == now.m_ownerRegion && was.m_neighborRegion == now.m_neighborRegion;
 
     if (!same) {
       a_viewer.key(Render::Key::BracketRight, Render::Modifiers());

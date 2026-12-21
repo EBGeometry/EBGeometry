@@ -246,7 +246,7 @@ struct EdgeRayEntry
     const BoundingVolumes::AABBT<T> box(Vec3T<T>(c.m_lo[0], c.m_lo[1], c.m_lo[2]),
                                         Vec3T<T>(c.m_hi[0], c.m_hi[1], c.m_hi[2]));
     const BVH::RayQuery<T>          ray(Vec3T<T>(c.m_origin[0], c.m_origin[1], c.m_origin[2]),
-                               Vec3T<T>(c.m_direction[0], c.m_direction[1], c.m_direction[2]));
+                                        Vec3T<T>(c.m_direction[0], c.m_direction[1], c.m_direction[2]));
 
     return ray.key(box);
   }

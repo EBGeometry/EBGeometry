@@ -2196,7 +2196,7 @@ public:
       lineStartOf(t, (a_operands.size() >= 2 ? a_holder.m_children[a_operands[1]] : first).m_span.m_begin);
     const std::string indent    = t.substr(at, firstWordOf(t, at) - at);
     const bool        multiline = a_operands.size() >= 2 ? t.find('\n', first.m_span.m_end) <
-                                                      size_t(a_holder.m_children[a_operands[1]].m_span.m_begin)
+                                                             size_t(a_holder.m_children[a_operands[1]].m_span.m_begin)
                                                          : firstWordOf(t, at) == size_t(first.m_span.m_begin);
 
     std::vector<std::vector<std::string>> leads(a_operands.size());

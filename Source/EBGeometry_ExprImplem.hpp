@@ -354,8 +354,8 @@ affine(const Expr<T>& a_operand, const Affine3T<T>& a_map, const Affine3T<T>& a_
 
   // The outer map is applied to the query point first: the child sees inner(outer(p)). A labeled map stays
   // a node of its own, so that its label keeps the leaves it names.
-  const bool fold = (inner.m_kind == Kind::Affine) && inner.m_surfaceLabel.empty() && inner.m_materialLabel.empty() &&
-                    inner.m_regionName.empty();
+  const bool fold  = (inner.m_kind == Kind::Affine) && inner.m_surfaceLabel.empty() && inner.m_materialLabel.empty() &&
+                     inner.m_regionName.empty();
   const auto child = fold ? inner.m_children.front() : a_operand;
 
   auto node = makeNode<T>(Kind::Affine, {child});
@@ -898,8 +898,8 @@ Offset(const A& a_operand, const ExprPrecision<A> a_offset)
   EBGEOMETRY_REQUIRE(std::isfinite(a_offset), "Offset: the offset must be finite (%g)", double(a_offset));
 
   const Expr<T>         child = toExpr(a_operand);
-  const DistanceQuality q     = a_offset >= T(0) ? child.getDistanceQuality()
-                                                 : ExprDetail::worse(child.getDistanceQuality(), DistanceQuality::Bound);
+  const DistanceQuality q = a_offset >= T(0) ? child.getDistanceQuality()
+                                             : ExprDetail::worse(child.getDistanceQuality(), DistanceQuality::Bound);
 
   return Expr<T>(ExprDetail::unary<T>(ExprDetail::Kind::Offset,
                                       child,

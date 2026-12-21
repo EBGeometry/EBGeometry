@@ -312,8 +312,8 @@ private:
 
         // The surfaces of the highlighted surface group or regions, whatever the coloring; a selected one, by its
         // entry. Either is never seen through: what is highlighted or picked stays solid.
-        const bool lit = (m_settings.m_highlightGroup != None && group == m_settings.m_highlightGroup) ||
-                         m_settings.isRegionHighlighted(from) || m_settings.isRegionHighlighted(to);
+        const bool     lit    = (m_settings.m_highlightGroup != None && group == m_settings.m_highlightGroup) ||
+                                m_settings.isRegionHighlighted(from) || m_settings.isRegionHighlighted(to);
         const uint32_t chosen = (!lit && m_settings.hasSelection()) ? m_settings.selectionOf(change.m_surface) : None;
 
         const bool through = !lit && chosen == None &&

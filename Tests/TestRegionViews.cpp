@@ -431,8 +431,8 @@ TEMPLATE_TEST_CASE("Render: a surface seen through is drawn translucent over wha
   // Several layers: three nested spheres, the two outer ones seen through. Both are drawn over the inner one; with the
   // middle one hidden instead, only the outer one is, and the pixel differs.
   const Expr<T>          nested = Overlay(SphereSDF<T>(Vec3T<T>::zeros(), T(1.5)),
-                                 SphereSDF<T>(Vec3T<T>::zeros(), T(1)),
-                                 SphereSDF<T>(Vec3T<T>::zeros(), T(0.5)));
+                                          SphereSDF<T>(Vec3T<T>::zeros(), T(1)),
+                                          SphereSDF<T>(Vec3T<T>::zeros(), T(0.5)));
   const Tape             layered(pool, nested);
   const RegionView<Tape> layers(layered);
 

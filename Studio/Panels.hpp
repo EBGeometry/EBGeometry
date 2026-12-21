@@ -1004,7 +1004,7 @@ gridPane(GridStyle& a_grid)
   {
     const GridStyle grid;
     const bool      styled = a_grid.m_on && (a_grid.m_width != grid.m_width || a_grid.m_auto != grid.m_auto ||
-                                        std::memcmp(a_grid.m_color, grid.m_color, sizeof(grid.m_color)) != 0);
+                                             std::memcmp(a_grid.m_color, grid.m_color, sizeof(grid.m_color)) != 0);
 
     if (PanelsDetail::resetButton("grid style", styled)) {
       a_grid.m_color[0] = grid.m_color[0];
@@ -1389,10 +1389,10 @@ regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
 
       const uint32_t material = names.materialOf(k);
       const bool     ofRegion = material == RegionNames::None ||
-                            (names.colorOf(RegionColoring::Region, k, own) &&
-                             !(names.colorOf(RegionColoring::Material, material, ofMaterial) && own == ofMaterial));
-      const std::string name = ofRegion ? names.region(k) : names.material(material, false);
-      const auto        live = a_session.m_liveColors.find(name);
+                                (names.colorOf(RegionColoring::Region, k, own) &&
+                                 !(names.colorOf(RegionColoring::Material, material, ofMaterial) && own == ofMaterial));
+      const std::string name  = ofRegion ? names.region(k) : names.material(material, false);
+      const auto        live  = a_session.m_liveColors.find(name);
 
       float swatch[3];
 
@@ -2340,7 +2340,7 @@ domainLook(EBGeometry::Render::Viewer<S>& a_viewer, DomainView& a_view, const Do
   const bool           forced   = had.m_on && !had.m_keepColoring && regions.m_coloring == had.m_coloring;
   const RegionColoring kept     = forced ? saved.m_coloring : regions.m_coloring;
   const RegionColoring coloring = a_look.m_keepColoring ? kept : a_look.m_coloring;
-  const bool           same     = regions.m_coloring == coloring && regions.m_only == a_look.m_only &&
+  const bool same = regions.m_coloring == coloring && regions.m_only == a_look.m_only &&
                     regions.m_highlightGroup == a_look.m_group && regions.m_highlightRegions == a_look.m_regions &&
                     regions.m_throughRegions == a_look.m_through;
 

@@ -108,7 +108,7 @@ crossing(const Source&                     a_triangle,
   const V        slackW = base + delta * (abs(e3.x) + abs(e3.y) + abs(e3.z));
 
   const auto inside  = both(both(u * area2 + slackU >= constant<V>(0), v * area2 + slackV >= constant<V>(0)),
-                           (constant<V>(1) - u - v) * area2 + slackW >= constant<V>(0));
+                            (constant<V>(1) - u - v) * area2 + slackW >= constant<V>(0));
   const auto inRange = both(t >= a_tMin, a_tMax >= t);
   const auto crosses = both(both(inside, inRange), abs(det) > constant<V>(0));
 
