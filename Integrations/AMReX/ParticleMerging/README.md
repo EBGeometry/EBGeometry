@@ -16,7 +16,8 @@ The same code runs on CPUs and, in a CUDA or HIP build of AMReX, on GPUs. The BV
 AMReX's main arena (`The_Arena()`), through a `MemoryResource` of the integration's own (`AMReXArenaResource`): device
 memory in a GPU build, where `build()` runs on the device and reads the particles where they are. A GPU build of AMReX
 reserves most of the device's memory for that arena when it starts, so the BVH allocates beside the particles rather
-than from the GPU runtime.
+than from the GPU runtime. A tile's particle count changes as particles merge and move, so each call builds a new BVH
+per tile rather than rebuilding one in place: the arena makes those allocations cheap.
 
 Compiling
 ---------

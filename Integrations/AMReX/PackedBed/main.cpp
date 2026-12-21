@@ -25,13 +25,11 @@ using namespace amrex;
 #error "This integration supports CPU, CUDA and HIP builds of AMReX; EBGeometry has no SYCL memory resource yet."
 #endif
 
-using T    = Real;
-using Vec3 = EBGeometry::Vec3T<T>;
-using AABB = EBGeometry::BoundingVolumes::AABBT<T>;
-using Tape = EBGeometry::Tape<T>;
-
-// The model's leaves, in expression order: the cylinder 0 and the particles 1.
-constexpr uint32_t ParticlesLeaf = 1;
+using T     = Real;
+using Vec3  = EBGeometry::Vec3T<T>;
+using AABB  = EBGeometry::BoundingVolumes::AABBT<T>;
+using Tape  = EBGeometry::Tape<T>;
+using Label = EBGeometry::SurfaceLabelId;
 
 // AMReX's implicit function, which also names the particle closest to a point. EBGeometry's value is negative inside
 // the object and AMReX reads negative values as fluid, so the value is passed on as it is: the object is the cylinder
@@ -41,7 +39,8 @@ constexpr uint32_t ParticlesLeaf = 1;
 class PackedBedIF : public GPUable
 {
 public:
-  PackedBedIF(const Tape& a_host, const Tape& a_device) noexcept : m_host(a_host), m_device(a_device)
+  PackedBedIF(const Tape& a_host, const Tape& a_device, const Label a_particles) noexcept
+    : m_host(a_host), m_device(a_device), m_particles(a_particles)
   {}
 
   AMREX_GPU_HOST_DEVICE
@@ -57,16 +56,16 @@ public:
     return this->operator()(AMREX_D_DECL(p[0], p[1], p[2]));
   }
 
-  // The particle whose surface is closest to a point: its line in the CSV file, the header and comments not counted;
-  // -1 where the cylinder's wall is closer. Stored in a Real, it is exact up to 2^24 particles when AMReX is built in
-  // single precision.
+  // The particle whose surface is closest to a point, found by the particles' label: its line in the CSV file, the
+  // header and comments not counted; -1 where the cylinder's wall is closer. Stored in a Real, it is exact up to 2^24
+  // particles when AMReX is built in single precision.
   AMREX_GPU_HOST_DEVICE
   Real
   particle(const Vec3& a_point) const noexcept
   {
     const EBGeometry::SurfaceRef<T> surface = tape().closestSurface(a_point);
 
-    return (surface.m_leaf == ParticlesLeaf) ? Real(surface.m_part) : Real(-1);
+    return (surface.m_surfaceLabel == m_particles) ? Real(surface.m_part) : Real(-1);
   }
 
 private:
@@ -81,8 +80,9 @@ private:
 #endif
   }
 
-  Tape m_host;
-  Tape m_device;
+  Tape  m_host;
+  Tape  m_device;
+  Label m_particles;
 };
 
 int
@@ -111,7 +111,12 @@ main(int argc, char* argv[])
       }
     }();
 
-    const Tape tape(pool, read.object(), read.tapeOptions());
+    const Tape  tape(pool, read.object(), read.tapeOptions());
+    const Label particles = read.index().findSurfaceLabel("particles");
+
+    if (particles.isNone()) {
+      amrex::Abort("PackedBed: the model must label its particles 'particles'");
+    }
 
     // In a GPU build the pool is frozen and mirrored to device memory in one piece, and the tape is rebased onto the
     // mirror. The pools must outlive the EB generation.
@@ -119,9 +124,9 @@ main(int argc, char* argv[])
     pool.freeze();
 
     const EBGeometry::Pool devicePool = EBGeometry::Pool::mirror(pool, EBGeometry::deviceMemoryResource());
-    const PackedBedIF      sdf(tape, tape.rebasedView(devicePool));
+    const PackedBedIF      sdf(tape, tape.rebasedView(devicePool), particles);
 #else
-    const PackedBedIF sdf(tape, tape);
+    const PackedBedIF sdf(tape, tape, particles);
 #endif
 
     // Cubic cells, n_cell along the bed's longest side and 10% to spare; each side's count is rounded up to a

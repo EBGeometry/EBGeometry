@@ -39,7 +39,7 @@ Options (on the command line or in an inputs file):
 
 * `n_cell = <integer>`: cells along the longest side of the domain around the bed, whose cells are cubes (default 128).
 * `max_grid_size = <integer>`: the largest box (default 32).
-* `model = <string>`: the model (default `bed.ebg`).
+* `model = <string>`: the model (default `bed.ebg`). It must label its particles `particles`.
 
 It writes a plot file, `plt`, with each cut cell's closest particle in `particle` (-1 where the cylinder's wall is
 closer, and elsewhere).

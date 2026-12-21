@@ -37,4 +37,4 @@ Options (on the command line or in an inputs file):
 * `model = <string>`: the model (default `nozzle.ebg`). It must label its surfaces `inlet`, `wall` and `outlet`.
 
 It writes a plot file, `plt`, with each cut cell's condition in `condition`: 0 for the inlet, 1 for the wall and 2
-for the outlet (-1 elsewhere).
+for the outlet, -2 for a surface with none of these labels, and -1 in the cells the surface does not cut.

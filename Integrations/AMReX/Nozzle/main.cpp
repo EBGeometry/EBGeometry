@@ -31,12 +31,15 @@ using AABB  = EBGeometry::BoundingVolumes::AABBT<T>;
 using Tape  = EBGeometry::Tape<T>;
 using Label = EBGeometry::SurfaceLabelId;
 
-// The boundary conditions, numbered as the plot file shows them.
+// The boundary conditions, numbered as the plot file shows them, with the values of a surface that has none of the
+// three labels and of a cell the surface does not cut.
 enum Condition : int
 {
-  Inlet  = 0,
-  Wall   = 1,
-  Outlet = 2
+  Inlet     = 0,
+  Wall      = 1,
+  Outlet    = 2,
+  Unlabeled = -2,
+  Uncut     = -1
 };
 
 // AMReX's implicit function, which also gives the boundary condition at a point. EBGeometry's value is negative inside
@@ -65,7 +68,7 @@ public:
     return this->operator()(AMREX_D_DECL(p[0], p[1], p[2]));
   }
 
-  // The condition of the surface closest to a point, from its label; -1 for a surface with none of the three.
+  // The condition of the surface closest to a point, from its label; Unlabeled for a surface with none of the three.
   AMREX_GPU_HOST_DEVICE
   Real
   condition(const Vec3& a_point) const noexcept
@@ -82,7 +85,7 @@ public:
       return Real(Outlet);
     }
 
-    return Real(-1);
+    return Real(Unlabeled);
   }
 
 private:
@@ -136,6 +139,10 @@ main(int argc, char* argv[])
     const Label wall   = read.index().findSurfaceLabel("wall");
     const Label outlet = read.index().findSurfaceLabel("outlet");
 
+    if (inlet.isNone() || wall.isNone() || outlet.isNone()) {
+      amrex::Abort("Nozzle: the model must label its surfaces 'inlet', 'wall' and 'outlet'");
+    }
+
     // In a GPU build the pool is frozen and mirrored to device memory in one piece, and the tape is rebased onto the
     // mirror. The pools must outlive the EB generation.
 #if defined(AMREX_USE_GPU)
@@ -177,8 +184,8 @@ main(int argc, char* argv[])
     const auto factory = makeEBFabFactory(geom, grids, dm, {2, 2, 2}, EBSupport::full);
     MultiFab   mf(grids, dm, 1, 0, MFInfo(), *factory);
 
-    // Give each cut cell the condition at its center; the other cells keep -1.
-    mf.setVal(-1.0);
+    // Give each cut cell the condition at its center; the other cells keep Uncut.
+    mf.setVal(Real(Uncut));
 
     const auto& flags = factory->getMultiEBCellFlagFab();
     const auto  plo   = geom.ProbLoArray();
