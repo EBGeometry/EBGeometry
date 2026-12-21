@@ -228,7 +228,7 @@ protected:
    */
   struct Scratch
   {
-    /// @brief The primitives' sort keys, a power of two of them (the padding sorts last).
+    /// @brief The primitives' sort keys, and after them the radix sort's scratch in a build through GPU::parallelFor().
     PODVector<MortonKey> m_keys;
 
     /// @brief GPU::boundingBoxOf()'s scratch.

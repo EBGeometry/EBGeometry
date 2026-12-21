@@ -178,7 +178,7 @@ splitRange(const MortonKey*        a_keys,
 }
 
 /**
- * @brief Build step 2: each primitive's key, at its center, and padding keys that sort last.
+ * @brief Build step 2: each primitive's key, at its center.
  * @tparam T      Floating-point precision.
  * @tparam Prim   The primitive type.
  * @tparam Source The primitives' source.
@@ -195,9 +195,6 @@ struct MortonKeys
   /// @brief The keys.
   MortonKey* m_keys;
 
-  /// @brief Number of points.
-  uint32_t m_numPoints;
-
   /**
    * @brief Key @p a_i.
    * @param[in] a_i Key index.
@@ -207,12 +204,6 @@ struct MortonKeys
   operator()(const std::size_t a_i) const noexcept
   {
     const auto i = static_cast<uint32_t>(a_i);
-
-    if (i >= m_numPoints) {
-      m_keys[i] = MortonKey{Math::Limits<uint64_t>::max(), Math::Limits<uint32_t>::max()};
-
-      return;
-    }
 
     m_keys[i] = m_grid.key(Prim::center(m_source(i)), i);
   }
@@ -648,7 +639,7 @@ CloudBVH<T, K, W, Prim>::reserveScratch(Pool&          a_pool,
 
   Scratch scratch;
 
-  scratch.m_keys.reserveSizedFrom(a_pool, keyCount(a_numItems));
+  scratch.m_keys.reserveSizedFrom(a_pool, keyCount<MortonKey>(a_numItems, a_pool.resource().isDeviceAccessible()));
   scratch.m_box.reserveSizedFrom(a_pool, GPU::boundingBoxScratchSize(a_numItems));
   scratch.m_nodes.reserveSizedFrom(a_pool, sizes.m_nodes);
   scratch.m_boxes.reserveSizedFrom(a_pool, sizes.m_nodes);
@@ -762,15 +753,15 @@ CloudBVH<T, K, W, Prim>::shape(
 
   const uint32_t capacity = a_scratch.m_nodes.size();
 
-  // Step 2: the keys, sorted. GPU::bitonicSort() sorts a power of two of them, the padding last; the host sorts
-  // the primitives' only. The keys are distinct, so both give one order.
-  const auto     grid  = SFCDetail::MortonGrid<T>::over(box.getLowCorner(), box.getHighCorner());
-  const uint32_t count = m_parallel ? keyCount(a_numItems) : a_numItems;
+  // Step 2: the keys, made in index order and sorted. Through GPU::parallelFor(), a radix sort by code, which keeps
+  // equal codes in index order (its scratch follows the keys); on the host, a sort by code and index. The keys are
+  // distinct, so both give one order.
+  const auto grid = SFCDetail::MortonGrid<T>::over(box.getLowCorner(), box.getHighCorner());
 
-  this->run(count, MortonKeys<T, Prim, Source>{a_source, grid, keys, a_numItems});
+  this->run(a_numItems, MortonKeys<T, Prim, Source>{a_source, grid, keys});
 
   if (m_parallel) {
-    GPU::bitonicSort(keys, count);
+    GPU::AlgorithmsDetail::radixSort(keys, a_numItems, SFCDetail::MortonKeyCode{}, 0U, 64U, keys + a_numItems);
   }
   else {
     std::sort(keys, keys + a_numItems);
@@ -916,7 +907,7 @@ CloudBVH<T, K, W, Prim>::initialize(Pool&             a_pool,
   EBGEOMETRY_REQUIRE(
     a_targetLeafSize >= 1, "%s: the target leaf size must be at least 1 (%zu)", a_who, a_targetLeafSize);
 
-  // The keys are padded to a power of two that is counted in 32 bits.
+  // The primitives are counted in 32 bits.
   const uint32_t room = Math::max(a_numItems, a_maxItems);
 
   EBGEOMETRY_REQUIRE(room <= (uint32_t{1} << 31), "%s: at most 2^31 %s (%u)", a_who, Prim::Plural, unsigned(room));

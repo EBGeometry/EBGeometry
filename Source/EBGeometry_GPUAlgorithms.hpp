@@ -5,7 +5,7 @@
 /**
  * @file    EBGeometry_GPUAlgorithms.hpp
  * @brief   Building blocks for builds that run with GPU::parallelFor(): a bounding-box reduction, a bitonic
- *          sort and an exclusive scan.
+ *          sort, an exclusive scan, and the radix sort the library's builds use.
  * @details Each runs one or more GPU::parallelFor() launches, so it runs on the device in a CUDA or HIP
  *          translation unit and as host loops otherwise, and returns once the work is done. The arrays
  *          they read and write must be memory the launch can reach: device-accessible in a CUDA or HIP
@@ -478,6 +478,262 @@ exclusiveScan(uint32_t* a_values, const uint32_t a_count, uint32_t* a_scratch)
 
   return total;
 }
+
+namespace AlgorithmsDetail {
+
+/**
+ * @brief radixSort(): the bits sorted in each pass.
+ */
+inline constexpr uint32_t RadixBits = 5;
+
+/**
+ * @brief radixSort(): the digits a pass sorts by, 2^RadixBits of them.
+ */
+inline constexpr uint32_t RadixDigits = 1U << RadixBits;
+
+/**
+ * @brief radixSort(): keys per chunk, which one thread counts and moves.
+ */
+inline constexpr uint32_t RadixChunk = 256;
+
+/**
+ * @brief radixSort(): the sort value of a key that is itself an unsigned 64-bit integer.
+ */
+struct RadixOfValue
+{
+  /**
+   * @brief The key's sort value.
+   * @param[in] a_key The key.
+   * @return The key.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  uint64_t
+  operator()(const uint64_t a_key) const noexcept
+  {
+    return a_key;
+  }
+};
+
+/**
+ * @brief radixSort(): one pass's counts, one thread per chunk: how many of the chunk's keys have each digit, stored
+ * digit-major (digit d of chunk c at d * chunks + c), so that their exclusive scan is where each chunk's keys of each
+ * digit go.
+ * @tparam Key   Key type.
+ * @tparam Radix Sort value of a key.
+ */
+template <class Key, class Radix>
+struct RadixCount
+{
+  /// @brief The keys.
+  const Key* m_keys;
+
+  /// @brief The sort value of a key.
+  Radix m_radix;
+
+  /// @brief Number of keys.
+  uint32_t m_count;
+
+  /// @brief Number of chunks.
+  uint32_t m_chunks;
+
+  /// @brief The pass's lowest bit.
+  uint32_t m_shift;
+
+  /// @brief The counts, RadixDigits * m_chunks of them.
+  uint32_t* m_counts;
+
+  /**
+   * @brief Chunk @p a_c.
+   * @param[in] a_c Chunk index.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  void
+  operator()(const std::size_t a_c) const noexcept
+  {
+    const auto     c     = static_cast<uint32_t>(a_c);
+    const uint32_t begin = c * RadixChunk;
+    const uint32_t end   = Math::min(begin + RadixChunk, m_count);
+
+    uint32_t counts[RadixDigits];
+
+    for (uint32_t d = 0; d < RadixDigits; d++) {
+      counts[d] = 0;
+    }
+
+    for (uint32_t i = begin; i < end; i++) {
+      counts[static_cast<uint32_t>(m_radix(m_keys[i]) >> m_shift) & (RadixDigits - 1U)]++;
+    }
+
+    for (uint32_t d = 0; d < RadixDigits; d++) {
+      m_counts[d * m_chunks + c] = counts[d];
+    }
+  }
+};
+
+/**
+ * @brief radixSort(): one pass's moves, one thread per chunk: each of the chunk's keys, in order, to the next place of
+ * its digit, from the scanned counts. Keys with the same digit keep their order, so the pass is stable.
+ * @tparam Key   Key type.
+ * @tparam Radix Sort value of a key.
+ */
+template <class Key, class Radix>
+struct RadixMove
+{
+  /// @brief The keys before the pass.
+  const Key* m_from;
+
+  /// @brief The keys after it.
+  Key* m_to;
+
+  /// @brief The sort value of a key.
+  Radix m_radix;
+
+  /// @brief Number of keys.
+  uint32_t m_count;
+
+  /// @brief Number of chunks.
+  uint32_t m_chunks;
+
+  /// @brief The pass's lowest bit.
+  uint32_t m_shift;
+
+  /// @brief The scanned counts: where each chunk's keys of each digit start.
+  const uint32_t* m_starts;
+
+  /**
+   * @brief Chunk @p a_c.
+   * @param[in] a_c Chunk index.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  void
+  operator()(const std::size_t a_c) const noexcept
+  {
+    const auto     c     = static_cast<uint32_t>(a_c);
+    const uint32_t begin = c * RadixChunk;
+    const uint32_t end   = Math::min(begin + RadixChunk, m_count);
+
+    uint32_t next[RadixDigits];
+
+    for (uint32_t d = 0; d < RadixDigits; d++) {
+      next[d] = m_starts[d * m_chunks + c];
+    }
+
+    for (uint32_t i = begin; i < end; i++) {
+      const Key key = m_from[i];
+
+      m_to[next[static_cast<uint32_t>(m_radix(key) >> m_shift) & (RadixDigits - 1U)]++] = key;
+    }
+  }
+};
+
+/**
+ * @brief radixSort(): a copy of the keys, one thread per key.
+ * @tparam Key Key type.
+ */
+template <class Key>
+struct CopyKeys
+{
+  /// @brief The keys.
+  const Key* m_from;
+
+  /// @brief Their copy.
+  Key* m_to;
+
+  /**
+   * @brief Key @p a_i.
+   * @param[in] a_i Key index.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  void
+  operator()(const std::size_t a_i) const noexcept
+  {
+    m_to[a_i] = m_from[a_i];
+  }
+};
+
+/**
+ * @brief The scratch radixSort() needs for @p a_count keys: a second copy of the keys, then the counts and their scan's
+ * scratch, in units of the key.
+ * @tparam Key Key type.
+ * @param[in] a_count Number of keys.
+ * @return The scratch size, in keys.
+ */
+template <class Key>
+[[nodiscard]] EBGEOMETRY_HOST
+inline std::size_t
+radixSortScratchSize(const uint32_t a_count) noexcept
+{
+  const std::size_t counts = std::size_t(RadixDigits) * ((a_count + RadixChunk - 1U) / RadixChunk);
+  const std::size_t words  = counts + exclusiveScanScratchSize(static_cast<uint32_t>(counts));
+
+  return std::size_t(a_count) + (words * sizeof(uint32_t) + sizeof(Key) - 1U) / sizeof(Key);
+}
+
+/**
+ * @brief Sort @p a_count keys in place by bits [a_loBit, a_hiBit) of their sort value, keeping keys whose bits there
+ * are equal in the order they were in: a least-significant-digit radix sort, RadixBits bits a pass.
+ * @details Each pass counts the digits of each chunk of RadixChunk keys (one thread per chunk), scans the counts into
+ * where each chunk's keys of each digit go (exclusiveScan()), and moves the keys there, each chunk's in order, into
+ * the other copy. A pass is stable, so after the last one the keys are ordered by all the bits, and keys equal in
+ * them keep their order. Keys created in index order, with the index in the bits below a_loBit or in no bits at all,
+ * therefore come out as a sort by value and then index would order them. The passes use one thread per chunk because
+ * GPU::parallelFor() has no shared memory within a block; a block-wide sort would need it. No atomics, so the result
+ * does not depend on scheduling. An odd number of passes ends with a copy back.
+ * @tparam Key   Trivially copyable key type.
+ * @tparam Radix Trivially copyable functor with an EBGEOMETRY_HOST_DEVICE call operator giving a key's sort value as
+ *               an unsigned 64-bit integer.
+ * @param[in,out] a_keys    The keys.
+ * @param[in]     a_count   Number of keys.
+ * @param[in]     a_radix   The sort value of a key.
+ * @param[in]     a_loBit   The lowest bit sorted by.
+ * @param[in]     a_hiBit   One past the highest bit sorted by; at most 64.
+ * @param[out]    a_scratch radixSortScratchSize<Key>(a_count) keys of scratch, which the launches can write.
+ */
+template <class Key, class Radix>
+EBGEOMETRY_HOST
+inline void
+radixSort(Key*           a_keys,
+          const uint32_t a_count,
+          const Radix&   a_radix,
+          const uint32_t a_loBit,
+          const uint32_t a_hiBit,
+          Key*           a_scratch)
+{
+  static_assert(std::is_trivially_copyable_v<Key>, "GPU::radixSort: the key type must be trivially copyable");
+
+  EBGEOMETRY_EXPECT(a_loBit <= a_hiBit && a_hiBit <= 64U);
+
+  if (a_count < 2) {
+    return;
+  }
+
+  const uint32_t chunks = (a_count + RadixChunk - 1U) / RadixChunk;
+
+  uint32_t* counts = reinterpret_cast<uint32_t*>(a_scratch + a_count);
+  uint32_t* scan   = counts + std::size_t(RadixDigits) * chunks;
+
+  const Key* from = a_keys;
+  Key*       to   = a_scratch;
+
+  for (uint32_t shift = a_loBit; shift < a_hiBit; shift += RadixBits) {
+    parallelFor(chunks, RadixCount<Key, Radix>{from, a_radix, a_count, chunks, shift, counts});
+
+    (void)exclusiveScan(counts, RadixDigits * chunks, scan);
+
+    parallelFor(chunks, RadixMove<Key, Radix>{from, to, a_radix, a_count, chunks, shift, counts});
+
+    Key* const sorted = to;
+
+    to   = const_cast<Key*>(from);
+    from = sorted;
+  }
+
+  if (from != a_keys) {
+    parallelFor(a_count, CopyKeys<Key>{from, a_keys});
+  }
+}
+
+} // namespace AlgorithmsDetail
 
 } // namespace GPU
 

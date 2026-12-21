@@ -67,23 +67,21 @@ requireValidCloud(const char* a_who, const std::vector<Vec3T<T>>& a_positions) n
 }
 
 /**
- * @brief The smallest power of two at least @p a_n, and 0 for 0: how many keys a build sorts with
- * GPU::bitonicSort().
+ * @brief How many keys a build reserves for @p a_n points: the keys alone for a build on the host, which sorts them
+ * with the standard library, and with GPU::AlgorithmsDetail::radixSort()'s scratch after them for a build through
+ * GPU::parallelFor().
  * @details Internal helper; not part of the public API.
- * @param[in] a_n Number of points, at most 2^31.
+ * @tparam Key The key type.
+ * @param[in] a_n        Number of points, at most 2^31.
+ * @param[in] a_parallel Whether the build runs through GPU::parallelFor().
  * @return The key count.
  */
+template <class Key>
 [[nodiscard]] EBGEOMETRY_HOST
-inline uint32_t
-keyCount(const uint32_t a_n) noexcept
+inline std::size_t
+keyCount(const uint32_t a_n, const bool a_parallel) noexcept
 {
-  uint32_t n = (a_n == 0) ? 0 : 1;
-
-  while (n < a_n) {
-    n *= 2;
-  }
-
-  return n;
+  return std::size_t(a_n) + (a_parallel ? GPU::AlgorithmsDetail::radixSortScratchSize<Key>(a_n) : 0U);
 }
 
 /**

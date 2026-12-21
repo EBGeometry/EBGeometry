@@ -226,6 +226,26 @@ struct MortonKey
 };
 
 /**
+ * @brief A Morton key's sort value for GPU::AlgorithmsDetail::radixSort(): its code. Keys made in index order and sorted
+ * by their code with it come out ordered as MortonKey::operator< orders them, since the sort keeps equal codes in
+ * index order.
+ */
+struct MortonKeyCode
+{
+  /**
+   * @brief The key's code.
+   * @param[in] a_key The key.
+   * @return The code.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  uint64_t
+  operator()(const MortonKey& a_key) const noexcept
+  {
+    return a_key.m_code;
+  }
+};
+
+/**
  * @brief The Morton grid over a box: a point's cell is (p / 2 - lo / 2) * scale, clamped to [0, SFC::ValidSpan].
  * @details Cubic cells, the box's longest side spanning the grid. The coordinates are halved before subtracting, so
  * that a box wider than the largest finite value of T still has a finite extent; halving is exact, so the host and a

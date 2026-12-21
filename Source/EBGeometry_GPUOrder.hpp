@@ -33,7 +33,7 @@ namespace GPU {
 /**
  * @brief Write into a_order the order to run queries at a source's points in: the permutation of 0, ..., n - 1
  * (n = a_order.size()) that sorts the points along a Morton curve over their bounding box, ties broken by index.
- * Runs on the device, with a bitonic sort, when a_where's memory is device-accessible in a CUDA or HIP build; on the
+ * Runs on the device, with a radix sort, when a_where's memory is device-accessible in a CUDA or HIP build; on the
  * host, with a sort, otherwise. Both give the same order, element for element.
  * @details Queries that arrive in no spatial order make neighboring threads walk unrelated parts of a BVH or a mesh.
  * Run in this order (the ordered GPU::parallelFor() and GPU::transform()), nearby points run side by side, share
@@ -48,7 +48,7 @@ namespace GPU {
  * writable) there: device or managed memory for a device-accessible a_where, host memory otherwise. This is not
  * checked.
  *
- * Scratch, a 16-byte key per point (on a device rounded up to a power of two) and a few bytes for the box, is
+ * Scratch, a 16-byte key per point (on a device two of them, and the radix sort's counts) and a few bytes for the box, is
  * allocated on a_where and released before returning. Aborts with a message unless n is at most 2^31 and every point
  * is finite.
  *

@@ -440,7 +440,8 @@ private:
   PODVector<std::uint32_t> m_slotOf;
 
   /**
-   * @brief A build through GPU::parallelFor(): the cell keys, a power of two of them; empty for a grid in host memory.
+   * @brief A build through GPU::parallelFor(): the cell keys, and the radix sort's scratch after them; empty for a grid
+   * in host memory.
    */
   PODVector<std::uint64_t> m_keys;
 

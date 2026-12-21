@@ -543,6 +543,88 @@ TEST_CASE("GPU::bitonicSort sorts any power-of-two count of keys", "[GPU]")
   }
 }
 
+TEST_CASE("GPU radix sort orders keys by a bit range and keeps equal ones in their order", "[GPU]")
+{
+  if (GPU::enabled && !EBGeometryTestGPU::deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  constexpr uint32_t chunk = GPU::AlgorithmsDetail::RadixChunk;
+
+  // Counts across the chunk boundaries, and none or one.
+  for (const uint32_t n : {0U, 1U, 2U, chunk - 1U, chunk, chunk + 1U, 5U * chunk + 3U, 10000U}) {
+    // Bits 32 to 64: seven passes, the last with a partial digit; bits 32 to 42: two passes, none copied back.
+    for (const uint32_t hiBit : {64U, 42U}) {
+      INFO("keys " << n << ", bits 32 to " << hiBit);
+
+      Pool pool(sharedResource());
+
+      PODVector<uint64_t> keys;
+
+      keys.reserveSizedFrom(pool, n + GPU::AlgorithmsDetail::radixSortScratchSize<uint64_t>(n));
+
+      uint64_t* data = keys.data(pool.base());
+
+      // A value with many repeats in the upper half (fitting in the bits sorted), the key's index in the lower: a sort
+      // by the upper half that keeps equal values in index order is a sort of the whole keys.
+      uint64_t state = 12345;
+
+      for (uint32_t i = 0; i < n; i++) {
+        state   = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        data[i] = ((state >> 33) % (hiBit == 64U ? 1000U : 1024U) << 32) | uint64_t(i);
+      }
+
+      std::vector<uint64_t> expected(data, data + n);
+
+      std::sort(expected.begin(), expected.end());
+
+      GPU::AlgorithmsDetail::radixSort(data, n, GPU::AlgorithmsDetail::RadixOfValue{}, 32U, hiBit, data + n);
+
+      CHECK(std::vector<uint64_t>(data, data + n) == expected);
+    }
+  }
+}
+
+TEST_CASE("GPU radix sort orders Morton keys as their own order does, equal codes by index", "[GPU]")
+{
+  if (GPU::enabled && !EBGeometryTestGPU::deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  using Key = SFCDetail::MortonKey;
+
+  const uint32_t n = 3U * GPU::AlgorithmsDetail::RadixChunk + 17U;
+
+  Pool pool(sharedResource());
+
+  PODVector<Key> keys;
+
+  keys.reserveSizedFrom(pool, n + GPU::AlgorithmsDetail::radixSortScratchSize<Key>(n));
+
+  Key* data = keys.data(pool.base());
+
+  // Codes over all 64 bits, a few of them repeated, made in index order.
+  uint64_t state = 987654321;
+
+  for (uint32_t i = 0; i < n; i++) {
+    state   = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    data[i] = Key{(i % 7U == 0U) ? uint64_t(i % 3U) : state, i};
+  }
+
+  std::vector<Key> expected(data, data + n);
+
+  std::sort(expected.begin(), expected.end());
+
+  GPU::AlgorithmsDetail::radixSort(data, n, SFCDetail::MortonKeyCode{}, 0U, 64U, data + n);
+
+  for (uint32_t i = 0; i < n; i++) {
+    INFO("key " << i);
+
+    CHECK(data[i].m_code == expected[i].m_code);
+    CHECK(data[i].m_index == expected[i].m_index);
+  }
+}
+
 TEST_CASE("GPU::exclusiveScan gives every value's exclusive prefix sum, and the total", "[GPU]")
 {
   if (GPU::enabled && !EBGeometryTestGPU::deviceAvailable()) {

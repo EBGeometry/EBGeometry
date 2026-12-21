@@ -208,9 +208,10 @@ thread merging them; ``GPU::boundingBoxOf(source, n, scratch)`` reads the points
 power-of-two count of keys (pad the rest with keys that sort last); and ``GPU::exclusiveScan(values, n, scratch)``,
 which replaces ``n`` counts by their exclusive prefix sums in place and returns their total on the host. None uses
 atomics, so the results do not depend on thread scheduling. The arrays must be memory the launch can reach, device
-memory in a CUDA or HIP build. ``PointCloudHashGrid::build()``, ``PointCloudBVH::build()`` and
-``SphereCloudBVH::build()`` build on them when
-their pool is in device memory (:ref:`Chap:ImplemPointCloud`).
+memory in a CUDA or HIP build. ``PointCloudHashGrid::build()``, ``PointCloudBVH::build()``,
+``SphereCloudBVH::build()`` and ``GPU::mortonOrder()`` build on the box and the scan when their memory is device
+memory (:ref:`Chap:ImplemPointCloud`), and sort their keys with a radix sort of the library's own, which takes a count
+of keys that need not be a power of two, and is faster than the bitonic sort on large counts.
 
 .. _Sec:QueryOrder:
 

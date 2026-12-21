@@ -39,14 +39,11 @@ struct PointCloudHashGrid<T>::CellKeys
   /// @brief The positions.
   Source m_source;
 
-  /// @brief Keys, a power of two of them.
+  /// @brief The keys, one per point.
   uint64_t* m_keys;
 
-  /// @brief Number of points.
-  uint32_t m_numPoints;
-
   /**
-   * @brief Key @p a_i: the point's cell and cloud index, or a padding key past the last point.
+   * @brief Key @p a_i: the point's cell and cloud index.
    * @param[in] a_i Key index.
    */
   EBGEOMETRY_HOST_DEVICE
@@ -55,8 +52,7 @@ struct PointCloudHashGrid<T>::CellKeys
   {
     const auto i = static_cast<uint32_t>(a_i);
 
-    m_keys[i] = (i < m_numPoints) ? (uint64_t(m_grid.cellIndexOf(m_source(i))) << 32) | uint64_t(i)
-                                  : Math::Limits<uint64_t>::max();
+    m_keys[i] = (uint64_t(m_grid.cellIndexOf(m_source(i))) << 32) | uint64_t(i);
   }
 };
 
@@ -177,7 +173,7 @@ PointCloudHashGrid<T>::build(
                      "PointCloudHashGrid::build: the target points per cell must be positive (%g)",
                      double(a_targetPerCell));
 
-  // The keys are padded to a power of two that is counted in 32 bits.
+  // The points are counted in 32 bits, and their index in a key's lower half.
   const uint32_t room = Math::max(a_numPoints, a_maxPoints);
 
   EBGEOMETRY_REQUIRE(
@@ -191,7 +187,7 @@ PointCloudHashGrid<T>::build(
   // is reserved first and the grid's arrays once the cell count is known.
   if (grid.m_parallel) {
     grid.attach(a_pool, "PointCloudHashGrid", true);
-    grid.m_keys.reserveSizedFrom(a_pool, PointCloudDetail::keyCount(room));
+    grid.m_keys.reserveSizedFrom(a_pool, PointCloudDetail::keyCount<uint64_t>(room, true));
     grid.m_boxScratch.reserveSizedFrom(a_pool, GPU::boundingBoxScratchSize(room));
   }
 
@@ -317,13 +313,14 @@ PointCloudHashGrid<T>::fill(const Source& a_source, const uint32_t a_numPoints)
   void* base = PoolHandle::base();
 
   if (m_parallel) {
-    // Every point's key (cell << 32 | cloud index), sorted: within a cell the points come in cloud-index order,
-    // as the counting sort's stable scatter puts them. Then each cell finds its start, and each slot its point.
-    uint64_t*      keys    = m_keys.data(base);
-    const uint32_t numKeys = PointCloudDetail::keyCount(a_numPoints);
+    // Every point's key (cell << 32 | cloud index), made in cloud-index order and sorted by the cell, the upper
+    // half, with a radix sort that keeps equal cells in that order, as the counting sort's stable scatter does (its
+    // scratch follows the keys). Then each cell finds its start, and each slot its point.
+    uint64_t* keys = m_keys.data(base);
 
-    GPU::parallelFor(numKeys, CellKeys<Source>{*this, a_source, keys, a_numPoints});
-    GPU::bitonicSort(keys, numKeys);
+    GPU::parallelFor(a_numPoints, CellKeys<Source>{*this, a_source, keys});
+    GPU::AlgorithmsDetail::radixSort(
+      keys, a_numPoints, GPU::AlgorithmsDetail::RadixOfValue{}, 32U, 64U, keys + a_numPoints);
     GPU::parallelFor(std::size_t(numCells) + 1, CellStarts{keys, m_cellStart.data(base), a_numPoints});
     GPU::parallelFor(
       a_numPoints,
