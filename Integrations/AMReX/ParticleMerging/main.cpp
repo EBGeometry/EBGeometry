@@ -15,6 +15,7 @@
 #include "../../../EBGeometry.hpp"
 
 #include <cstdint>
+#include <cstring>
 
 using namespace amrex;
 
@@ -53,6 +54,70 @@ struct FromTile
   }
 };
 
+// The BVH's memory, taken from AMReX's main arena: device memory in a GPU build, host memory otherwise. A GPU build of
+// AMReX reserves most of the device's memory for that arena when it starts, so the BVH allocates from it, beside the
+// particles, rather than from the GPU runtime. A pool on this resource is where the arena says its memory is, and a
+// build runs there.
+class AMReXArenaResource final : public EBGeometry::MemoryResource
+{
+public:
+  // The arena hands out blocks aligned to Arena::align_size, which is at least the pool's alignment.
+  [[nodiscard]] void*
+  allocate(const std::size_t a_bytes, const std::size_t a_alignment) override
+  {
+    if (a_alignment > Arena::align_size) {
+      amrex::Abort("AMReXArenaResource: an alignment above Arena::align_size");
+    }
+
+    return The_Arena()->alloc(a_bytes > 0 ? a_bytes : 1);
+  }
+
+  void
+  deallocate(void* a_ptr, std::size_t, std::size_t) noexcept override
+  {
+    if (a_ptr != nullptr) {
+      The_Arena()->free(a_ptr);
+    }
+  }
+
+  [[nodiscard]] bool
+  isHostAccessible() const noexcept override
+  {
+    return The_Arena()->isHostAccessible();
+  }
+
+  [[nodiscard]] bool
+  isDeviceAccessible() const noexcept override
+  {
+    return The_Arena()->isDeviceAccessible();
+  }
+
+  // A copy to or from the arena's memory, on AMReX's stream, finished on return.
+  void
+  copy(void*                             a_dst,
+       const EBGeometry::MemoryResource& a_dstResource,
+       const void*                       a_src,
+       const EBGeometry::MemoryResource& a_srcResource,
+       const std::size_t                 a_bytes) const noexcept override
+  {
+    const bool hostDst = a_dstResource.isHostAccessible() && !a_dstResource.isDeviceAccessible();
+    const bool hostSrc = a_srcResource.isHostAccessible() && !a_srcResource.isDeviceAccessible();
+
+    if (hostDst && hostSrc) {
+      std::memcpy(a_dst, a_src, a_bytes);
+    }
+    else if (hostSrc) {
+      Gpu::htod_memcpy(a_dst, a_src, a_bytes);
+    }
+    else if (hostDst) {
+      Gpu::dtoh_memcpy(a_dst, a_src, a_bytes);
+    }
+    else {
+      Gpu::dtod_memcpy(a_dst, a_src, a_bytes);
+    }
+  }
+};
+
 // Merge, in every tile, the particles that are each other's nearest neighbor and closer than the merge distance. Such
 // pairs never share a particle, so each pair is merged by one thread without locks: the lower index keeps the pair's
 // mass, momentum and center of mass, and the other is marked invalid for Redistribute() to remove.
@@ -60,6 +125,8 @@ void
 mergeParticles(Particles& a_particles, const T a_mergeDistance)
 {
   const T mergeDistanceSquared = a_mergeDistance * a_mergeDistance;
+
+  AMReXArenaResource arena;
 
   for (int lev = 0; lev <= a_particles.finestLevel(); lev++) {
     for (ParIter<NumComponents> pti(a_particles, lev); pti.isValid(); ++pti) {
@@ -71,12 +138,12 @@ mergeParticles(Particles& a_particles, const T a_mergeDistance)
 
       ParticleType* const particles = pti.GetArrayOfStructs()().dataPtr();
 
-      // The BVH lives in a pool where the particles are: device memory in a GPU build, where build() runs it on the
-      // device. AMReX's kernels run on a stream of their own, so the particles are complete before the build reads
-      // them.
+      // The BVH lives in a pool in AMReX's arena, where the particles are: device memory in a GPU build, where build()
+      // runs on the device. AMReX's kernels run on a stream of their own, so the particles are complete before the
+      // build reads them.
       Gpu::streamSynchronize();
 
-      EBGeometry::Pool pool(EBGeometry::GPU::memoryResource());
+      EBGeometry::Pool pool(arena);
 
       const Cloud cloud = Cloud::build(pool, FromTile{particles}, n);
 
