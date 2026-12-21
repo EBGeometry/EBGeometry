@@ -32,10 +32,12 @@ Running
 
 Options (on the command line or in an inputs file):
 
-* `n_cell = <integer>`: cells along each side of the unit cube, which is periodic (default 64).
-* `max_grid_size = <integer>`: the largest box (default 32).
-* `num_particles = <integer>`: particles at random places, each of mass 1 and at rest (default 200000).
+* `n_cell = <integer>`: cells along each side of the unit cube, which is periodic (default 128).
+* `max_grid_size = <integer>`: the largest box, and so the largest tile (default 32). Particles merge within a tile,
+  so the tiles are the units of work: run with no more ranks than tiles.
+* `particles_per_cell = <integer>`: particles at random places in every cell, each of mass 1 and at rest (default 32).
 * `merge_distance = <real>`: the largest distance between two particles that merge (default 0.002).
+* `plot = <0 or 1>`: whether to write the plot file (default 1). With the defaults it holds about 67 million particles twice.
 
 It prints the number of merges, the time they took (the BVHs' builds, the queries, the merges and `Redistribute()`,
 on the slowest rank) and the merges per second. It writes one plot file, `plt`, with the number of particles in each

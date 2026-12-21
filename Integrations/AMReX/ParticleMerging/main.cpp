@@ -134,16 +134,18 @@ main(int argc, char* argv[])
 {
   amrex::Initialize(argc, argv);
   {
-    int  n_cell         = 64;
-    int  max_grid_size  = 32;
-    Long num_particles  = 200000;
-    Real merge_distance = 0.002;
+    int  n_cell             = 128;
+    int  max_grid_size      = 32;
+    int  particles_per_cell = 32;
+    Real merge_distance     = 0.002;
+    int  plot               = 1;
 
     ParmParse pp;
     pp.query("n_cell", n_cell);
     pp.query("max_grid_size", max_grid_size);
-    pp.query("num_particles", num_particles);
+    pp.query("particles_per_cell", particles_per_cell);
     pp.query("merge_distance", merge_distance);
+    pp.query("plot", plot);
 
     // The unit cube, periodic.
     const RealBox                    rb({AMREX_D_DECL(0.0, 0.0, 0.0)}, {AMREX_D_DECL(1.0, 1.0, 1.0)});
@@ -154,12 +156,13 @@ main(int argc, char* argv[])
     grids.maxSize(max_grid_size);
     const DistributionMapping dm(grids);
 
-    // Particles at random places, each of mass 1, at rest, and a copy of them as they were before the merge.
+    // particles_per_cell particles at random places in every cell, each of mass 1, at rest, and a copy of them as they
+    // were before the merge.
     Particles particles(geom, dm, grids);
 
     const Particles::ParticleInitData data = {{1.0, 0.0, 0.0, 0.0}, {}, {}, {}};
 
-    particles.InitRandom(num_particles, 451, data);
+    particles.InitNRandomPerCell(particles_per_cell, data);
 
     Particles original(geom, dm, grids);
     original.copyParticles(particles);
@@ -185,21 +188,23 @@ main(int argc, char* argv[])
     amrex::Print() << merges << " merges in " << seconds << " s: " << Real(merges) / seconds << " merges per second\n";
 
     // One plot file with the number of particles in each cell before and after the merge, and both sets of particles,
-    // original and merged, with their mass and velocity.
-    MultiFab count(grids, dm, 2, 0);
+    // original and merged, with their mass and velocity (unless plot = 0).
+    if (plot != 0) {
+      MultiFab count(grids, dm, 2, 0);
 
-    count.setVal(0.0);
+      count.setVal(0.0);
 
-    MultiFab countOriginal(count, amrex::make_alias, 0, 1);
-    MultiFab countMerged(count, amrex::make_alias, 1, 1);
+      MultiFab countOriginal(count, amrex::make_alias, 0, 1);
+      MultiFab countMerged(count, amrex::make_alias, 1, 1);
 
-    original.Increment(countOriginal, 0);
-    particles.Increment(countMerged, 0);
+      original.Increment(countOriginal, 0);
+      particles.Increment(countMerged, 0);
 
-    WriteSingleLevelPlotfile("plt", count, {"count_original", "count_merged"}, geom, 0.0, 0);
+      WriteSingleLevelPlotfile("plt", count, {"count_original", "count_merged"}, geom, 0.0, 0);
 
-    original.WritePlotFile("plt", "original", {"mass", "vx", "vy", "vz"});
-    particles.WritePlotFile("plt", "merged", {"mass", "vx", "vy", "vz"});
+      original.WritePlotFile("plt", "original", {"mass", "vx", "vy", "vz"});
+      particles.WritePlotFile("plt", "merged", {"mass", "vx", "vy", "vz"});
+    }
   }
   amrex::Finalize();
 }
