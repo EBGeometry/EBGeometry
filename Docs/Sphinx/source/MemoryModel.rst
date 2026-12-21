@@ -155,6 +155,32 @@ the control block, whose address does not change. What a pool-resident object ca
 pool being *destroyed*: the block dies with it, so the pool must outlive everything reserved from
 it.
 
+.. _Sec:ReusingAllocations:
+
+Reusing allocations
+^^^^^^^^^^^^^^^^^^^
+
+Every allocation goes to the pool's ``MemoryResource``: a new pool's block, each time a ``reserve()`` grows the block,
+and the scratch of a build, which a build reserves from a second pool on the same resource and releases on return. For
+an object built once that cost is noise. For a code that builds again every step, or once per patch of its own
+decomposition, every allocation is a call to the system or the GPU runtime, and the device ones also synchronize. Three
+ways keep that cost out of the loop:
+
+* **Give a pool its size up front.** The ``Pool`` constructor's second argument reserves the block at once, so a pool
+  whose final size is known does not grow, allocating and copying, while it is built into.
+* **Reserve room once, and rebuild in place.** ``PointCloudBVH`` and ``PointCloudHashGrid`` take the most points a
+  rebuild may have (``maxPoints``) when they are built. They then reserve their arrays and their build's scratch for
+  that many points in their own pool, and ``rebuild()`` from new positions allocates nothing, on a frozen pool too
+  (see :ref:`Chap:ImplemPointCloud`). Keep the object and its pool across steps rather than building them anew; the
+  :ref:`Chap:ExampleParticleNeighbors` example rebuilds a grid in place after every step.
+* **Allocate from your code's own allocator.** A ``MemoryResource`` of your own can hand out blocks from the memory
+  allocator your code already has: an arena, a caching allocator, or a memory pool of a framework that reserves the
+  device's memory when it starts. A pool on it then allocates beside your other data, and freeing a block returns it
+  to your allocator rather than to the system. Override ``allocate()``, ``deallocate()``, ``isHostAccessible()`` and
+  ``isDeviceAccessible()``, and, for memory that is not host-accessible, ``copy()`` with your code's copy. The
+  :file:`Integrations/AMReX/ParticleMerging` integration builds a ``PointCloudBVH`` per tile on a resource over
+  AMReX's main arena (see :ref:`Chap:Integrations`).
+
 ``freeze()``: the mirror precondition
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
