@@ -400,6 +400,54 @@ pointDistance2InRow(const ChildBoxes<T, K>& a_row, const Vec3T<T>& a_point, cons
 }
 
 /**
+ * @brief The larger of a slab test's running entry and a plane distance, ignoring a NaN distance.
+ * @details Internal helper; not part of the public API. The running entry is never NaN. On a device,
+ * fmax() does this in one instruction; elsewhere the comparison, false for a NaN, does (x86 compiles it to
+ * one instruction too).
+ * @tparam V Scalar or SIMD::Pack.
+ * @param[in] a_entry The running entry.
+ * @param[in] a_t     A plane distance, possibly NaN.
+ * @return The new entry.
+ */
+template <class V>
+EBGEOMETRY_HOST_DEVICE
+inline V
+slabMax(const V a_entry, const V a_t) noexcept
+{
+#if defined(EBGEOMETRY_DEVICE_COMPILE)
+  if constexpr (std::is_floating_point_v<V>) {
+    return std::fmax(a_entry, a_t);
+  }
+#endif
+  using SIMD::select;
+
+  return select(a_t > a_entry, a_t, a_entry);
+}
+
+/**
+ * @brief The smaller of a slab test's running exit and a plane distance, ignoring a NaN distance.
+ * @details Internal helper; not part of the public API. As slabMax(), with fmin() on a device.
+ * @tparam V Scalar or SIMD::Pack.
+ * @param[in] a_exit The running exit.
+ * @param[in] a_t    A plane distance, possibly NaN.
+ * @return The new exit.
+ */
+template <class V>
+EBGEOMETRY_HOST_DEVICE
+inline V
+slabMin(const V a_exit, const V a_t) noexcept
+{
+#if defined(EBGEOMETRY_DEVICE_COMPILE)
+  if constexpr (std::is_floating_point_v<V>) {
+    return std::fmin(a_exit, a_t);
+  }
+#endif
+  using SIMD::select;
+
+  return select(a_t < a_exit, a_t, a_exit);
+}
+
+/**
  * @brief Where a ray enters a box (one per lane), or +infinity where it misses: the slab test, on planes
  * already ordered by the ray's direction.
  * @details Internal helper; not part of the public API. Written once for a scalar (V = T) and for a
@@ -408,11 +456,10 @@ pointDistance2InRow(const ChildBoxes<T, K>& a_row, const Vec3T<T>& a_point, cons
  * of the inverse direction), so tNear = (near - o) / d and tFar = (far - o) / d need no ordering per box.
  * The entry is the largest of the tNear and tMin, the exit the smallest of the tFar, and the ray enters the
  * box if entry <= exit. Two robustness rules:
- * - A NaN tNear or tFar (a zero direction component with the origin exactly on that face, 0 * inf) imposes
- *   no constraint: the ray lies in that face's plane, and the box is entered, not missed. The updates of the
- *   entry and the exit drop it: a comparison is false for a NaN, and fmax() and fmin() (a scalar on a device)
- *   return the other operand. The other plane of that axis is then at +-infinity on the side that constrains
- *   nothing, since the origin lies on the box's face.
+ * - A NaN tNear or tFar (a zero direction component with the origin exactly on that face, 0 * inf) imposes no
+ *   constraint: the ray lies in that face's plane, and the box is entered, not missed. The updates of the entry and the
+ *   exit, slabMax() and slabMin(), drop it. The other plane of that axis is then at +-infinity on the side that
+ *   constrains nothing, since the origin lies on the box's face.
  * - The exit is widened by |exit| * 2 gamma(3) (Ize, "Robust BVH ray traversal", JCGT 2013), so rounding
  *   cannot make a ray that meets a box only along an edge or at a corner (entry = exit in exact arithmetic)
  *   miss it.
@@ -421,17 +468,16 @@ pointDistance2InRow(const ChildBoxes<T, K>& a_row, const Vec3T<T>& a_point, cons
  * bit for bit, wherever neither is NaN: for a nonzero component, the sign of 1 / d decides which face is
  * met first.
  *
- * Fused multiply-adds: tNear and tFar are a difference times the inverse direction, which no compiler can
- * contract. That is the form Ize's bound covers; his later correction (the "FMA Correction" note) is about
- * the form fma(b, 1/d, -o/d), which this code never takes. The widening, exit + |exit| * widen, can be
- * contracted, and is: by GCC on the scalar and SIMD paths, by nvcc on a device, and by Clang on the scalar
- * path but not the SIMD one (whose product and sum are separate intrinsics). A fused widening rounds once
- * instead of twice, so it is never less robust; what can differ between paths is the last bit of the exit,
- * and so whether a ray that meets a box within an ulp of an edge enters it. That decides only which boxes a
- * traversal visits, never an answer: the leaves decide those. The entry, which orders the traversal, is not
- * widened and agrees bit for bit, but for the sign of a zero entry (fmax() may return either zero of two),
- * which compares equal and orders nothing differently. About one ray in a hundred that meet a box only along an edge is missed
- * without the widening, fused or not; none with it.
+ * Fused multiply-adds: tNear and tFar are a difference times the inverse direction, which no compiler can contract.
+ * That is the form Ize's bound covers; his later correction (the "FMA Correction" note) is about the form fma(b, 1/d,
+ * -o/d), which this code never takes. The widening, exit + |exit| * widen, can be contracted, and is: by GCC on the
+ * scalar and SIMD paths, by nvcc on a device, and by Clang on the scalar path but not the SIMD one (whose product and
+ * sum are separate intrinsics). A fused widening rounds once instead of twice, so it is never less robust; what can
+ * differ between paths is the last bit of the exit, and so whether a ray that meets a box within an ulp of an edge
+ * enters it. That decides only which boxes a traversal visits, never an answer: the leaves decide those. The entry,
+ * which orders the traversal, is not widened and agrees bit for bit, but for the sign of a zero entry (fmax() may
+ * return either zero of two), which compares equal and orders nothing differently. About one ray in a hundred that meet
+ * a box only along an edge is missed without the widening, fused or not; none with it.
  * @tparam V Scalar or SIMD::Pack.
  * @param[in] a_near   Near plane, per axis.
  * @param[in] a_far    Far plane, per axis.
@@ -458,20 +504,8 @@ orderedSlabEntry(
     const V tNear = (a_near[axis] - a_origin[axis]) * a_inv[axis];
     const V tFar  = (a_far[axis] - a_origin[axis]) * a_inv[axis];
 
-    // A NaN leaves the entry and the exit as they are. On a device, fmax() and fmin() do that in one
-    // instruction each (the entry and the exit are never NaN); elsewhere the comparison is false for a
-    // NaN, and x86 compiles it to one instruction too.
-#if defined(EBGEOMETRY_DEVICE_COMPILE)
-    if constexpr (std::is_floating_point_v<V>) {
-      entry = std::fmax(entry, tNear);
-      exit  = std::fmin(exit, tFar);
-    }
-    else
-#endif
-    {
-      entry = select(tNear > entry, tNear, entry);
-      exit  = select(tFar < exit, tFar, exit);
-    }
+    entry = slabMax(entry, tNear);
+    exit  = slabMin(exit, tFar);
   }
 
   // 2 gamma(3) = 6 eps / (1 - 3 eps).
