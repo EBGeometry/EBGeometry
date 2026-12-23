@@ -2523,7 +2523,7 @@ Tape<T, UserPrimitives...>::dispatchPrimitive(const uint32_t      a_type,
         if constexpr (Handles) {
           const auto& stored = TapeDetail::storeAt<I>(m_layout.m_primitives).at(a_base, a_index);
 
-          return P(stored, a_location).signedDistance(a_point);
+          return PoolDetail::KernelValue<P>::at(P(stored, a_location), a_point);
         }
         else {
           return this->evaluateHandle(a_type, a_index, a_point, a_base, a_location);

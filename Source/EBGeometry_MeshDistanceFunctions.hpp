@@ -801,7 +801,7 @@ public:
    * @param[in] a_point Query point. Must be finite.
    * @return The face id of the closest triangle and the signed distance to it. The signed distance
    * agrees with what signedDistance() returns for the same point except where two triangles are equally
-   * near to rounding: on the host, signedDistance() ranks triangles by squared unsigned distance and signs
+   * near to rounding: signedDistance() ranks triangles by squared unsigned distance and signs
    * only the winner, while this function ranks them by the absolute value of their signed distances.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE

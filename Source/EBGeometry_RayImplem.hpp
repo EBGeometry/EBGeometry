@@ -339,7 +339,12 @@ EBGEOMETRY_DEVICE_NOINLINE
 inline T
 valueOutOfLine(const S& a_shape, const Vec3T<T>& a_point) noexcept
 {
-  return a_shape.signedDistance(a_point);
+  if constexpr (isPoolHandle<S>) {
+    return PoolDetail::KernelValue<S>::at(a_shape, a_point);
+  }
+  else {
+    return a_shape.signedDistance(a_point);
+  }
 }
 
 /**

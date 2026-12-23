@@ -717,6 +717,38 @@ private:
 template <class P>
 inline constexpr bool isPoolHandle = std::is_base_of_v<PoolHandle, P>;
 
+namespace PoolDetail {
+
+/**
+ * @brief How the tape's evaluator and the ray helpers reach a pool-resident shape's value.
+ * @details Internal helper; not part of the public API. A built-in pool-resident shape is compiled into every
+ * tape kernel, whatever the tape holds, and ptxas allocates a kernel's registers over all the code it can
+ * reach. A shape whose signedDistance() is tuned for direct calls can therefore specialize this with the
+ * search those kernels are tuned with, so that a faster direct search does not move every tape kernel. The
+ * default is the shape's signedDistance().
+ * @tparam S Shape type.
+ */
+template <class S>
+struct KernelValue
+{
+  /**
+   * @brief The shape's value at a point.
+   * @tparam V Point type.
+   * @param[in] a_shape The shape.
+   * @param[in] a_point The point.
+   * @return Its signedDistance() at the point.
+   */
+  template <class V>
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline auto
+  at(const S& a_shape, const V& a_point) noexcept
+  {
+    return a_shape.signedDistance(a_point);
+  }
+};
+
+} // namespace PoolDetail
+
 } // namespace EBGeometry
 
 #include "EBGeometry_PoolImplem.hpp"
