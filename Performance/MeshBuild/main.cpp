@@ -166,9 +166,13 @@ addCases(Perf::Suite& a_suite)
     const auto deviceAnswers = answers(*deviceSDF, *devicePool);
 
     double mismatches = 0.0;
+    double maxDiff    = 0.0;
 
     for (std::size_t i = 0; i < hostAnswers.size(); i++) {
-      mismatches += Perf::agreeDistance<T>(hostAnswers[i], deviceAnswers[i]) ? 0.0 : 1.0;
+      const auto [diff, disagrees] = Perf::agreeDistance<T>(hostAnswers[i], deviceAnswers[i]);
+
+      mismatches += disagrees ? 1.0 : 0.0;
+      maxDiff = diff > maxDiff ? diff : maxDiff;
     }
 
     const double hostMs   = Perf::median(hostTimes);
@@ -177,7 +181,7 @@ addCases(Perf::Suite& a_suite)
     c.metric(Perf::Key::HostMs, hostMs);
     c.metric(Perf::Key::HostThreads, 1.0);
     c.metric(Perf::Key::HostOverDevice, deviceMs > 0.0 ? hostMs / deviceMs : 0.0);
-    c.metric(Perf::Key::MaxDiff, 0.0);
+    c.metric(Perf::Key::MaxDiff, maxDiff);
     c.metric(Perf::Key::Mismatches, mismatches);
     c.checksum(Perf::checksumOf(hostAnswers));
     params(c, triangles.size());
