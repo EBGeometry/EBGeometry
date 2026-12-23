@@ -596,8 +596,8 @@ mapNormalBack(const T* a_map, const Vec3T<T>& a_normal) noexcept
   const T*        m = a_map;
   const Vec3T<T>& n = a_normal;
   const Vec3T<T>  g(m[0] * n[0] + m[3] * n[1] + m[6] * n[2],
-                    m[1] * n[0] + m[4] * n[1] + m[7] * n[2],
-                    m[2] * n[0] + m[5] * n[1] + m[8] * n[2]);
+                   m[1] * n[0] + m[4] * n[1] + m[7] * n[2],
+                   m[2] * n[0] + m[5] * n[1] + m[8] * n[2]);
   const T         length = g.length();
 
   return (length > T(0)) ? g / length : g;

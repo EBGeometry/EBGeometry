@@ -196,7 +196,7 @@ TEMPLATE_TEST_CASE("BVHUnion: a union of several types numbers its members type 
   using Vec3 = Vec3T<T>;
 
   const std::vector<SphereSDF<T>>           balls{SphereSDF<T>(Vec3(T(6), T(0), T(0)), T(1)),
-                                                  SphereSDF<T>(Vec3(T(0), T(0), T(0)), T(1))};
+                                        SphereSDF<T>(Vec3(T(0), T(0), T(0)), T(1))};
   const std::vector<BoxSDF<T>>              boxes{BoxSDF<T>(Vec3(T(2), T(-1), T(-1)), Vec3(T(4), T(1), T(1)))};
   const std::vector<InfiniteCylinderSDF<T>> rods{
     InfiniteCylinderSDF<T>(Vec3(T(0), T(20), T(0)), T(1), 2)}; // along z, far above

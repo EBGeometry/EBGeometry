@@ -96,15 +96,15 @@ TEMPLATE_TEST_CASE("Shape families: device signedDistance and ray crossings matc
   // nearly straight pieces.
   using V2 = Vec2T<T>;
 
-  const Profile<T> outline  = Profile<T>(V2(T(0), T(-1)))
-                                .lineTo(V2(T(0.9), T(-1)))
-                                .arcTo(V2(T(1.2), T(-0.7)), T(0.3))
-                                .quadTo(V2(T(1.6), T(0)), V2(T(0.8), T(0.3)))
-                                .arcTo(V2(T(0.6), T(0.6)), T(-0.25))
-                                .cubicTo(V2(T(0.6), T(0.9)), V2(T(0.3), T(1.0)), V2(T(0.35), T(1.2)), T(1E-4))
-                                .lineTo(V2(T(0), T(1.2)));
-  const auto       turned   = ProfileSDF<T>::revolve(outline);
-  const auto       extruded = ProfileSDF<T>::extrude(outline, T(0.7));
+  const Profile<T> outline = Profile<T>(V2(T(0), T(-1)))
+                               .lineTo(V2(T(0.9), T(-1)))
+                               .arcTo(V2(T(1.2), T(-0.7)), T(0.3))
+                               .quadTo(V2(T(1.6), T(0)), V2(T(0.8), T(0.3)))
+                               .arcTo(V2(T(0.6), T(0.6)), T(-0.25))
+                               .cubicTo(V2(T(0.6), T(0.9)), V2(T(0.3), T(1.0)), V2(T(0.35), T(1.2)), T(1E-4))
+                               .lineTo(V2(T(0), T(1.2)));
+  const auto turned   = ProfileSDF<T>::revolve(outline);
+  const auto extruded = ProfileSDF<T>::extrude(outline, T(0.7));
 
   check(turned, "ProfileSDF::revolve");
   check(extruded, "ProfileSDF::extrude");

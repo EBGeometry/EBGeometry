@@ -178,7 +178,7 @@ TEMPLATE_TEST_CASE("Parts: a mesh's part is the face a point is beside",
 
     const V normal = cross(v[facet[1]] - v[facet[0]], v[facet[2]] - v[facet[0]]) /
                      cross(v[facet[1]] - v[facet[0]], v[facet[2]] - v[facet[0]]).length();
-    const V point  = center + T(0.2) * normal;
+    const V point = center + T(0.2) * normal;
 
     CHECK(tri.closestPart(point) == f);
     CHECK(dcel.closestPart(point) == f);

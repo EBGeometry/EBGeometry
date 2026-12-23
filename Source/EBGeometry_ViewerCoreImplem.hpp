@@ -1676,7 +1676,7 @@ public:
       // The yaw's difference from the view's, in [0, 360).
       const T    turned = std::fmod(std::fmod(m_camera.m_yaw - yaw, T(360)) + T(360), T(360));
       const bool there  = std::abs(m_camera.m_pitch - pitch) < T(1e-3) &&
-                          (view == View::Top || Math::min(turned, T(360) - turned) < T(1e-3));
+                         (view == View::Top || Math::min(turned, T(360) - turned) < T(1e-3));
 
       if (there) {
         m_camera.m_yaw   = (view == View::Top) ? yaw : yaw + T(180);
@@ -3347,16 +3347,16 @@ public:
 
       const Framed framed  = frameOf(stageSettings(0));
       const Stats  stats   = render(framed.m_host,
-                                    framed.m_device,
-                                    m_deviceGroups,
-                                    framed.m_settings,
-                                    m_camera,
-                                    m_onDevice,
-                                    image,
-                                    nullptr,
-                                    framed.m_own,
-                                    framed.m_explode,
-                                    framed.m_boxes);
+                                 framed.m_device,
+                                 m_deviceGroups,
+                                 framed.m_settings,
+                                 m_camera,
+                                 m_onDevice,
+                                 image,
+                                 nullptr,
+                                 framed.m_own,
+                                 framed.m_explode,
+                                 framed.m_boxes);
       const auto   seconds = std::chrono::duration<double>(Clock::now() - start).count();
 
       // Keep previews between about 10 and 40 ms.
@@ -3426,16 +3426,16 @@ public:
           const auto start = Clock::now();
 
           next->m_stats   = render(framed.m_host,
-                                   framed.m_device,
-                                   groups,
-                                   framed.m_settings,
-                                   view,
-                                   onDevice,
-                                   next->m_image,
-                                   next,
-                                   framed.m_own,
-                                   framed.m_explode,
-                                   framed.m_boxes);
+                                 framed.m_device,
+                                 groups,
+                                 framed.m_settings,
+                                 view,
+                                 onDevice,
+                                 next->m_image,
+                                 next,
+                                 framed.m_own,
+                                 framed.m_explode,
+                                 framed.m_boxes);
           next->m_seconds = std::chrono::duration<double>(Clock::now() - start).count();
           next->m_framed  = true;
 
@@ -4329,7 +4329,7 @@ private:
         const bool     named      = m_names.colorOf(m_settings.m_regions.m_coloring, i, color);
         const uint32_t material   = m_names.materialOf(i);
         const bool     ofMaterial = !named && m_settings.m_regions.m_coloring == RegionColoring::Region &&
-                                    material != RegionNames::None && !(m_given.m_primitiveColors[i][0] >= T(0));
+                                material != RegionNames::None && !(m_given.m_primitiveColors[i][0] >= T(0));
 
         m_settings.m_primitiveColors[i] = named        ? Vec3T<T>(T(color[0]), T(color[1]), T(color[2]))
                                           : ofMaterial ? RenderDetail::palette<T>(material)
@@ -4403,7 +4403,7 @@ private:
 
     const bool noLabelOrMaterial = a_selector.m_label == any.m_label && a_selector.m_materialA == any.m_materialA &&
                                    a_selector.m_materialB == any.m_materialB;
-    const bool noSurface         = a_selector.m_surface == any.m_surface && a_selector.m_part == any.m_part;
+    const bool noSurface = a_selector.m_surface == any.m_surface && a_selector.m_part == any.m_part;
 
     if (noLabelOrMaterial && noSurface && a_selector.m_regionA != any.m_regionA) {
       return (a_selector.m_regionB != any.m_regionB)
@@ -4550,7 +4550,7 @@ private:
 
         const Vec3T<T> n   = m_pick.m_normal / Math::max(m_pick.m_normal.length(), Math::Limits<T>::min());
         const HitT<T>  hit = RenderDetail::shownAs(m_shape, keyed)
-                               .firstHit(RayT<T>{m_pick.m_point + step * n, -n}, T(0), T(2) * step, RayOptions<T>());
+                              .firstHit(RayT<T>{m_pick.m_point + step * n, -n}, T(0), T(2) * step, RayOptions<T>());
 
         m_picked = hit.hit();
 
@@ -5204,7 +5204,7 @@ private:
       const Vec3T<T> lo     = whole.getLowCorner();
       const Vec3T<T> hi     = whole.getHighCorner();
       const bool     finite = std::isfinite(lo[0]) && std::isfinite(lo[1]) && std::isfinite(lo[2]) &&
-                              std::isfinite(hi[0]) && std::isfinite(hi[1]) && std::isfinite(hi[2]);
+                          std::isfinite(hi[0]) && std::isfinite(hi[1]) && std::isfinite(hi[2]);
 
       if (finite) {
         constexpr int  cells = 48;
@@ -6229,9 +6229,9 @@ private:
       line("  ");
 
       for (uint32_t c = 0; c < std::size(colorChoices); c++) {
-        const ColorChoice& choice = colorChoices[c];
-        const bool current        = m_settings.m_colorBy == choice.m_colorBy &&
-                                    (choice.m_colorBy != ColorBy::Primitive || regions.m_coloring == choice.m_coloring);
+        const ColorChoice& choice  = colorChoices[c];
+        const bool         current = m_settings.m_colorBy == choice.m_colorBy &&
+                             (choice.m_colorBy != ColorBy::Primitive || regions.m_coloring == choice.m_coloring);
 
         if (c == 4U) {
           line("  ");

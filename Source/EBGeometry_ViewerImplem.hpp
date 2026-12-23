@@ -581,11 +581,11 @@ runWindow(Viewer<S>& a_viewer, Hooks<ShapePrecision<S>>* a_hooks)
 
   SDL_Window*   window = kept ? static_cast<SDL_Window*>(a_hooks->m_window)
                               : SDL_CreateWindow("EBGeometry",
-                                                 SDL_WINDOWPOS_CENTERED,
-                                                 SDL_WINDOWPOS_CENTERED,
-                                                 static_cast<int>(a_viewer.settings().m_width),
-                                                 static_cast<int>(a_viewer.settings().m_height),
-                                                 SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
+                                               SDL_WINDOWPOS_CENTERED,
+                                               SDL_WINDOWPOS_CENTERED,
+                                               static_cast<int>(a_viewer.settings().m_width),
+                                               static_cast<int>(a_viewer.settings().m_height),
+                                               SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
   SDL_Renderer* screen = kept                  ? static_cast<SDL_Renderer*>(a_hooks->m_screen)
                          : (window != nullptr) ? SDL_CreateRenderer(window, -1, 0)
                                                : nullptr;

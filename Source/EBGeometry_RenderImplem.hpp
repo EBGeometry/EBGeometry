@@ -673,8 +673,8 @@ public:
       low = Math::min(low, dot(c, m_up));
     }
 
-    m_hasFloor   = a_settings.m_floor && std::isfinite(low) && underLo[0] <= underHi[0] && underLo[1] <= underHi[1] &&
-                   underLo[2] <= underHi[2];
+    m_hasFloor = a_settings.m_floor && std::isfinite(low) && underLo[0] <= underHi[0] && underLo[1] <= underHi[1] &&
+                 underLo[2] <= underHi[2];
     m_floorLevel = low - T(0.01) * m_scale;
 
     // Orthographic rays start far enough behind the plane through the eye that the whole box is in front of
@@ -2124,8 +2124,8 @@ private:
     // outside (m_sectionFillOutside), too, as a CAD section.
     const bool filled = RenderDetail::HasSectionKey<S, T>::value &&
                         ((m_settings.m_ghostOpacity == T(0) && m_settings.m_sectionFillOutside) || valueHere() <= T(0));
-    const T    fill   = filled ? m_settings.m_sectionFill : T(0);
-    Vec3T<T>   color  = a_color;
+    const T  fill  = filled ? m_settings.m_sectionFill : T(0);
+    Vec3T<T> color = a_color;
 
     if (fill > T(0)) {
       const Vec3T<T> what =

@@ -866,8 +866,8 @@ tile(const char* a_name, const bool a_enabled, const float a_size, const char* a
 
   ImDrawList*  list  = ImGui::GetWindowDrawList();
   const ImU32  back  = ImGui::GetColorU32(held      ? ImGuiCol_ButtonActive
-                                          : hovered ? ImGuiCol_ButtonHovered
-                                                    : ImGuiCol_Button);
+                                        : hovered ? ImGuiCol_ButtonHovered
+                                                  : ImGuiCol_Button);
   const float  alpha = a_enabled ? 1.0F : 0.35F;
   const ImVec4 text  = ImGui::GetStyleColorVec4(ImGuiCol_Text);
   const ImVec4 tint  = ImGui::GetStyleColorVec4(ImGuiCol_CheckMark);

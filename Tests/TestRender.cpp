@@ -496,8 +496,8 @@ TEMPLATE_TEST_CASE("Render: with the removed side ghosted, or without the fill o
 
   const T          radius = T(1);
   const Tape       tape(pool,
-                        Overlay(MaterialLabel(SphereSDF<T>(Vec3::zeros(), radius), "steel"),
-                                MaterialLabel(SphereSDF<T>(Vec3::zeros(), T(0.5) * radius), "copper")));
+                  Overlay(MaterialLabel(SphereSDF<T>(Vec3::zeros(), radius), "steel"),
+                          MaterialLabel(SphereSDF<T>(Vec3::zeros(), T(0.5) * radius), "copper")));
   RegionView<Tape> view(tape);
 
   Render::Camera<T> camera = Render::Camera<T>::fit(SphereSDF<T>(Vec3::zeros(), radius).computeBoundingVolume());

@@ -222,9 +222,9 @@ addOperation(Perf::Suite& a_suite)
     const EBGeometry::Tape<T>   tape(pool, scene<T>(particles));
     const EBGeometry::Domain<T> domain(pool, tape, setupOf(particles));
     const auto                  inputs = inputsOf<T, Op>(tape,
-                                                         Perf::pointsInBox<T>(matrix<T>().computeBoundingVolume(),
-                                                                              c.size(HostQueries, SmokeQueries),
-                                                                              Perf::Seed::TapeQueries));
+                                        Perf::pointsInBox<T>(matrix<T>().computeBoundingVolume(),
+                                                             c.size(HostQueries, SmokeQueries),
+                                                             Perf::Seed::TapeQueries));
 
     std::vector<Answer<T>> answers;
 
@@ -243,9 +243,9 @@ addOperation(Perf::Suite& a_suite)
     const EBGeometry::Tape<T>   tape(pool, scene<T>(particles));
     const EBGeometry::Domain<T> domain(pool, tape, setupOf(particles));
     const auto                  inputs = inputsOf<T, Op>(tape,
-                                                         Perf::pointsInBox<T>(matrix<T>().computeBoundingVolume(),
-                                                                              c.size(PairQueries, SmokeQueries),
-                                                                              Perf::Seed::TapeQueries));
+                                        Perf::pointsInBox<T>(matrix<T>().computeBoundingVolume(),
+                                                             c.size(PairQueries, SmokeQueries),
+                                                             Perf::Seed::TapeQueries));
 
     const auto answers = Perf::measureHostAndDevice<Answer<T>>(
       c,

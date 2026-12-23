@@ -501,7 +501,7 @@ auto BinnedSAHPartitioner = [](PrimAndBVList<P, BV> a_primsAndBVs) -> Array<Prim
   for (size_t k = 0; k < K; k++) {
     const auto [b, e] = groups[k];
     result[k]         = PrimAndBVList<P, BV>(std::make_move_iterator(a_primsAndBVs.begin() + b),
-                                             std::make_move_iterator(a_primsAndBVs.begin() + e));
+                                     std::make_move_iterator(a_primsAndBVs.begin() + e));
   }
 
   return result;
@@ -636,7 +636,7 @@ auto MidpointPartitioner = [](PrimAndBVList<P, BV> a_primsAndBVs) -> Array<PrimA
   for (size_t k = 0; k < K; k++) {
     const auto [b, e] = groups[k];
     result[k]         = PrimAndBVList<P, BV>(std::make_move_iterator(a_primsAndBVs.begin() + b),
-                                             std::make_move_iterator(a_primsAndBVs.begin() + e));
+                                     std::make_move_iterator(a_primsAndBVs.begin() + e));
   }
 
   return result;

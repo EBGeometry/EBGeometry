@@ -1324,10 +1324,10 @@ TEMPLATE_TEST_CASE("ProfileSDF: rays meet a cubic's nearly straight pieces and a
                               .cubicTo(V2(T(0.6), T(0.9)), V2(T(0.3), T(1.1)), V2(T(0.35), T(1.6)), T(1.5E-4))
                               .lineTo(V2(T(0.35), T(2.4)))
                               .lineTo(V2(T(0), T(2.4)));
-  const Profile<T> bulb   = Profile<T>(V2(T(0), T(0)))
-                              .lineTo(V2(T(0.5), T(0)))
-                              .quadTo(V2(T(1.2), T(2.4)), V2(T(0.3), T(2)))
-                              .lineTo(V2(T(0), T(2)));
+  const Profile<T> bulb = Profile<T>(V2(T(0), T(0)))
+                            .lineTo(V2(T(0.5), T(0)))
+                            .quadTo(V2(T(1.2), T(2.4)), V2(T(0.3), T(2)))
+                            .lineTo(V2(T(0), T(2)));
 
   const std::vector<ProfileSDF<T>> solids{
     ProfileSDF<T>::revolve(flange), ProfileSDF<T>::revolve(bulb), ProfileSDF<T>::extrude(flange, T(0.5))};

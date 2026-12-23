@@ -109,7 +109,7 @@ TEMPLATE_TEST_CASE("ExplodedView: a region moved out of another leaves its bore,
   Pool pool(hostMemoryResource());
 
   const Expr<T>          expr = Overlay(MaterialLabel(SphereSDF<T>(Vec3::zeros(), T(1)), "PTFE"),
-                                        MaterialLabel(SphereSDF<T>(Vec3::zeros(), T(0.4)), "copper"));
+                               MaterialLabel(SphereSDF<T>(Vec3::zeros(), T(0.4)), "copper"));
   const Tape             tape(pool, expr);
   const RegionView<Tape> view(tape);
 
