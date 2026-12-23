@@ -152,6 +152,23 @@ struct PointPrimitive
 };
 
 /**
+ * @brief Whether a cloud BVH keeps its primitives, by cloud index, with their leaves (the cloud's own arrays): true
+ * unless the primitive type says otherwise with a static KeepsItems member.
+ * @details Internal; not part of the public API. A point or sphere cloud keeps them, for its queries; a mesh's build
+ * (TrianglePrimitive) keeps only the tree, whose groups hold the triangles.
+ * @tparam Prim The primitive type.
+ */
+template <class Prim, class = void>
+inline constexpr bool keepsItems = true;
+
+/**
+ * @brief Whether a cloud BVH keeps its primitives: the primitive type's KeepsItems.
+ * @tparam Prim The primitive type.
+ */
+template <class Prim>
+inline constexpr bool keepsItems<Prim, std::void_t<decltype(Prim::KeepsItems)>> = Prim::KeepsItems;
+
+/**
  * @brief A source of primitive centers, from a source of primitives.
  * @details Internal; not part of the public API.
  * @tparam Prim   The primitive type.

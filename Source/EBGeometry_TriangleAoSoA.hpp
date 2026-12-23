@@ -51,6 +51,10 @@ struct TriangleAoSoA
   static_assert(W > 0, "W must be positive");
   static_assert(std::is_floating_point_v<T>, "TriangleAoSoA requires a floating-point type T");
 
+  // The device build of TriMeshSDF packs groups in a kernel, where pack() is not callable.
+  template <class, size_t>
+  friend struct PointCloudDetail::TrianglePrimitive;
+
 public:
   /**
    * @brief Pack a_count triangles from a_triangles[0..a_count-1] into this group.

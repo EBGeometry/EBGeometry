@@ -777,17 +777,8 @@ TriMeshSDF<T, K, W>::build(Pool&             a_pool,
 
   EBGEOMETRY_REQUIRE(a_numTriangles >= 1U, "TriMeshSDF::build: no triangles");
   EBGEOMETRY_REQUIRE(a_maxLeafGroups >= 1, "TriMeshSDF::build: a_maxLeafGroups must be at least 1");
-  EBGEOMETRY_REQUIRE(a_pool.resource().isHostAccessible(), "TriMeshSDF::build: a device build is not implemented yet");
 
-  std::vector<Tri> triangles;
-
-  triangles.reserve(a_numTriangles);
-
-  for (uint32_t i = 0; i < a_numTriangles; i++) {
-    triangles.emplace_back(a_source(i));
-  }
-
-  return TriMeshSDF::build(a_pool, triangles, a_maxLeafGroups);
+  return TriMeshSDF(PointCloudDetail::TriMeshBuild<T, K, W>::build(a_pool, a_source, a_numTriangles, a_maxLeafGroups));
 }
 
 template <class T, size_t K, size_t W>
@@ -797,10 +788,8 @@ TriMeshSDF<T, K, W>::build(Pool& a_pool, const std::vector<Tri>& a_triangles, co
 {
   EBGEOMETRY_REQUIRE(!a_triangles.empty(), "TriMeshSDF::build: no triangles");
   EBGEOMETRY_REQUIRE(a_maxLeafGroups >= 1, "TriMeshSDF::build: a_maxLeafGroups must be at least 1");
-  EBGEOMETRY_REQUIRE(a_pool.resource().isHostAccessible(), "TriMeshSDF::build: a device build is not implemented yet");
 
-  // A placeholder until the LBVH build lands: the host's Morton construction.
-  return TriMeshSDF(a_triangles, a_pool, BVH::Construction::Morton, a_maxLeafGroups);
+  return TriMeshSDF(PointCloudDetail::TriMeshBuild<T, K, W>::build(a_pool, a_triangles, a_maxLeafGroups));
 }
 
 template <class T, size_t K, size_t W>

@@ -27,6 +27,7 @@
 #include "EBGeometry_GPU.hpp"
 #include "EBGeometry_Math.hpp"
 #include "EBGeometry_Pool.hpp"
+#include "EBGeometry_TriMeshBuild.hpp"
 #include "EBGeometry_Triangle.hpp"
 #include "EBGeometry_TriangleAoSoA.hpp"
 #include "EBGeometry_TriangleSoA.hpp"

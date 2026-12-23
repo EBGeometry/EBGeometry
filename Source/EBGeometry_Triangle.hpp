@@ -12,6 +12,7 @@
 #define EBGEOMETRY_TRIANGLE_HPP
 
 // Std includes
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
@@ -20,6 +21,19 @@
 #include "EBGeometry_Vec.hpp"
 
 namespace EBGeometry {
+
+namespace PointCloudDetail {
+
+/**
+ * @brief The primitive of TriMeshSDF::build(): a triangle, packed into TriangleAoSoA groups (see
+ * EBGeometry_TriMeshBuild.hpp).
+ * @tparam T Floating-point precision.
+ * @tparam W Triangles per group.
+ */
+template <class T, size_t W>
+struct TrianglePrimitive;
+
+} // namespace PointCloudDetail
 
 /**
  * @brief Triangle class with signed distance functionality.
@@ -51,6 +65,10 @@ template <class T>
 class Triangle
 {
   static_assert(std::is_floating_point_v<T>, "T must be a floating-point type");
+
+  // The device build of TriMeshSDF reads a triangle in a kernel, where the accessors are not callable.
+  template <class, size_t>
+  friend struct PointCloudDetail::TrianglePrimitive;
 
 public:
   /**

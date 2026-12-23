@@ -41,6 +41,7 @@ folder measures it. The full description is the *Performance testing* page of th
 | `RenderSection/` | One frame of the renderer of an assembly of 48 regions as a view of regions, cut by the section plane (contours, fill, shadows, ambient occlusion) |
 | `MeshCSG/`    | A mesh standing on a table, joined by a plain union through a tape and by a smooth union through a tape and fused: rays and renderer frames |
 | `RayCrossing/` | `firstCrossing()`, the first crossing without its normal, against `firstHit()`: a mesh, a CSG tape, and tapes holding a mesh (drilled, traced; smoothly joined to a ball, marched) |
+| `MeshBuild/` | `TriMeshSDF::build()`, the Morton build where the pool is: on the host and in device memory, and the signed distances on its tree |
 | `MeshClosestPoint/` | The mesh SDFs' `closestPoint()` and `gradient()` (TriMeshSDF, MeshSDF), against `signedDistance()` |
 | `ClosestPrimitive/` | A tape's `closestLeaf()`, the deciding leaf (CSG, a scene of fused parts, a drilled mesh) |
 | `ClosestSurface/` | A tape's `closestSurface()` at a cloud of spheres: the sphere as a `SphereCloudBVH`'s part or as a `BVHUnion`'s member, against `closestLeaf()` |

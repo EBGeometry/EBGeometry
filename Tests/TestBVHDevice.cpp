@@ -89,6 +89,128 @@ TEMPLATE_TEST_CASE("Mesh SDFs: closestPoint and gradient run on device and match
   compare(triSDF, triSDF.rebasedView(devicePool));
 }
 
+// A soup of small, differently oriented triangles on a grid, each with its own face id: n^3 of them, enough for
+// several levels.
+template <class T>
+std::vector<Triangle<T>>
+gridTriangleSoup(const int a_n)
+{
+  using Vec3 = Vec3T<T>;
+
+  std::vector<Triangle<T>> tris;
+
+  for (int i = 0; i < a_n; i++) {
+    for (int j = 0; j < a_n; j++) {
+      for (int k = 0; k < a_n; k++) {
+        const T    t = T(0.1) * T((i * 7 + j * 3 + k) % 5);
+        const Vec3 base(T(i), T(j) + t, T(k) - t);
+        const Vec3 a = base + Vec3(T(0.4), t, T(0.1));
+        const Vec3 b = base + Vec3(T(0.1), T(0.4), t);
+        const Vec3 n = (a - base).cross(b - base) / (a - base).cross(b - base).length();
+
+        Triangle<T> tri;
+        tri.setVertexPositions({base, a, b});
+        tri.setNormal(n);
+        tri.setVertexNormals({n, n, n});
+        tri.setEdgeNormals({n, n, n});
+        tri.setFaceId(static_cast<uint32_t>(tris.size()));
+
+        tris.emplace_back(tri);
+      }
+    }
+  }
+
+  return tris;
+}
+
+// A mesh SDF's signed distance at a point.
+template <class S>
+struct MeshDistanceQuery
+{
+  S m_sdf;
+
+  template <class T>
+  EBGEOMETRY_HOST_DEVICE
+  T
+  operator()(const Vec3T<T>& a_point) const noexcept
+  {
+    return m_sdf.signedDistance(a_point);
+  }
+};
+
+TEMPLATE_TEST_CASE("TriMeshSDF::build in device memory gives the host's tree and answers on device",
+                   "[BVH][TriMeshSDF][gpu]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using S    = TriMeshSDF<T, 4, 4>;
+
+  using namespace EBGeometryTestGPU;
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  const auto tris = gridTriangleSoup<T>(10);
+
+  // Device memory in a GPU build, which the host cannot read, so the triangles are copied there first and the
+  // kernels write the arrays in place; emulated device memory in a host build, where the steps run as host loops.
+  Pool hostPool(hostMemoryResource());
+  Pool pool(deviceTestResource());
+
+  const S reference = S::build(hostPool, tris, 2);
+  const S built     = S::build(pool, tris, 2);
+
+  pool.freeze();
+
+  const S deviceView = built.rebasedView(pool);
+
+  const auto points = queryGrid<T>(Vec3(T(-1), T(-1), T(-1)), Vec3(T(11), T(11), T(11)), 9);
+
+  requireSameResults(evaluateOnDevice<T>(MeshDistanceQuery<S>{deviceView}, points),
+                     evaluateOnHost<T>(MeshDistanceQuery<S>{reference}, points));
+
+  // Mirrored back to the host, the tree built in device memory is the host's tree, array for array.
+  const Pool onHost   = Pool::mirror(pool, hostMemoryResource());
+  const S    hostView = built.rebasedView(onHost);
+
+  const auto nodes    = hostView.getRoot().getNodes();
+  const auto refNodes = reference.getRoot().getNodes();
+
+  REQUIRE(nodes.size() == refNodes.size());
+
+  for (uint32_t i = 0; i < nodes.size(); i++) {
+    INFO("node " << i);
+    REQUIRE(nodes[i].isLeaf() == refNodes[i].isLeaf());
+
+    if (nodes[i].isLeaf()) {
+      REQUIRE(nodes[i].getPrimitivesOffset() == refNodes[i].getPrimitivesOffset());
+      REQUIRE(nodes[i].getNumPrimitives() == refNodes[i].getNumPrimitives());
+    }
+    else {
+      for (std::size_t k = 0; k < 4; k++) {
+        REQUIRE(nodes[i].getChildOffsets()[k] == refNodes[i].getChildOffsets()[k]);
+      }
+    }
+  }
+
+  const auto groups    = hostView.getRoot().getPrimitives();
+  const auto refGroups = reference.getRoot().getPrimitives();
+
+  REQUIRE(groups.size() == refGroups.size());
+
+  for (uint32_t g = 0; g < groups.size(); g++) {
+    for (size_t lane = 0; lane < 4; lane++) {
+      REQUIRE(groups[g].getFaceId(lane) == refGroups[g].getFaceId(lane));
+
+      for (size_t v = 0; v < 3; v++) {
+        REQUIRE(groups[g].getVertex(lane, v) == refGroups[g].getVertex(lane, v));
+      }
+    }
+  }
+}
+
 // One traversal per query point: the probe the host suite also runs, so the device executes exactly
 // the code the host checks, with the BVH held by value as a kernel receives it.
 template <class T, size_t K>
