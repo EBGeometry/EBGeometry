@@ -1213,6 +1213,18 @@ private:
   maxNodeDepth(const void* a_base) const;
 
   /**
+   * @brief Maximum root-to-leaf depth of a pre-order node array held on the host (root counts as depth 1).
+   * @details The walk of maxNodeDepth(), over nodes given by pointer: for a tree in memory the host cannot read,
+   * over a host copy of its nodes.
+   * @param[in] a_nodes The nodes.
+   * @param[in] a_count Number of nodes.
+   * @return Depth of the deepest leaf, or 0 for no nodes.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline size_t
+  nodeDepth(const Node* a_nodes, uint32_t a_count);
+
+  /**
    * @brief Abort if the finalized tree is deeper than @p a_maxDepth levels.
    * @details Always on, not EBGEOMETRY_EXPECT: the failure it prevents is an out-of-bounds write
    * into traverse()'s fixed stack, which Release builds would otherwise perform silently. Same
