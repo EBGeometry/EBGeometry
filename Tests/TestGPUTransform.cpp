@@ -606,26 +606,33 @@ TEST_CASE("GPU radix sort ignores the bits above the range it sorts by", "[GPU]"
 
   uint64_t* data = keys.data(pool.base());
 
-  // Bits 32 to 42 hold a value with many repeats, the bits above it noise, the lower half the key's index: sorted by
-  // bits 32 to 42 alone, keys with the same value keep their index order whatever the noise above.
-  uint64_t state = 2718281828;
+  // Bits 32 to hiBit hold a value with many repeats, the bits above it noise, the lower half the key's index: sorted by
+  // bits 32 to hiBit alone, keys with the same value keep their index order whatever the noise above. Bits 32 to 42
+  // end in a partial digit on a device, bits 32 to 44 on the host (passes of 5 bits there).
+  for (const uint32_t hiBit : {42U, 44U}) {
+    INFO("bits 32 to " << hiBit);
 
-  for (uint32_t i = 0; i < n; i++) {
-    state   = state * 6364136223846793005ULL + 1442695040888963407ULL;
-    data[i] = ((state >> 42) << 42) | (((state >> 13) % 97U) << 32) | uint64_t(i);
+    const uint64_t range = (uint64_t(1) << (hiBit - 32U)) - 1U;
+
+    uint64_t state = 2718281828;
+
+    for (uint32_t i = 0; i < n; i++) {
+      state   = state * 6364136223846793005ULL + 1442695040888963407ULL;
+      data[i] = ((state >> hiBit) << hiBit) | (((state >> 13) % 97U) << 32) | uint64_t(i);
+    }
+
+    const auto byRange = [range](const uint64_t a_key) noexcept { return (a_key >> 32) & range; };
+
+    std::vector<uint64_t> expected(data, data + n);
+
+    std::stable_sort(expected.begin(), expected.end(), [&byRange](const uint64_t a_a, const uint64_t a_b) {
+      return byRange(a_a) < byRange(a_b);
+    });
+
+    GPU::AlgorithmsDetail::radixSort(data, n, GPU::AlgorithmsDetail::RadixOfValue{}, 32U, hiBit, data + n);
+
+    CHECK(std::vector<uint64_t>(data, data + n) == expected);
   }
-
-  const auto byRange = [](const uint64_t a_key) noexcept { return (a_key >> 32) & 1023U; };
-
-  std::vector<uint64_t> expected(data, data + n);
-
-  std::stable_sort(expected.begin(), expected.end(), [&byRange](const uint64_t a_a, const uint64_t a_b) {
-    return byRange(a_a) < byRange(a_b);
-  });
-
-  GPU::AlgorithmsDetail::radixSort(data, n, GPU::AlgorithmsDetail::RadixOfValue{}, 32U, 42U, data + n);
-
-  CHECK(std::vector<uint64_t>(data, data + n) == expected);
 }
 
 TEST_CASE("GPU radix sort orders Morton keys as their own order does, equal codes by index", "[GPU]")

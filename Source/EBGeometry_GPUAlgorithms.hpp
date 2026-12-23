@@ -539,6 +539,9 @@ struct RadixCount
   /// @brief The pass's lowest bit.
   uint32_t m_shift;
 
+  /// @brief The pass's digit mask: RadixDigits - 1, or fewer bits in a last pass that reaches the sorted range's top.
+  uint32_t m_mask;
+
   /// @brief The counts, RadixDigits * m_chunks of them.
   uint32_t* m_counts;
 
@@ -561,7 +564,7 @@ struct RadixCount
     }
 
     for (uint32_t i = begin; i < end; i++) {
-      counts[static_cast<uint32_t>(m_radix(m_keys[i]) >> m_shift) & (RadixDigits - 1U)]++;
+      counts[static_cast<uint32_t>(m_radix(m_keys[i]) >> m_shift) & m_mask]++;
     }
 
     for (uint32_t d = 0; d < RadixDigits; d++) {
@@ -597,6 +600,9 @@ struct RadixMove
   /// @brief The pass's lowest bit.
   uint32_t m_shift;
 
+  /// @brief The pass's digit mask: RadixDigits - 1, or fewer bits in a last pass that reaches the sorted range's top.
+  uint32_t m_mask;
+
   /// @brief The scanned counts: where each chunk's keys of each digit start.
   const uint32_t* m_starts;
 
@@ -621,7 +627,7 @@ struct RadixMove
     for (uint32_t i = begin; i < end; i++) {
       const Key key = m_from[i];
 
-      m_to[next[static_cast<uint32_t>(m_radix(key) >> m_shift) & (RadixDigits - 1U)]++] = key;
+      m_to[next[static_cast<uint32_t>(m_radix(key) >> m_shift) & m_mask]++] = key;
     }
   }
 };
@@ -684,16 +690,36 @@ inline constexpr uint32_t BlockRadixTile = BlockRadixThreads * BlockRadixItems;
 inline constexpr uint32_t BlockRadixCounts = BlockRadixDigits * BlockRadixThreads;
 
 /**
+ * @brief radixSort() on a device: the table's entries between two pads.
+ */
+inline constexpr uint32_t BlockRadixPadEvery = 64;
+
+/**
+ * @brief radixSort() on a device: the 16-bit entries of one pad, one 32-bit word.
+ */
+inline constexpr uint32_t BlockRadixPadEntries = 2;
+
+/**
+ * @brief radixSort() on a device: the padded table's size in 16-bit entries.
+ */
+inline constexpr uint32_t BlockRadixPaddedCounts =
+  BlockRadixCounts + (BlockRadixCounts / BlockRadixPadEvery) * BlockRadixPadEntries;
+
+static_assert(BlockRadixPadEvery == BlockRadixDigits,
+              "GPU radix sort: a pad after every thread's run of BlockRadixDigits entries keeps a warp's runs apart");
+
+/**
  * @brief radixSort() on a device: where entry @p a_i of a tile's table of counts is kept in shared memory.
- * @details The table is padded with one word after every 64 entries, so that the threads of a warp, each reading its
- * own run of 64 consecutive entries, read different shared-memory banks.
+ * @details The table is padded with two 16-bit entries (one 32-bit word) after every BlockRadixPadEvery entries, so
+ * that the threads of a warp, each reading its own run of BlockRadixPadEvery consecutive entries, read different
+ * shared-memory banks.
  * @param[in] a_i The entry's index, digit-major.
  * @return Its index in the padded table.
  */
 __device__ inline uint32_t
 blockRadixSlot(const uint32_t a_i) noexcept
 {
-  return a_i + (a_i / 64U) * 2U;
+  return a_i + (a_i / BlockRadixPadEvery) * BlockRadixPadEntries;
 }
 
 /**
@@ -708,7 +734,7 @@ blockRadixSlot(const uint32_t a_i) noexcept
  * that come before that thread's keys of that digit when the tile is ordered by digit. In the scan each thread adds
  * its own run of BlockRadixDigits entries, the threads' sums are scanned, and each thread writes its run's prefix
  * sums back. No atomics, so the result does not depend on scheduling.
- * @tparam Key   Key type.
+ * @tparam Key   Key type: trivially copyable and default-constructible (each thread holds its keys in an array).
  * @tparam Radix Sort value of a key.
  */
 template <class Key, class Radix>
@@ -749,7 +775,7 @@ struct BlockRadixPass
   __device__ void
   operator()(const uint32_t a_tile, const uint32_t a_thread) const noexcept
   {
-    __shared__ uint16_t counts[BlockRadixCounts + (BlockRadixCounts / 64U) * 2U];
+    __shared__ uint16_t counts[BlockRadixPaddedCounts];
     __shared__ uint32_t sums[2][BlockRadixThreads];
     __shared__ uint32_t starts[BlockRadixDigits];
 
@@ -952,11 +978,14 @@ radixSort(Key*           a_keys,
   uint32_t* scan = counts + std::size_t(RadixDigits) * chunks;
 
   for (uint32_t shift = a_loBit; shift < a_hiBit; shift += RadixBits) {
-    parallelFor(chunks, RadixCount<Key, Radix>{from, a_radix, a_count, chunks, shift, counts});
+    const uint32_t bits = Math::min(RadixBits, a_hiBit - shift);
+    const uint32_t mask = (1U << bits) - 1U;
+
+    parallelFor(chunks, RadixCount<Key, Radix>{from, a_radix, a_count, chunks, shift, mask, counts});
 
     (void)exclusiveScan(counts, RadixDigits * chunks, scan);
 
-    parallelFor(chunks, RadixMove<Key, Radix>{from, to, a_radix, a_count, chunks, shift, counts});
+    parallelFor(chunks, RadixMove<Key, Radix>{from, to, a_radix, a_count, chunks, shift, mask, counts});
 
     Key* const sorted = to;
 
