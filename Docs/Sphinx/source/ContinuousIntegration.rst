@@ -55,10 +55,9 @@ Four *setup* jobs run first with no dependencies -- ``Formatting``, ``Codespell`
 Formatting
 ~~~~~~~~~~
 
-Runs ``clang-format`` (version 21) over ``Source/`` and ``Examples/`` (matrix over the two
-directories) via `jidicula/clang-format-action
-<https://github.com/jidicula/clang-format-action>`_. The PR is blocked if any file differs from the
-formatted output.
+Runs the ``clang-format`` pre-commit hook over every C++ file in the repository, with the version
+pinned in ``.pre-commit-config.yaml``. The PR is blocked if any file differs from the formatted
+output.
 
 Codespell
 ~~~~~~~~~
