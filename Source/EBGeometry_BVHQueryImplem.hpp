@@ -400,30 +400,87 @@ pointDistance2InRow(const ChildBoxes<T, K>& a_row, const Vec3T<T>& a_point, cons
 }
 
 /**
- * @brief Where a ray enters a box (one per lane), or +infinity where it misses: the slab test.
+ * @brief The larger of a slab test's running entry and a plane distance, ignoring a NaN distance.
+ * @details Internal helper; not part of the public API. The running entry is never NaN. On a device,
+ * fmax() does this in one instruction; elsewhere the comparison, false for a NaN, does (x86 compiles it to
+ * one instruction too).
+ * @tparam V Scalar or SIMD::Pack.
+ * @param[in] a_entry The running entry.
+ * @param[in] a_t     A plane distance, possibly NaN.
+ * @return The new entry.
+ */
+template <class V>
+EBGEOMETRY_HOST_DEVICE
+inline V
+slabMax(const V a_entry, const V a_t) noexcept
+{
+#if defined(EBGEOMETRY_DEVICE_COMPILE)
+  if constexpr (std::is_floating_point_v<V>) {
+    return std::fmax(a_entry, a_t);
+  }
+#endif
+  using SIMD::select;
+
+  return select(a_t > a_entry, a_t, a_entry);
+}
+
+/**
+ * @brief The smaller of a slab test's running exit and a plane distance, ignoring a NaN distance.
+ * @details Internal helper; not part of the public API. As slabMax(), with fmin() on a device.
+ * @tparam V Scalar or SIMD::Pack.
+ * @param[in] a_exit The running exit.
+ * @param[in] a_t    A plane distance, possibly NaN.
+ * @return The new exit.
+ */
+template <class V>
+EBGEOMETRY_HOST_DEVICE
+inline V
+slabMin(const V a_exit, const V a_t) noexcept
+{
+#if defined(EBGEOMETRY_DEVICE_COMPILE)
+  if constexpr (std::is_floating_point_v<V>) {
+    return std::fmin(a_exit, a_t);
+  }
+#endif
+  using SIMD::select;
+
+  return select(a_t < a_exit, a_t, a_exit);
+}
+
+/**
+ * @brief Where a ray enters a box (one per lane), or +infinity where it misses: the slab test, on planes
+ * already ordered by the ray's direction.
  * @details Internal helper; not part of the public API. Written once for a scalar (V = T) and for a
- * SIMD::Pack (one box per lane). Per axis, t0 = (lo - o) / d and t1 = (hi - o) / d, through the inverse
- * direction; the entry is the largest of the per-axis minima and tMin, the exit the smallest of the
- * per-axis maxima, and the ray enters the box if entry <= exit. Two robustness rules:
- * - An axis whose t0 or t1 is NaN (a zero direction component with the origin exactly on a face, 0 * inf)
- *   imposes no constraint: the ray lies in that face's plane, and the box is entered, not missed.
+ * SIMD::Pack (one box per lane). Per axis, the near plane is the low face where the direction component is
+ * non-negative and the high face otherwise (the caller picks them, once per ray or per row, from the signs
+ * of the inverse direction), so tNear = (near - o) / d and tFar = (far - o) / d need no ordering per box.
+ * The entry is the largest of the tNear and tMin, the exit the smallest of the tFar, and the ray enters the
+ * box if entry <= exit. Two robustness rules:
+ * - A NaN tNear or tFar (a zero direction component with the origin exactly on that face, 0 * inf) imposes no
+ *   constraint: the ray lies in that face's plane, and the box is entered, not missed. The updates of the entry and the
+ *   exit, slabMax() and slabMin(), drop it. The other plane of that axis is then at +-infinity on the side that
+ *   constrains nothing, since the origin lies on the box's face.
  * - The exit is widened by |exit| * 2 gamma(3) (Ize, "Robust BVH ray traversal", JCGT 2013), so rounding
  *   cannot make a ray that meets a box only along an edge or at a corner (entry = exit in exact arithmetic)
  *   miss it.
  *
- * Fused multiply-adds: t0 and t1 are a difference times the inverse direction, which no compiler can contract.
- * That is the form Ize's bound covers; his later correction (the "FMA Correction" note) is about the form
- * fma(b, 1/d, -o/d), which this code never takes. The widening, exit + |exit| * widen, can be contracted, and
- * is: by GCC on the scalar and SIMD paths, by nvcc on a device, and by Clang on the scalar path but not the
- * SIMD one (whose product and sum are separate intrinsics). A fused widening rounds once instead of twice, so
- * it is never less robust; what can differ between paths is the last bit of the exit, and so whether a ray
- * that meets a box within an ulp of an edge enters it. That decides only which boxes a traversal visits,
- * never an answer: the leaves decide those. The entry, which orders the traversal, is not widened and agrees
- * bit for bit. About one ray in a hundred that meet a box only along an edge is missed without the widening,
- * fused or not; none with it.
+ * Ordering the planes by the direction's sign gives the same tNear and tFar as ordering each pair by value,
+ * bit for bit, wherever neither is NaN: for a nonzero component, the sign of 1 / d decides which face is
+ * met first.
+ *
+ * Fused multiply-adds: tNear and tFar are a difference times the inverse direction, which no compiler can contract.
+ * That is the form Ize's bound covers; his later correction (the "FMA Correction" note) is about the form fma(b, 1/d,
+ * -o/d), which this code never takes. The widening, exit + |exit| * widen, can be contracted, and is: by GCC on the
+ * scalar and SIMD paths, by nvcc on a device, and by Clang on the scalar path but not the SIMD one (whose product and
+ * sum are separate intrinsics). A fused widening rounds once instead of twice, so it is never less robust; what can
+ * differ between paths is the last bit of the exit, and so whether a ray that meets a box within an ulp of an edge
+ * enters it. That decides only which boxes a traversal visits, never an answer: the leaves decide those. The entry,
+ * which orders the traversal, is not widened and agrees bit for bit, but for the sign of a zero entry (fmax() may
+ * return either zero of two), which compares equal and orders nothing differently. About one ray in a hundred that meet
+ * a box only along an edge is missed without the widening, fused or not; none with it.
  * @tparam V Scalar or SIMD::Pack.
- * @param[in] a_lo     Lower corner, per axis.
- * @param[in] a_hi     Upper corner, per axis.
+ * @param[in] a_near   Near plane, per axis.
+ * @param[in] a_far    Far plane, per axis.
  * @param[in] a_origin Ray origin, per axis.
  * @param[in] a_inv    Inverse direction, per axis.
  * @param[in] a_tMin   Start of the ray.
@@ -432,9 +489,9 @@ pointDistance2InRow(const ChildBoxes<T, K>& a_row, const Vec3T<T>& a_point, cons
 template <class V>
 EBGEOMETRY_HOST_DEVICE
 inline V
-slabEntry(const V (&a_lo)[3], const V (&a_hi)[3], const V (&a_origin)[3], const V (&a_inv)[3], const V a_tMin) noexcept
+orderedSlabEntry(
+  const V (&a_near)[3], const V (&a_far)[3], const V (&a_origin)[3], const V (&a_inv)[3], const V a_tMin) noexcept
 {
-  using SIMD::both;
   using SIMD::select;
   using S = typename SIMD::Scalar<V>::type;
 
@@ -444,17 +501,11 @@ slabEntry(const V (&a_lo)[3], const V (&a_hi)[3], const V (&a_origin)[3], const 
   V exit  = inf;
 
   for (int axis = 0; axis < 3; axis++) {
-    const V t0 = (a_lo[axis] - a_origin[axis]) * a_inv[axis];
-    const V t1 = (a_hi[axis] - a_origin[axis]) * a_inv[axis];
+    const V tNear = (a_near[axis] - a_origin[axis]) * a_inv[axis];
+    const V tFar  = (a_far[axis] - a_origin[axis]) * a_inv[axis];
 
-    // t >= t is false only for NaN.
-    const auto valid = both(t0 >= t0, t1 >= t1);
-
-    const V tNear = select(t0 < t1, t0, t1);
-    const V tFar  = select(t0 < t1, t1, t0);
-
-    entry = select(both(valid, tNear > entry), tNear, entry);
-    exit  = select(both(valid, tFar < exit), tFar, exit);
+    entry = slabMax(entry, tNear);
+    exit  = slabMin(exit, tFar);
   }
 
   // 2 gamma(3) = 6 eps / (1 - 3 eps).
@@ -465,6 +516,36 @@ slabEntry(const V (&a_lo)[3], const V (&a_hi)[3], const V (&a_origin)[3], const 
   exit = exit + absExit * widen;
 
   return select(exit >= entry, entry, inf);
+}
+
+/**
+ * @brief Where a ray enters one box, or +infinity where it misses: orderedSlabEntry() on the box's faces
+ * ordered by the direction's signs.
+ * @details Internal helper; not part of the public API.
+ * @tparam T Precision.
+ * @param[in] a_lo     Lower corner, per axis.
+ * @param[in] a_hi     Upper corner, per axis.
+ * @param[in] a_origin Ray origin, per axis.
+ * @param[in] a_inv    Inverse direction, per axis.
+ * @param[in] a_tMin   Start of the ray.
+ * @return The entry distance, or +infinity.
+ */
+template <class T>
+EBGEOMETRY_HOST_DEVICE
+inline T
+slabEntry(const T (&a_lo)[3], const T (&a_hi)[3], const T (&a_origin)[3], const T (&a_inv)[3], const T a_tMin) noexcept
+{
+  T nearPlane[3];
+  T farPlane[3];
+
+  for (int axis = 0; axis < 3; axis++) {
+    const bool up = a_inv[axis] >= T(0);
+
+    nearPlane[axis] = up ? a_lo[axis] : a_hi[axis];
+    farPlane[axis]  = up ? a_hi[axis] : a_lo[axis];
+  }
+
+  return orderedSlabEntry<T>(nearPlane, farPlane, a_origin, a_inv, a_tMin);
 }
 
 /**
@@ -508,16 +589,28 @@ rayEntries(
   if constexpr (N > 1) {
     using V = SIMD::Pack<T, N>;
 
+    // The near and far face of every child, per axis, follow from the direction's sign alone, so whole
+    // rows are picked once.
+    const T* nearRow[3];
+    const T* farRow[3];
+
+    for (int axis = 0; axis < 3; axis++) {
+      const bool up = a_inv[axis] >= T(0);
+
+      nearRow[axis] = up ? a_row.m_lo[axis] : a_row.m_hi[axis];
+      farRow[axis]  = up ? a_row.m_hi[axis] : a_row.m_lo[axis];
+    }
+
     const V o[3]   = {V(a_origin[0]), V(a_origin[1]), V(a_origin[2])};
     const V inv[3] = {V(a_inv[0]), V(a_inv[1]), V(a_inv[2])};
 
     alignas(N * sizeof(T)) T entries[K];
 
     for (size_t c = 0; c < K; c += N) {
-      const V lo[3] = {V::load(a_row.m_lo[0] + c), V::load(a_row.m_lo[1] + c), V::load(a_row.m_lo[2] + c)};
-      const V hi[3] = {V::load(a_row.m_hi[0] + c), V::load(a_row.m_hi[1] + c), V::load(a_row.m_hi[2] + c)};
+      const V nearPlane[3] = {V::load(nearRow[0] + c), V::load(nearRow[1] + c), V::load(nearRow[2] + c)};
+      const V farPlane[3]  = {V::load(farRow[0] + c), V::load(farRow[1] + c), V::load(farRow[2] + c)};
 
-      slabEntry<V>(lo, hi, o, inv, V(a_tMin)).store(entries + c);
+      orderedSlabEntry<V>(nearPlane, farPlane, o, inv, V(a_tMin)).store(entries + c);
     }
 
     for (size_t k = 0; k < K; k++) {
