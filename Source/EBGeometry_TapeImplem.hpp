@@ -2523,7 +2523,14 @@ Tape<T, UserPrimitives...>::dispatchPrimitive(const uint32_t      a_type,
         if constexpr (Handles) {
           const auto& stored = TapeDetail::storeAt<I>(m_layout.m_primitives).at(a_base, a_index);
 
+#if defined(EBGEOMETRY_DEVICE_COMPILE)
+          // On a device, through the search the tape's kernels are tuned with (see PoolDetail::KernelValue). The
+          // host calls signedDistance() itself, as the specialization would, so that GCC lays the evaluator out as
+          // before.
           return PoolDetail::KernelValue<P>::at(P(stored, a_location), a_point);
+#else
+          return P(stored, a_location).signedDistance(a_point);
+#endif
         }
         else {
           return this->evaluateHandle(a_type, a_index, a_point, a_base, a_location);

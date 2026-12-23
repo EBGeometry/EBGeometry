@@ -339,12 +339,18 @@ EBGEOMETRY_DEVICE_NOINLINE
 inline T
 valueOutOfLine(const S& a_shape, const Vec3T<T>& a_point) noexcept
 {
+#if defined(EBGEOMETRY_DEVICE_COMPILE)
+  // On a device, a pool-resident shape through the search the tape's kernels are tuned with (see
+  // PoolDetail::KernelValue); the host calls signedDistance() itself, as the specialization would.
   if constexpr (isPoolHandle<S>) {
     return PoolDetail::KernelValue<S>::at(a_shape, a_point);
   }
   else {
     return a_shape.signedDistance(a_point);
   }
+#else
+  return a_shape.signedDistance(a_point);
+#endif
 }
 
 /**
