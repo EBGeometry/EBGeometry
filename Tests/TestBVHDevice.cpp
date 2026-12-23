@@ -111,13 +111,27 @@ struct TriMeshDistanceQuery
   }
 };
 
+// A tape's signed distance: for a tape holding only the mesh, the value its kernels evaluate the mesh with.
+template <class T>
+struct TapeDistanceQuery
+{
+  Tape<T> m_tape;
+
+  EBGEOMETRY_HOST_DEVICE
+  T
+  operator()(const Vec3T<T>& a_point) const noexcept
+  {
+    return m_tape.signedDistance(a_point);
+  }
+};
+
 TEMPLATE_TEST_CASE("TriMeshSDF: signedDistance, closestPoint and the tape's value agree on device and with the host",
-                   "[BVH][TriMeshSDF][gpu]",
+                   "[BVH][TriMeshSDF][Tape][gpu]",
                    EBGEOMETRY_TEST_PRECISIONS)
 {
   using T    = TestType;
   using Vec3 = Vec3T<T>;
-  using S    = TriMeshSDF<T, 4, 4>;
+  using S    = TriMeshSDF<T, BVH::DefaultBranchingRatio<T>(), TriangleSoA::DefaultWidth<T>()>;
 
   using namespace EBGeometryTestGPU;
 
@@ -125,14 +139,16 @@ TEMPLATE_TEST_CASE("TriMeshSDF: signedDistance, closestPoint and the tape's valu
     SKIP("no GPU device available");
   }
 
-  Pool       pool(hostMemoryResource());
-  const auto mesh = Parser::readIntoDCEL<T>(dataPath("dodecahedron.obj"), pool);
-  const S    triSDF(mesh, pool, BVH::Construction::SAH, 2);
+  Pool          pool(hostMemoryResource());
+  const auto    mesh = Parser::readIntoDCEL<T>(dataPath("dodecahedron.obj"), pool);
+  const S       triSDF(mesh, pool, BVH::Construction::SAH, 2);
+  const Tape<T> tape(pool, Expr<T>(triSDF));
 
   pool.freeze();
 
-  Pool    devicePool = Pool::mirror(pool, deviceTestResource());
-  const S device     = triSDF.rebasedView(devicePool);
+  Pool          devicePool = Pool::mirror(pool, deviceTestResource());
+  const S       device     = triSDF.rebasedView(devicePool);
+  const Tape<T> deviceTape = tape.rebasedView(devicePool);
 
   const auto points = queryGrid<T>(Vec3(T(-3), T(-3), T(-3)), Vec3(T(3), T(3), T(3)), 9);
 
@@ -147,6 +163,13 @@ TEMPLATE_TEST_CASE("TriMeshSDF: signedDistance, closestPoint and the tape's valu
   // On the device, signedDistance() and closestPoint() find the same triangle and give the same value.
   requireSameResults(evaluateOnDevice<T>(TriMeshDistanceQuery<S>{device, 0}, points),
                      evaluateOnDevice<T>(TriMeshDistanceQuery<S>{device, 1}, points));
+
+  // A tape holding the mesh evaluates it through KernelValue: the same value on the device as the helper's, and as
+  // the host's tape.
+  requireSameResults(evaluateOnDevice<T>(TapeDistanceQuery<T>{deviceTape}, points),
+                     evaluateOnDevice<T>(TriMeshDistanceQuery<S>{device, 2}, points));
+  requireSameResults(evaluateOnDevice<T>(TapeDistanceQuery<T>{deviceTape}, points),
+                     evaluateOnHost<T>(TapeDistanceQuery<T>{tape}, points));
 }
 
 // One traversal per query point: the probe the host suite also runs, so the device executes exactly

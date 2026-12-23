@@ -802,8 +802,8 @@ public:
    * @return The face id of the closest triangle and the signed distance to it. The signed distance
    * agrees with what signedDistance() returns for the same point except where two triangles are equally
    * near to rounding: signedDistance() ranks triangles by squared unsigned distance and signs
-   * only the winner, while this function ranks them by the absolute value of their signed distances (as the
-   * search the tape's device kernels evaluate a mesh with does, MeshDistanceFunctionsDetail::signEveryTriangle()).
+   * only the winner, while this function ranks them by the absolute value of their signed distances, as the search
+   * a tape's device kernels evaluate a mesh with does.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
   inline ClosestFace<T>
