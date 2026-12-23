@@ -549,10 +549,15 @@ TEST_CASE("GPU radix sort orders keys by a bit range and keeps equal ones in the
     SKIP("no GPU device available");
   }
 
+  // The keys a pass handles as one part: a block's tile on a device, a thread's chunk in host loops.
+#if defined(EBGEOMETRY_CUDA) || defined(EBGEOMETRY_HIP)
+  constexpr uint32_t chunk = GPU::AlgorithmsDetail::BlockRadixTile;
+#else
   constexpr uint32_t chunk = GPU::AlgorithmsDetail::RadixChunk;
+#endif
 
-  // Counts across the chunk boundaries, and none or one.
-  for (const uint32_t n : {0U, 1U, 2U, chunk - 1U, chunk, chunk + 1U, 5U * chunk + 3U, 10000U}) {
+  // Counts across the part boundaries, and none or one.
+  for (const uint32_t n : {0U, 1U, 2U, chunk - 1U, chunk, chunk + 1U, 5U * chunk + 3U, 10000U, 100003U}) {
     // Bits 32 to 64: seven passes, the last with a partial digit; bits 32 to 42: two passes, none copied back.
     for (const uint32_t hiBit : {64U, 42U}) {
       INFO("keys " << n << ", bits 32 to " << hiBit);
@@ -585,6 +590,44 @@ TEST_CASE("GPU radix sort orders keys by a bit range and keeps equal ones in the
   }
 }
 
+TEST_CASE("GPU radix sort ignores the bits above the range it sorts by", "[GPU]")
+{
+  if (GPU::enabled && !EBGeometryTestGPU::deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  constexpr uint32_t n = 20011;
+
+  Pool pool(sharedResource());
+
+  PODVector<uint64_t> keys;
+
+  keys.reserveSizedFrom(pool, n + GPU::AlgorithmsDetail::radixSortScratchSize<uint64_t>(n));
+
+  uint64_t* data = keys.data(pool.base());
+
+  // Bits 32 to 42 hold a value with many repeats, the bits above it noise, the lower half the key's index: sorted by
+  // bits 32 to 42 alone, keys with the same value keep their index order whatever the noise above.
+  uint64_t state = 2718281828;
+
+  for (uint32_t i = 0; i < n; i++) {
+    state   = state * 6364136223846793005ULL + 1442695040888963407ULL;
+    data[i] = ((state >> 42) << 42) | (((state >> 13) % 97U) << 32) | uint64_t(i);
+  }
+
+  const auto byRange = [](const uint64_t a_key) noexcept { return (a_key >> 32) & 1023U; };
+
+  std::vector<uint64_t> expected(data, data + n);
+
+  std::stable_sort(expected.begin(), expected.end(), [&byRange](const uint64_t a_a, const uint64_t a_b) {
+    return byRange(a_a) < byRange(a_b);
+  });
+
+  GPU::AlgorithmsDetail::radixSort(data, n, GPU::AlgorithmsDetail::RadixOfValue{}, 32U, 42U, data + n);
+
+  CHECK(std::vector<uint64_t>(data, data + n) == expected);
+}
+
 TEST_CASE("GPU radix sort orders Morton keys as their own order does, equal codes by index", "[GPU]")
 {
   if (GPU::enabled && !EBGeometryTestGPU::deviceAvailable()) {
@@ -593,7 +636,7 @@ TEST_CASE("GPU radix sort orders Morton keys as their own order does, equal code
 
   using Key = SFCDetail::MortonKey;
 
-  const uint32_t n = 3U * GPU::AlgorithmsDetail::RadixChunk + 17U;
+  const uint32_t n = 3U * 2048U + 17U;
 
   Pool pool(sharedResource());
 

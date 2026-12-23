@@ -181,6 +181,50 @@ __launch_bounds__(BlockSize) parallelForKernelFree(EBGEOMETRY_GRID_CONSTANT cons
   }
 }
 
+/**
+ * @brief Kernel: a_f(block, thread) for every thread of every block, for internal algorithms whose threads cooperate
+ * within a block (through shared memory the functor declares, and barriers).
+ * @tparam BlockSize Threads per block.
+ * @tparam F         Functor type, with a device call operator taking the block and the thread index.
+ * @param[in] a_f The functor (see parallelForKernel()).
+ */
+template <unsigned int BlockSize, class F>
+EBGEOMETRY_GLOBAL
+void
+__launch_bounds__(BlockSize) blockKernel(EBGEOMETRY_GRID_CONSTANT const F a_f)
+{
+  a_f(static_cast<uint32_t>(blockIdx.x), static_cast<uint32_t>(threadIdx.x));
+}
+
+/**
+ * @brief Launch @p a_blocks blocks of BlockSize threads of blockKernel(), and wait for them.
+ * @details Internal; for algorithms whose threads cooperate within a block, which GPU::parallelFor() does not offer.
+ * There is no host loop: only device code calls it.
+ * @tparam BlockSize Threads per block.
+ * @tparam F         Trivially copyable functor type.
+ * @param[in] a_blocks Number of blocks.
+ * @param[in] a_f      The functor.
+ */
+template <unsigned int BlockSize, class F>
+EBGEOMETRY_HOST
+inline void
+launchBlocks(const uint32_t a_blocks, const F& a_f)
+{
+  checkBlockSize<BlockSize>();
+
+  static_assert(std::is_trivially_copyable_v<F>,
+                "GPU::TransformDetail::launchBlocks: a functor must be trivially copyable");
+
+  if (a_blocks == 0) {
+    return;
+  }
+
+  blockKernel<BlockSize, F><<<a_blocks, BlockSize>>>(a_f);
+
+  EBGEOMETRY_GPU_CHECK(getLastError());
+  EBGEOMETRY_GPU_CHECK(deviceSynchronize());
+}
+
 #endif
 
 } // namespace TransformDetail

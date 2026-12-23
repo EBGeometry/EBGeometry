@@ -651,6 +651,210 @@ struct CopyKeys
   }
 };
 
+#if defined(EBGEOMETRY_CUDA) || defined(EBGEOMETRY_HIP)
+
+/**
+ * @brief radixSort() on a device: the bits sorted in each pass.
+ */
+inline constexpr uint32_t BlockRadixBits = 6;
+
+/**
+ * @brief radixSort() on a device: the digits a pass sorts by, 2^BlockRadixBits of them.
+ */
+inline constexpr uint32_t BlockRadixDigits = 1U << BlockRadixBits;
+
+/**
+ * @brief radixSort() on a device: threads per block.
+ */
+inline constexpr uint32_t BlockRadixThreads = 256;
+
+/**
+ * @brief radixSort() on a device: keys per thread.
+ */
+inline constexpr uint32_t BlockRadixItems = 8;
+
+/**
+ * @brief radixSort() on a device: keys per tile, the keys one block ranks.
+ */
+inline constexpr uint32_t BlockRadixTile = BlockRadixThreads * BlockRadixItems;
+
+/**
+ * @brief radixSort() on a device: the entries of a tile's table of counts, one per digit and thread.
+ */
+inline constexpr uint32_t BlockRadixCounts = BlockRadixDigits * BlockRadixThreads;
+
+/**
+ * @brief radixSort() on a device: where entry @p a_i of a tile's table of counts is kept in shared memory.
+ * @details The table is padded with one word after every 64 entries, so that the threads of a warp, each reading its
+ * own run of 64 consecutive entries, read different shared-memory banks.
+ * @param[in] a_i The entry's index, digit-major.
+ * @return Its index in the padded table.
+ */
+__device__ inline uint32_t
+blockRadixSlot(const uint32_t a_i) noexcept
+{
+  return a_i + (a_i / 64U) * 2U;
+}
+
+/**
+ * @brief radixSort() on a device: one pass over one tile of BlockRadixTile keys per block, counting or moving. The
+ * tile's keys are ranked stably by their digit; counting writes the number of the tile's keys with each digit
+ * (digit-major, digit d of tile b at d * tiles + b), and moving writes each key to its digit's start in the scanned
+ * counts plus its rank among the tile's keys of that digit, so that keys with the same digit keep their order and the
+ * pass is stable.
+ * @details Thread t holds keys t * BlockRadixItems to (t + 1) * BlockRadixItems - 1 of the tile, so that the tile's
+ * order is the order of (thread, item). Each thread counts its keys' digits into its own column of a shared table,
+ * digit-major, and the block scans the table: the entry for (digit, thread) becomes the number of the tile's keys
+ * that come before that thread's keys of that digit when the tile is ordered by digit. In the scan each thread adds
+ * its own run of BlockRadixDigits entries, the threads' sums are scanned, and each thread writes its run's prefix
+ * sums back. No atomics, so the result does not depend on scheduling.
+ * @tparam Key   Key type.
+ * @tparam Radix Sort value of a key.
+ */
+template <class Key, class Radix>
+struct BlockRadixPass
+{
+  /// @brief The keys before the pass.
+  const Key* m_from;
+
+  /// @brief The keys after it; written only when moving.
+  Key* m_to;
+
+  /// @brief The sort value of a key.
+  Radix m_radix;
+
+  /// @brief Number of keys.
+  uint32_t m_count;
+
+  /// @brief Number of tiles.
+  uint32_t m_tiles;
+
+  /// @brief The pass's lowest bit.
+  uint32_t m_shift;
+
+  /// @brief The mask of the pass's digit: its bits up to the highest bit sorted by.
+  uint32_t m_mask;
+
+  /// @brief The counts, BlockRadixDigits * m_tiles of them: written when counting; read, scanned, when moving.
+  uint32_t* m_counts;
+
+  /// @brief Whether to move the keys (true) or count their digits (false).
+  bool m_move;
+
+  /**
+   * @brief Thread @p a_thread of the block for tile @p a_tile.
+   * @param[in] a_tile   Tile index.
+   * @param[in] a_thread Thread index within the block.
+   */
+  __device__ void
+  operator()(const uint32_t a_tile, const uint32_t a_thread) const noexcept
+  {
+    __shared__ uint16_t counts[BlockRadixCounts + (BlockRadixCounts / 64U) * 2U];
+    __shared__ uint32_t sums[2][BlockRadixThreads];
+    __shared__ uint32_t starts[BlockRadixDigits];
+
+    const uint32_t tileBegin = a_tile * BlockRadixTile;
+    const uint32_t tileSize  = Math::min(uint32_t(BlockRadixTile), m_count - tileBegin);
+    const uint32_t first     = a_thread * BlockRadixItems;
+
+    Key      keys[BlockRadixItems];
+    uint32_t digits[BlockRadixItems];
+
+    for (uint32_t k = 0; k < BlockRadixItems; k++) {
+      digits[k] = 0;
+
+      if (first + k < tileSize) {
+        keys[k]   = m_from[tileBegin + first + k];
+        digits[k] = static_cast<uint32_t>(m_radix(keys[k]) >> m_shift) & m_mask;
+      }
+    }
+
+    for (uint32_t d = 0; d < BlockRadixDigits; d++) {
+      counts[blockRadixSlot(d * BlockRadixThreads + a_thread)] = 0;
+    }
+
+    for (uint32_t k = 0; k < BlockRadixItems; k++) {
+      if (first + k < tileSize) {
+        counts[blockRadixSlot(digits[k] * BlockRadixThreads + a_thread)]++;
+      }
+    }
+
+    __syncthreads();
+
+    // The block's exclusive scan of the table: each thread's run of BlockRadixDigits entries, then the threads' sums.
+    const uint32_t run = a_thread * BlockRadixDigits;
+
+    uint32_t sum = 0;
+
+    for (uint32_t i = 0; i < BlockRadixDigits; i++) {
+      sum += counts[blockRadixSlot(run + i)];
+    }
+
+    sums[0][a_thread] = sum;
+
+    __syncthreads();
+
+    uint32_t in = 0;
+
+    for (uint32_t offset = 1; offset < BlockRadixThreads; offset *= 2U) {
+      const uint32_t value = sums[in][a_thread] + (a_thread >= offset ? sums[in][a_thread - offset] : 0U);
+
+      sums[1U - in][a_thread] = value;
+      in                      = 1U - in;
+
+      __syncthreads();
+    }
+
+    uint32_t prefix = sums[in][a_thread] - sum;
+
+    for (uint32_t i = 0; i < BlockRadixDigits; i++) {
+      const uint32_t slot  = blockRadixSlot(run + i);
+      const uint32_t count = counts[slot];
+
+      counts[slot] = static_cast<uint16_t>(prefix);
+      prefix += count;
+    }
+
+    __syncthreads();
+
+    // Where the tile's keys of each digit start in the tile's order: counted, or moved to their digit's start.
+    if (a_thread < BlockRadixDigits) {
+      const uint32_t start = counts[blockRadixSlot(a_thread * BlockRadixThreads)];
+
+      if (m_move) {
+        starts[a_thread] = m_counts[a_thread * m_tiles + a_tile] - start;
+      }
+      else {
+        const uint32_t end = (a_thread + 1U < BlockRadixDigits)
+                               ? uint32_t(counts[blockRadixSlot((a_thread + 1U) * BlockRadixThreads)])
+                               : tileSize;
+
+        m_counts[a_thread * m_tiles + a_tile] = end - start;
+      }
+    }
+
+    if (!m_move) {
+      return;
+    }
+
+    __syncthreads();
+
+    for (uint32_t k = 0; k < BlockRadixItems; k++) {
+      if (first + k < tileSize) {
+        uint32_t rank = counts[blockRadixSlot(digits[k] * BlockRadixThreads + a_thread)];
+
+        for (uint32_t j = 0; j < k; j++) {
+          rank += (digits[j] == digits[k]) ? 1U : 0U;
+        }
+
+        m_to[starts[digits[k]] + rank] = keys[k];
+      }
+    }
+  }
+};
+
+#endif
+
 /**
  * @brief The scratch radixSort() needs for @p a_count keys: a second copy of the keys, then the counts and their scan's
  * scratch, in units of the key.
@@ -663,22 +867,29 @@ template <class Key>
 inline std::size_t
 radixSortScratchSize(const uint32_t a_count) noexcept
 {
+#if defined(EBGEOMETRY_CUDA) || defined(EBGEOMETRY_HIP)
+  const std::size_t counts = std::size_t(BlockRadixDigits) * ((a_count + BlockRadixTile - 1U) / BlockRadixTile);
+#else
   const std::size_t counts = std::size_t(RadixDigits) * ((a_count + RadixChunk - 1U) / RadixChunk);
-  const std::size_t words  = counts + exclusiveScanScratchSize(static_cast<uint32_t>(counts));
+#endif
+  const std::size_t words = counts + exclusiveScanScratchSize(static_cast<uint32_t>(counts));
 
   return std::size_t(a_count) + (words * sizeof(uint32_t) + sizeof(Key) - 1U) / sizeof(Key);
 }
 
 /**
  * @brief Sort @p a_count keys in place by bits [a_loBit, a_hiBit) of their sort value, keeping keys whose bits there
- * are equal in the order they were in: a least-significant-digit radix sort, RadixBits bits a pass.
- * @details Each pass counts the digits of each chunk of RadixChunk keys (one thread per chunk), scans the counts into
- * where each chunk's keys of each digit go (exclusiveScan()), and moves the keys there, each chunk's in order, into
- * the other copy. A pass is stable, so after the last one the keys are ordered by all the bits, and keys equal in
- * them keep their order. Keys created in index order, with the index in the bits below a_loBit or in no bits at all,
- * therefore come out as a sort by value and then index would order them. The passes use one thread per chunk because
- * GPU::parallelFor() has no shared memory within a block; a block-wide sort would need it. No atomics, so the result
- * does not depend on scheduling. An odd number of passes ends with a copy back.
+ * are equal in the order they were in: a least-significant-digit radix sort.
+ * @details Each pass counts the digits of each part of the keys, scans the counts into where each part's keys of each
+ * digit go (exclusiveScan()), and moves the keys there, each part's in order, into the other copy. A pass is stable,
+ * so after the last one the keys are ordered by all the bits, and keys equal in them keep their order. Keys created
+ * in index order, with the index in the bits below a_loBit or in no bits at all, therefore come out as a sort by
+ * value and then index would order them. On a device (a CUDA or HIP translation unit), a pass sorts BlockRadixBits
+ * bits, and its parts are tiles of BlockRadixTile keys that one block ranks together in shared memory
+ * (BlockRadixPass), so that each key is read and written once a pass with the reads and writes spread over the
+ * block. As host loops, a pass sorts RadixBits bits and its parts are chunks of RadixChunk keys, one per thread
+ * (RadixCount, RadixMove). Neither uses atomics, so the result does not depend on scheduling. An odd number of passes
+ * ends with a copy back.
  * @tparam Key   Trivially copyable key type.
  * @tparam Radix Trivially copyable functor with an EBGEOMETRY_HOST_DEVICE call operator giving a key's sort value as
  *               an unsigned 64-bit integer.
@@ -708,13 +919,37 @@ radixSort(Key*           a_keys,
     return;
   }
 
-  const uint32_t chunks = (a_count + RadixChunk - 1U) / RadixChunk;
-
-  uint32_t* counts = reinterpret_cast<uint32_t*>(a_scratch + a_count);
-  uint32_t* scan   = counts + std::size_t(RadixDigits) * chunks;
-
   const Key* from = a_keys;
   Key*       to   = a_scratch;
+
+  uint32_t* counts = reinterpret_cast<uint32_t*>(a_scratch + a_count);
+
+#if defined(EBGEOMETRY_CUDA) || defined(EBGEOMETRY_HIP)
+  const uint32_t tiles = (a_count + BlockRadixTile - 1U) / BlockRadixTile;
+
+  uint32_t* scan = counts + std::size_t(BlockRadixDigits) * tiles;
+
+  for (uint32_t shift = a_loBit; shift < a_hiBit; shift += BlockRadixBits) {
+    const uint32_t bits = Math::min(BlockRadixBits, a_hiBit - shift);
+    const uint32_t mask = (1U << bits) - 1U;
+
+    TransformDetail::launchBlocks<BlockRadixThreads>(
+      tiles, BlockRadixPass<Key, Radix>{from, to, a_radix, a_count, tiles, shift, mask, counts, false});
+
+    (void)exclusiveScan(counts, BlockRadixDigits * tiles, scan);
+
+    TransformDetail::launchBlocks<BlockRadixThreads>(
+      tiles, BlockRadixPass<Key, Radix>{from, to, a_radix, a_count, tiles, shift, mask, counts, true});
+
+    Key* const sorted = to;
+
+    to   = const_cast<Key*>(from);
+    from = sorted;
+  }
+#else
+  const uint32_t chunks = (a_count + RadixChunk - 1U) / RadixChunk;
+
+  uint32_t* scan = counts + std::size_t(RadixDigits) * chunks;
 
   for (uint32_t shift = a_loBit; shift < a_hiBit; shift += RadixBits) {
     parallelFor(chunks, RadixCount<Key, Radix>{from, a_radix, a_count, chunks, shift, counts});
@@ -728,6 +963,7 @@ radixSort(Key*           a_keys,
     to   = const_cast<Key*>(from);
     from = sorted;
   }
+#endif
 
   if (from != a_keys) {
     parallelFor(a_count, CopyKeys<Key>{from, a_keys});
