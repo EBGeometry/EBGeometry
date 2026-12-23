@@ -102,9 +102,14 @@ The steps:
 Code style
 ------------
 
-* Format all C++ files with ``clang-format`` version 21 before committing.
-  The repository's ``.clang-format`` file defines the style; running
-  ``clang-format -i <file>`` will apply it in-place.
+* Format all C++ files before committing with the ``clang-format`` version pinned in
+  ``.pre-commit-config.yaml``, the one CI checks with: ``pre-commit run clang-format --files <file>``.
+  The repository's ``.clang-format`` file defines the style.
+* A new major version of ``clang-format`` is taken in a pull request of its own, when few branches
+  are open: it updates the pin and reformats the tree in one commit, which it lists in
+  ``.git-blame-ignore-revs`` (creating the file the first time). Until then, when pre-commit.ci's
+  update pull request moves ``clang-format`` to a new major version, that ``rev`` is set back to the
+  current version in the update pull request, and its reformatting commit is undone.
 * Follow the naming conventions already present in the codebase (``UpperCamel``
   for types, ``lowerCamel`` with ``a_`` prefix for function parameters,
   ``m_`` prefix for member variables).
