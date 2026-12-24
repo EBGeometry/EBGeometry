@@ -28,7 +28,7 @@ date: 2026-12-24
 
 ## Host comparison: yellow
 
-**Accepted:** -
+**Accepted:** Accept it as side effect of compiled code layout
 
 `205c7cf9` against `a052a51a` (a052a51a1ee90130a309415a2927514b106a78b4), 2026-12-24.
 
