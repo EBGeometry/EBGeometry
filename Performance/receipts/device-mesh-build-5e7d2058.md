@@ -28,7 +28,7 @@ date: 2026-12-24
 
 ## Host comparison: yellow
 
-**Accepted:** -
+**Accepted:** The welded unions are accepted as noise from compiler code layout
 
 `8122124d` against `dc796df5` (dc796df5a92c172811c842d1833555923fbe43ca), 2026-12-24.
 
