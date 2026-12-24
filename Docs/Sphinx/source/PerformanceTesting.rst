@@ -59,6 +59,7 @@ What is in Performance/
      Render/main.cpp          one frame of the renderer
      RenderSection/main.cpp   one frame of a view of regions cut by the section plane
      MeshCSG/main.cpp         a mesh in plain and smooth unions: rays and frames
+     MeshBuild/main.cpp       TriMeshSDF::build(), the Morton build where the pool is
      MeshClosestPoint/main.cpp  a mesh's closestPoint() and gradient()
      ClosestPrimitive/main.cpp  a tape's closestLeaf()
      ClosestSurface/main.cpp  a tape's closestSurface(), drilled into a cloud's parts or a union
@@ -1016,6 +1017,19 @@ Family                                Build  Measures
 ====================================  =====  =====================================================
 
 The inputs are ``mesh``, ``csg-tape``, ``drilled-mesh-tape`` and ``smooth-mesh-tape``.
+
+**MeshBuild** (``Performance/MeshBuild``): ``TriMeshSDF::build()``, the Morton build where the pool's memory is,
+on the armadillo, and the signed distances on its tree, to set beside the SAH tree's in the **Mesh** probe. A
+host and a device build agree when their signed distances at the build checks' points do.
+
+====================================  =====  =====================================================
+Family                                Build  Measures
+====================================  =====  =====================================================
+``armadillo/build-morton``            both   the build: in host memory, and in device memory
+``armadillo/query-random-morton``     host   signed distances at random points on the Morton tree
+``armadillo/query-morton-morton``     GPU    the same, on both sides, the points in Morton order
+``armadillo/query-morton-random``     GPU    the same, the points in random order
+====================================  =====  =====================================================
 
 **MeshClosestPoint** (``Performance/MeshClosestPoint``): the mesh distance functions' ``closestPoint()`` and
 ``gradient()`` (see :ref:`Sec:MeshGradient`) on the armadillo, with ``signedDistance()`` at the same points as

@@ -69,7 +69,30 @@ PackedBVH<T, P, K>::rebasedView(const Pool& a_pool) const noexcept
     // A snapshot is what a kernel receives. The device traversal stack is smaller than the host's, so
     // a tree that finalize() accepted can still be too deep to traverse on device. This is the moment
     // the caller commits to that, and the last one that still runs on the host where it can say so.
-    this->requireDepthFits(this->base(), DeviceTraversalDepth, "device view");
+    if (this->location().isAttachedTo(a_pool) && !a_pool.resource().isHostAccessible()) {
+      // A tree built in memory the host cannot read (a build where the pool is): its nodes are checked on a host
+      // copy.
+      std::vector<Node> nodes(m_linearNodes.size());
+
+      if (!nodes.empty()) {
+        a_pool.resource().copy(nodes.data(),
+                               hostMemoryResource(),
+                               m_linearNodes.data(this->base()),
+                               a_pool.resource(),
+                               sizeof(Node) * nodes.size());
+      }
+
+      const size_t depth = nodeDepth(nodes.data(), static_cast<uint32_t>(nodes.size()));
+
+      EBGEOMETRY_REQUIRE(depth <= DeviceTraversalDepth,
+                         "BVH::PackedBVH: device view -- the tree is %zu levels deep, more than the %zu levels a "
+                         "traversal stack holds.",
+                         depth,
+                         DeviceTraversalDepth);
+    }
+    else {
+      this->requireDepthFits(this->base(), DeviceTraversalDepth, "device view");
+    }
   }
 
   return view;
@@ -556,7 +579,14 @@ template <class T, class P, size_t K>
 inline size_t
 PackedBVH<T, P, K>::maxNodeDepth(const void* a_base) const
 {
-  if (m_linearNodes.size() == 0) {
+  return nodeDepth(m_linearNodes.data(a_base), m_linearNodes.size());
+}
+
+template <class T, class P, size_t K>
+inline size_t
+PackedBVH<T, P, K>::nodeDepth(const Node* a_nodes, const uint32_t a_count)
+{
+  if (a_count == 0) {
     return 0;
   }
 
@@ -579,7 +609,9 @@ PackedBVH<T, P, K>::maxNodeDepth(const void* a_base) const
       maxDepth = depth;
     }
 
-    const Node& node = m_linearNodes.at(a_base, idx);
+    EBGEOMETRY_EXPECT(idx < a_count);
+
+    const Node& node = a_nodes[idx];
 
     if (!node.isLeaf()) {
       const auto& offsets = node.getChildOffsets();

@@ -574,23 +574,29 @@ struct WriteNodes
       const uint32_t lo    = build.m_lo + g * static_cast<uint32_t>(W);
       const uint32_t valid = Math::min(static_cast<uint32_t>(W), build.m_hi - lo);
 
-      // Zeroed, so that an optimizer that cannot see valid >= 1 reads nothing uninitialized.
-      Array<Item, W>     items{};
-      Array<uint32_t, W> ids{};
+      if constexpr (keepsItems<Prim>) {
+        // Zeroed, so that an optimizer that cannot see valid >= 1 reads nothing uninitialized.
+        Array<Item, W>     items{};
+        Array<uint32_t, W> ids{};
 
-      for (uint32_t j = 0; j < valid; j++) {
-        const uint32_t index = m_keys[lo + j].m_index;
+        for (uint32_t j = 0; j < valid; j++) {
+          const uint32_t index = m_keys[lo + j].m_index;
 
-        ids[j]   = index;
-        items[j] = m_source(index);
+          ids[j]   = index;
+          items[j] = m_source(index);
 
-        m_items[index]   = items[j];
-        m_leafOff[index] = first;
-        m_leafCnt[index] = count;
-        m_order[lo + j]  = index;
+          m_items[index]   = items[j];
+          m_leafOff[index] = first;
+          m_leafCnt[index] = count;
+          m_order[lo + j]  = index;
+        }
+
+        m_primitives[first + g].packUnchecked(items.data(), ids.data(), valid);
       }
-
-      m_primitives[first + g].packUnchecked(items.data(), ids.data(), valid);
+      else {
+        // The primitive packs its group straight from the source, and nothing else is kept.
+        Prim::pack(m_primitives[first + g], m_source, m_keys + lo, valid);
+      }
     }
   }
 };
@@ -662,10 +668,12 @@ CloudBVH<T, K, W, Prim>::reserveArrays(Pool& a_pool, const Sizes& a_sizes, const
   m_bvhLayout.m_childAabbSoA.reserveSizedFrom(a_pool, a_sizes.m_interior);
   m_bvhLayout.m_rootBox.reserveSizedFrom(a_pool, a_sizes.m_nodes > 0 ? 1U : 0U);
 
-  m_items.reserveSizedFrom(a_pool, a_numItems);
-  m_leafOff.reserveSizedFrom(a_pool, a_numItems);
-  m_leafCnt.reserveSizedFrom(a_pool, a_numItems);
-  m_order.reserveSizedFrom(a_pool, a_numItems);
+  if constexpr (keepsItems<Prim>) {
+    m_items.reserveSizedFrom(a_pool, a_numItems);
+    m_leafOff.reserveSizedFrom(a_pool, a_numItems);
+    m_leafCnt.reserveSizedFrom(a_pool, a_numItems);
+    m_order.reserveSizedFrom(a_pool, a_numItems);
+  }
 }
 
 template <class T, size_t K, size_t W, class Prim>
@@ -862,17 +870,19 @@ CloudBVH<T, K, W, Prim>::write(
   EBGEOMETRY_EXPECT(a_sizes.m_nodes <= m_bvhLayout.m_linearNodes.m_capacity);
   EBGEOMETRY_EXPECT(a_sizes.m_groups <= m_bvhLayout.m_primitives.m_capacity);
   EBGEOMETRY_EXPECT(a_sizes.m_interior <= m_bvhLayout.m_childAabbSoA.m_capacity);
-  EBGEOMETRY_EXPECT(a_numItems <= m_items.m_capacity);
+  EBGEOMETRY_EXPECT(!keepsItems<Prim> || a_numItems <= m_items.m_capacity);
 
   m_bvhLayout.m_linearNodes.m_size  = a_sizes.m_nodes;
   m_bvhLayout.m_primitives.m_size   = a_sizes.m_groups;
   m_bvhLayout.m_childAabbSoA.m_size = a_sizes.m_interior;
   m_bvhLayout.m_rootBox.m_size      = a_sizes.m_nodes > 0 ? 1U : 0U;
 
-  m_items.m_size   = a_numItems;
-  m_leafOff.m_size = a_numItems;
-  m_leafCnt.m_size = a_numItems;
-  m_order.m_size   = a_numItems;
+  if constexpr (keepsItems<Prim>) {
+    m_items.m_size   = a_numItems;
+    m_leafOff.m_size = a_numItems;
+    m_leafCnt.m_size = a_numItems;
+    m_order.m_size   = a_numItems;
+  }
 
   void* base = PoolHandle::base();
 

@@ -889,6 +889,66 @@ TEMPLATE_TEST_CASE("TriMeshSDF: the signed distance is that of the nearest trian
   }
 }
 
+TEMPLATE_TEST_CASE("TriMeshSDF::build: a Morton build finds the nearest triangle and keeps each leaf within "
+                   "maxLeafGroups",
+                   "[BVH][TriMesh][Construction]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  constexpr size_t K = 4;
+  constexpr size_t W = 4;
+
+  using S = TriMeshSDF<T, K, W>;
+
+  std::mt19937 rng(29);
+
+  const auto tris    = jitteredTriangleSoup<T>(rng);
+  const auto queries = jitteredSoupQueries<T>(rng);
+
+  Pool pool(hostMemoryResource());
+
+  for (const size_t maxLeafGroups : {size_t(1), size_t(2), size_t(3), size_t(4)}) {
+    INFO("maxLeafGroups " << maxLeafGroups);
+
+    const S fromVector = S::build(pool, tris, maxLeafGroups);
+    const S fromSource =
+      S::build(pool, PointCloudDetail::TriangleFromArray<T>{tris.data()}, uint32_t(tris.size()), maxLeafGroups);
+
+    REQUIRE(largestLeaf(fromVector.getRoot()) <= maxLeafGroups);
+    REQUIRE(fromVector.getRoot().getNodes().size() == fromSource.getRoot().getNodes().size());
+
+    for (const auto& q : queries) {
+      REQUIRE_THAT(std::abs(fromVector.signedDistance(q)),
+                   withinAbsT(bruteNearestTriangle(tris, q), traversalMargin<T>()));
+      REQUIRE(fromSource.signedDistance(q) == fromVector.signedDistance(q));
+    }
+  }
+}
+
+TEMPLATE_TEST_CASE("TriMeshSDF::build: from a mesh's triangles, the signed distance matches the SAH-built mesh's",
+                   "[BVH][TriMesh][Construction]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  constexpr size_t K = 4;
+  constexpr size_t W = 4;
+
+  using S    = TriMeshSDF<T, K, W>;
+  using Vec3 = Vec3T<T>;
+
+  Pool       pool(hostMemoryResource());
+  const auto mesh = Parser::readIntoDCEL<T>(dataPath("dodecahedron.obj"), pool);
+
+  const S sah(mesh, pool, BVH::Construction::SAH, 2);
+  const S morton = S::build(pool, S::extractTriangles(mesh), 2);
+
+  for (const auto& p : EBGeometryTestGPU::queryGrid<T>(Vec3(T(-3), T(-3), T(-3)), Vec3(T(3), T(3), T(3)), 9)) {
+    REQUIRE_THAT(morton.signedDistance(p), withinAbsT(sah.signedDistance(p), tightMargin<T>()));
+  }
+}
+
 TEMPLATE_TEST_CASE("TriMeshSDF: ConstructionOptions set each construction method's leaf size",
                    "[BVH][TriMesh][Construction]",
                    EBGEOMETRY_TEST_PRECISIONS)
@@ -1429,7 +1489,8 @@ TEMPLATE_TEST_CASE("FlatMeshSDF/MeshSDF/TriMeshSDF: rebasedView and deepCopy ans
   }
 }
 
-TEST_CASE("FlatMeshSDF/MeshSDF/TriMeshSDF: the constructors reject a mismatched pool or a zero leaf size",
+TEST_CASE("FlatMeshSDF/MeshSDF/TriMeshSDF: the constructors and build() reject a mismatched pool, no triangles or "
+          "a zero leaf size",
           "[BVH][FlatMeshSDF][MeshSDF][TriMeshSDF][death]")
 {
   using T = double;
@@ -1466,6 +1527,58 @@ TEST_CASE("FlatMeshSDF/MeshSDF/TriMeshSDF: the constructors reject a mismatched 
       const TriMeshSDF<T, K, W> sdf(mesh, pool, BVH::Construction::SAH, 0);
     },
     "TriMeshSDF: the maximum number of leaf groups must be positive (0)"));
+
+  REQUIRE(abortsWith(
+    [] {
+      Pool pool(hostMemoryResource());
+
+      (void)TriMeshSDF<T, K, W>::build(pool, std::vector<Triangle<T>>{}, 4);
+    },
+    "TriMeshSDF::build: no triangles"));
+
+  REQUIRE(abortsWith(
+    [] {
+      Pool       pool(hostMemoryResource());
+      const auto mesh = Parser::readIntoDCEL<T>(dataPath("dodecahedron.obj"), pool);
+
+      (void)TriMeshSDF<T, K, W>::build(pool, TriMeshSDF<T, K, W>::extractTriangles(mesh), 0);
+    },
+    "TriMeshSDF::build: a_maxLeafGroups must be at least 1"));
+
+#if !defined(EBGEOMETRY_ENABLE_ASSERTIONS)
+  // A non-finite vertex, through either overload, is rejected by the triangle's index. With assertions on,
+  // Triangle::setVertexPositions() rejects the vertex first, so the triangle cannot be made to reach build().
+  const auto withNaN = [] {
+    Pool       pool(hostMemoryResource());
+    const auto mesh = Parser::readIntoDCEL<T>(dataPath("dodecahedron.obj"), pool);
+    auto       tris = TriMeshSDF<T, K, W>::extractTriangles(mesh);
+    auto       pos  = tris[1].getVertexPositions();
+
+    pos[2][0] = std::numeric_limits<T>::quiet_NaN();
+
+    tris[1].setVertexPositions(pos);
+
+    return tris;
+  };
+
+  REQUIRE(abortsWith(
+    [&] {
+      Pool pool(hostMemoryResource());
+
+      (void)TriMeshSDF<T, K, W>::build(pool, withNaN(), 4);
+    },
+    "TriMeshSDF::build: triangle 1 of"));
+
+  REQUIRE(abortsWith(
+    [&] {
+      Pool                                         pool(hostMemoryResource());
+      const std::vector<Triangle<T>>               tris = withNaN();
+      const PointCloudDetail::TriangleFromArray<T> source{tris.data()};
+
+      (void)TriMeshSDF<T, K, W>::build(pool, source, static_cast<uint32_t>(tris.size()), 4);
+    },
+    "TriMeshSDF::build: triangle 1 of"));
+#endif
 }
 
 TEMPLATE_TEST_CASE("Nested BVH: a BVHUnion over several TriMeshSDF objects nests each mesh's inner "

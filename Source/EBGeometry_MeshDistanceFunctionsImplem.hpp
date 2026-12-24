@@ -765,6 +765,34 @@ TriMeshSDF<T, K, W>::groupTrianglesIntoSoA(const std::vector<std::shared_ptr<con
 }
 
 template <class T, size_t K, size_t W>
+template <class Source>
+EBGEOMETRY_HOST
+inline TriMeshSDF<T, K, W>
+TriMeshSDF<T, K, W>::build(Pool&             a_pool,
+                           const Source&     a_source,
+                           const uint32_t    a_numTriangles,
+                           const std::size_t a_maxLeafGroups)
+{
+  static_assert(std::is_trivially_copyable_v<Source>, "TriMeshSDF::build: the source must be trivially copyable");
+
+  EBGEOMETRY_REQUIRE(a_numTriangles >= 1U, "TriMeshSDF::build: no triangles");
+  EBGEOMETRY_REQUIRE(a_maxLeafGroups >= 1, "TriMeshSDF::build: a_maxLeafGroups must be at least 1");
+
+  return TriMeshSDF(PointCloudDetail::TriMeshBuild<T, K, W>::build(a_pool, a_source, a_numTriangles, a_maxLeafGroups));
+}
+
+template <class T, size_t K, size_t W>
+EBGEOMETRY_HOST
+inline TriMeshSDF<T, K, W>
+TriMeshSDF<T, K, W>::build(Pool& a_pool, const std::vector<Tri>& a_triangles, const std::size_t a_maxLeafGroups)
+{
+  EBGEOMETRY_REQUIRE(!a_triangles.empty(), "TriMeshSDF::build: no triangles");
+  EBGEOMETRY_REQUIRE(a_maxLeafGroups >= 1, "TriMeshSDF::build: a_maxLeafGroups must be at least 1");
+
+  return TriMeshSDF(PointCloudDetail::TriMeshBuild<T, K, W>::build(a_pool, a_triangles, a_maxLeafGroups));
+}
+
+template <class T, size_t K, size_t W>
 EBGEOMETRY_HOST
 inline std::vector<typename TriMeshSDF<T, K, W>::Tri>
 TriMeshSDF<T, K, W>::extractTriangles(const Mesh& a_mesh)

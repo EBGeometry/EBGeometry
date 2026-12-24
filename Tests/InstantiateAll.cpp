@@ -381,6 +381,17 @@ instantiateFunctionTemplates()
     bvh.rebuild(PointCloud::FromArray<T>{points.data()}, uint32_t(points.size()));
     (void)bvh.maxPoints();
 
+    // TriMeshSDF's Morton build, from a vector and from a source, on the host and through GPU::parallelFor().
+    {
+      Triangle<T> tri({Vec3T<T>(T(0), T(0), T(0)), Vec3T<T>(T(1), T(0), T(0)), Vec3T<T>(T(0), T(1), T(0))});
+
+      const std::vector<Triangle<T>> tris = {tri};
+
+      (void)TriMeshSDF<T, 4, 4>::build(cloudPool, tris, 4);
+      (void)TriMeshSDF<T, 4, 4>::build(
+        parallelPool, PointCloudDetail::TriangleFromArray<T>{tris.data()}, uint32_t(tris.size()), 4);
+    }
+
     // The same for SphereCloudBVH, from one array of spheres and from centers and radii kept apart.
     const std::vector<SphereCloud::Sphere<T>> spheres = {{points[0], T(1)}};
     const std::vector<T>                      radii   = {T(1)};

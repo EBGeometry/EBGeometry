@@ -897,6 +897,8 @@ public:
    *
    * A host-to-host mirror is supported too and follows the target's control block instead of
    * snapshotting its base. The rules are DCEL::MeshT::rebasedView()'s (see PoolLocation::rebasedOnto()).
+   * A device view checks the tree's depth; for a tree in memory the host cannot read, that check copies the nodes
+   * to the host on every call, so take the view once and keep it.
    * @param[in] a_pool Pool to rebase onto: this BVH's own pool or one in its mirror chain.
    * @return A copy of this BVH resolving against @p a_pool.
    */
@@ -1211,6 +1213,18 @@ private:
   [[nodiscard]] EBGEOMETRY_HOST
   inline size_t
   maxNodeDepth(const void* a_base) const;
+
+  /**
+   * @brief Maximum root-to-leaf depth of a pre-order node array held on the host (root counts as depth 1).
+   * @details The walk of maxNodeDepth(), over nodes given by pointer: for a tree in memory the host cannot read,
+   * over a host copy of its nodes.
+   * @param[in] a_nodes The nodes.
+   * @param[in] a_count Number of nodes.
+   * @return Depth of the deepest leaf, or 0 for no nodes.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline size_t
+  nodeDepth(const Node* a_nodes, uint32_t a_count);
 
   /**
    * @brief Abort if the finalized tree is deeper than @p a_maxDepth levels.

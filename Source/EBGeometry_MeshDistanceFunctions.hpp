@@ -27,6 +27,7 @@
 #include "EBGeometry_GPU.hpp"
 #include "EBGeometry_Math.hpp"
 #include "EBGeometry_Pool.hpp"
+#include "EBGeometry_TriMeshBuild.hpp"
 #include "EBGeometry_Triangle.hpp"
 #include "EBGeometry_TriangleAoSoA.hpp"
 #include "EBGeometry_TriangleSoA.hpp"
@@ -902,9 +903,47 @@ public:
   inline TriMeshSDF
   deepCopy(Pool& a_dstPool) const;
 
-private:
   /**
-   * @brief Extract every face of a DCEL mesh as flat Triangles, fan-triangulating polygons.
+   * @brief Build a TriMeshSDF where the pool's memory is: on a device for device memory, with host loops
+   * otherwise.
+   * @details A Morton (LBVH) build over the triangles' centroids, with the same leaves as the constructors: groups
+   * of W triangles, at most @p a_maxLeafGroups groups per leaf. Both sides give the same tree, array for array. The
+   * triangles come ready-made, with their pseudonormals: those need the mesh's topology, which extractTriangles()
+   * reads from a DCEL mesh on the host. A Morton tree builds much faster than the constructors' SAH tree, and its
+   * queries are usually somewhat slower; the constructors keep building on the host. Freeze the pool and take
+   * rebasedView() to query a device-built mesh in a kernel. As with the constructors, a leaf holds up to K triangles
+   * when @p a_maxLeafGroups * W is less than K.
+   * @tparam Source A source of triangles: a trivially copyable type whose const call operator takes a triangle
+   * index (uint32_t) and returns that triangle (a Triangle<T>, its face id included), readable where the pool's
+   * memory is.
+   * @param[in,out] a_pool          Pool the BVH's arrays are reserved from; must outlive the TriMeshSDF.
+   * @param[in]     a_source        The triangles.
+   * @param[in]     a_numTriangles  Number of triangles. At least 1, at most 2^31, all finite.
+   * @param[in]     a_maxLeafGroups Most triangle groups per leaf. At least 1.
+   * @return The TriMeshSDF.
+   */
+  template <class Source>
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline TriMeshSDF
+  build(Pool& a_pool, const Source& a_source, uint32_t a_numTriangles, std::size_t a_maxLeafGroups = 4);
+
+  /**
+   * @brief Build a TriMeshSDF from host triangles where the pool's memory is; see the build() above.
+   * @details For a pool in device memory, the triangles are first copied to scratch there.
+   * @param[in,out] a_pool          Pool the BVH's arrays are reserved from; must outlive the TriMeshSDF.
+   * @param[in]     a_triangles     The triangles, with their pseudonormals and face ids (see extractTriangles()).
+   *                                At least 1, at most 2^31, all finite.
+   * @param[in]     a_maxLeafGroups Most triangle groups per leaf. At least 1.
+   * @return The TriMeshSDF.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline TriMeshSDF
+  build(Pool& a_pool, const std::vector<Tri>& a_triangles, std::size_t a_maxLeafGroups = 4);
+
+  /**
+   * @brief Extract every face of a DCEL mesh as flat Triangles, fan-triangulating polygons, with their
+   * pseudonormals and face ids.
+   * @details What the mesh constructors build from, and what build() takes.
    * @param[in] a_mesh DCEL mesh.
    * @return The triangles of every face, in face order.
    */
@@ -912,6 +951,7 @@ private:
   static inline std::vector<Tri>
   extractTriangles(const Mesh& a_mesh);
 
+private:
   /**
    * @brief Build and pack the BVH over a triangle soup.
    * @param[in]     a_triangles     Triangles to index.
