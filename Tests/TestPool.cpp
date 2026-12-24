@@ -386,9 +386,9 @@ TEST_CASE("Pool: mirror hands the copy to the non-host resource", "[Pool]")
 
 namespace {
 
-// Host memory whose blocks are aligned to 16 bytes and never to 32, as an allocator from another framework may give,
-// which says so through alignment(). It records every block it hands out with the size and alignment asked for, and
-// checks that each is returned with the same pair, once.
+// Host memory whose blocks are aligned to what it declares through alignment(): below PoolBaseAlign, to 16 bytes and
+// never to 32, as an allocator from another framework may give; otherwise to PoolBaseAlign. It records every block it
+// hands out with the size and alignment asked for, and checks that each is returned with the same pair, once.
 class CoarseResource final : public MemoryResource
 {
 public:
@@ -398,9 +398,10 @@ public:
   void*
   allocate(size_t a_bytes, size_t a_alignment) override
   {
-    // A 64-aligned host block, handed out 16 bytes in: aligned to 16, never to 32.
-    char* const raw   = static_cast<char*>(hostMemoryResource().allocate(a_bytes + 64, 64));
-    char* const block = raw + 16;
+    // A PoolBaseAlign-aligned host block, handed out 16 bytes in (aligned to 16, never to 32) by a resource that
+    // declares less than PoolBaseAlign.
+    char* const raw   = static_cast<char*>(hostMemoryResource().allocate(a_bytes + 16, PoolBaseAlign));
+    char* const block = m_alignment < PoolBaseAlign ? raw + 16 : raw;
 
     m_blocks[block] = Block{raw, a_bytes, a_alignment};
 
@@ -426,7 +427,7 @@ public:
       return;
     }
 
-    hostMemoryResource().deallocate(found->second.m_raw, a_bytes + 64, 64);
+    hostMemoryResource().deallocate(found->second.m_raw, a_bytes + 16, PoolBaseAlign);
     m_blocks.erase(found);
   }
 
@@ -534,7 +535,7 @@ TEST_CASE("Pool: a resource aligning to less than PoolBaseAlign gets a base alig
 
 TEST_CASE("Pool: a resource aligning to PoolBaseAlign or more is asked for PoolBaseAlign and no more bytes", "[Pool]")
 {
-  CoarseResource declared(1024); // only what the pool asks for is checked here, not the blocks it gets
+  CoarseResource declared(1024);
 
   {
     Pool pool(declared, 512);
@@ -542,6 +543,7 @@ TEST_CASE("Pool: a resource aligning to PoolBaseAlign or more is asked for PoolB
     REQUIRE(declared.m_blocks.size() == 1);
     REQUIRE(declared.m_blocks.begin()->second.m_bytes == 512);
     REQUIRE(declared.m_blocks.begin()->second.m_alignment == PoolBaseAlign);
+    REQUIRE(pool.base() == declared.m_blocks.begin()->first);
   }
 
   REQUIRE(declared.m_mismatches == 0);

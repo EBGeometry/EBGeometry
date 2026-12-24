@@ -206,6 +206,9 @@ Pool::allocateBlock(MemoryResource& a_resource, const size_t a_bytes, void*& a_b
   if (alignment >= PoolBaseAlign) {
     a_block = a_resource.allocate(a_bytes, PoolBaseAlign);
 
+    // A resource that declares the pool's alignment must deliver it: nothing moves the start up here.
+    EBGEOMETRY_EXPECT(reinterpret_cast<uintptr_t>(a_block) % PoolBaseAlign == 0);
+
     return a_block;
   }
 
