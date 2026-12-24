@@ -15,6 +15,7 @@ Integrations/*/*/Backtrace.*
 Integrations/*/Backtrace.*
 Integrations/*/*/*.vtu
 Integrations/*/*/*.pvtu
+Integrations/*/*/*.vtk
 
 Docs/*
 !Docs/.nojekyll

@@ -8,8 +8,10 @@ kinds:
 
 * :file:`Integrations/MPI` uses EBGeometry in a parallel code under MPI (:ref:`Sec:ParallelUse`). It needs only an
   MPI installation.
-* :file:`Integrations/AMReX` couples EBGeometry to the embedded-boundary grid generation of AMReX
+* :file:`Integrations/AMReX` couples EBGeometry to the embedded-boundary grid generation and the particles of AMReX
   :cite:`AMReX2019` (:ref:`Sec:IntegrationsAMReX`).
+* :file:`Integrations/Cabana` moves the particles of Cabana, on Kokkos, in a solid read from a model
+  (:ref:`Sec:IntegrationsCabana`).
 
 .. important::
 
@@ -125,14 +127,83 @@ The :file:`Integrations/AMReX/<something>` folders use `AMReX <https://amrex-cod
 grid generation or its particles, and write plot files. AMReX must
 be installed separately, with ``AMREX_HOME`` pointing to it.
 
-The implicit function derives from ``amrex::GPUable``, so the same code runs on CPUs and, in a CUDA or HIP
-build of AMReX, on GPUs. In a GPU build the pool is frozen and mirrored to device memory in one piece (see
-:ref:`Sec:BuildingGPU`), and the implicit function holds two views of the object, one of each copy; each
-compilation pass uses its own. :file:`ParticleMerging` builds its BVH in device memory directly, where the
-particles are. A SYCL build of AMReX is rejected at compile time, since EBGeometry has no SYCL memory resource.
+The four share one header, :file:`Integrations/AMReX/Common/EBGeometry_AMReX.hpp`, which is part of the
+integrations and not of the library: copy it into your own code and change it as you need. It holds:
+
+* ``ArenaResource``, a ``MemoryResource`` that takes EBGeometry's memory from an AMReX arena (``The_Arena()`` by
+  default): device memory in a GPU build, beside AMReX's own data, and host memory otherwise.
+* ``DevicePool``, which freezes the pool the object was built in and, in a GPU build, copies it in one piece into an
+  arena (see :ref:`Sec:BuildingGPU`). Its ``views()`` gives the object twice, as a view of each copy, in a
+  ``HostDevice``, whose ``shape()`` returns the one for the side the code is compiled for.
+* ``ImplicitFunction``, AMReX's implicit function made from any EBGeometry shape and a ``Fluid`` (``Inside`` or
+  ``Outside``): the sign is flipped there and nowhere else. It derives from ``amrex::GPUable``, so the same code runs
+  on CPUs and, in a CUDA or HIP build of AMReX, on GPUs. An integration derives from it to add its own point
+  queries (a surface's condition, a particle).
+
+The pools must outlive the grid generation, and AMReX keeps a copy of the implicit function until
+``EB2::IndexSpace::clear()``. :file:`ParticleMerging` builds its BVH with an ``ArenaResource`` directly, in device
+memory in a GPU build, where the particles are. A SYCL build of AMReX is rejected at compile time, since EBGeometry
+has no SYCL memory resource.
 
 A mesh's fine features, and particles that nearly touch, can cut a cell edge more than twice, which ``EB2`` refuses
 unless it may cover such cells, so :file:`MeshCSG` and :file:`PackedBed` set ``eb2.cover_multiple_cuts = 1`` unless
 the inputs say otherwise.
 
 See the README in each folder for build and run instructions.
+
+.. _Sec:IntegrationsCabana:
+
+Cabana and Kokkos
+-----------------
+
+.. important::
+
+   The Cabana integration is run by hand, on CPUs (Kokkos's OpenMP backend) and on an NVIDIA GPU (Kokkos's CUDA
+   backend), and never with HIP.
+
+`Cabana <https://github.com/ECP-copa/Cabana>`_ is a particle library on Kokkos, whose kernels run on the host or on a
+GPU from the same source. The integration's header, :file:`Integrations/Cabana/Common/EBGeometry_Kokkos.hpp`, has the
+same parts as the AMReX one, for Kokkos, and is copied the same way:
+
+* ``Resource<MemorySpace>``, a ``MemoryResource`` over a Kokkos memory space (``kokkos_malloc``), so that a build in
+  a pool on it runs where that space is.
+* ``DevicePool<MemorySpace>``, which freezes the host pool and, when the host cannot read the memory space, copies it
+  there; its ``views()`` gives the object as a ``HostDevice``, as above.
+
+Kokkos has no implicit-function protocol, so a kernel calls ``shape().signedDistance()``, ``closestSurface()`` and
+the other queries itself, and keeps EBGeometry's sign convention.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 18 57 25
+
+   * - Folder
+     - What it shows
+     - Mirrors
+   * - :file:`ParticleFill`
+     - A hopper read from a model (``revolve``), its surfaces labeled ``wall`` and ``outlet``. Particles are seeded at
+       random in its box and kept where they are inside it (``Cabana::createParticles``), then stepped under gravity.
+       A particle that would leave the hopper takes the label of the surface closest to where it would go
+       (``Tape::closestSurface()``): it bounces off a wall along the surface's normal (``normal()``), and leaves
+       through the outlet and is removed (``Cabana::remove``). It writes the particles as a VTK file.
+     - :ref:`Chap:ExampleLathe`, :ref:`Chap:ExampleSurfaceLabels`
+
+It needs Cabana and the Kokkos it was built with, and builds with CMake (``find_package(Cabana)``), with Kokkos's
+``nvcc_wrapper`` as the compiler for a CUDA backend; see the README in its folder. Kokkos's ``nvcc_wrapper`` passes
+``--expt-relaxed-constexpr`` to ``nvcc``, so a CUDA build of the integration does not show whether EBGeometry still
+compiles without that flag; EBGeometry's own CUDA builds do.
+
+.. _Sec:IntegrationsContributed:
+
+Contributed integrations
+------------------------
+
+Integrations with other codes are welcome, and we would love to see yours. Send it as a pull request from a fork of
+the repository (see :ref:`Chap:Contributing`), in a folder of its own, :file:`Integrations/<Code>/<Name>`, holding:
+
+* the program, kept to the basics of the coupling: what a user of that code needs to see to do it themselves;
+* its build files;
+* a README that says what it shows, the versions of the code it was built and run with, and how to build and run it;
+
+and a row in the table of :file:`Integrations/README.md` and of this page. Like the others, it is not built in
+continuous integration. An issue or a discussion asking for an integration with a code is welcome too.
