@@ -12,7 +12,8 @@ cylinder's side and the lid). Its object is compiled into a `Tape`, and then:
    hopper stays where it is, and the surface closest to where it would have gone decides what happens, from its label
    (`Tape::closestSurface()`): at the outlet the particle leaves and is removed (`Cabana::remove`); at the wall (or
    any other surface) its velocity is reflected along the surface's normal there (`EBGeometry::normal()`), keeping
-   the restitution's share of its normal component. The labels are looked up by name in the model's index once, on
+   the restitution's share of its normal component, or, if it is not moving into that surface (at a sharp edge), it
+   stops. The labels are looked up by name in the model's index once, on
    the host.
 3. **Write.** The particles left, with their velocities, as a legacy VTK file, which ParaView and VisIt open.
 

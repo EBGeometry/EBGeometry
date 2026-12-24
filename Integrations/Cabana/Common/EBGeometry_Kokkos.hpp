@@ -13,6 +13,7 @@
 
 #include "../../../EBGeometry.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <map>
@@ -31,15 +32,15 @@ template <class MemorySpace = Kokkos::DefaultExecutionSpace::memory_space>
 class Resource final : public EBGeometry::MemoryResource
 {
 public:
-  // Kokkos aligns its blocks to Kokkos::Impl::MEMORY_ALIGNMENT. Where that is less than the alignment asked for, the
-  // block is allocated larger, the pointer is moved up to the alignment, and Kokkos's own pointer is kept to free it
-  // with.
+  // Kokkos documents no alignment for its blocks, so only the fundamental alignment is taken for granted. Where more
+  // is asked for, the block is allocated larger, the pointer is moved up to the alignment, and Kokkos's own pointer is
+  // kept to free it with. The record of moved blocks is not guarded: allocate from one thread at a time.
   [[nodiscard]] void*
   allocate(const std::size_t a_bytes, const std::size_t a_alignment) override
   {
     const std::size_t bytes = a_bytes > 0 ? a_bytes : 1;
 
-    if (a_alignment <= std::size_t(Kokkos::Impl::MEMORY_ALIGNMENT)) {
+    if (a_alignment <= alignof(std::max_align_t)) {
       return Kokkos::kokkos_malloc<MemorySpace>("EBGeometry", bytes);
     }
 
@@ -76,7 +77,10 @@ public:
     return Kokkos::SpaceAccessibility<Kokkos::HostSpace, MemorySpace>::accessible;
   }
 
-  // Device memory in EBGeometry's sense: memory that GPU kernels read. A host backend's memory space is not.
+  // Device memory in EBGeometry's sense: memory that GPU kernels read. A host backend's memory space is not, and
+  // neither, by this test, is a host space that GPU kernels can also read (CUDA's pinned host memory), whose execution
+  // space is the host's: a DevicePool on it shares the host's views, which is right, but code that needs to know
+  // whether kernels can read such a space must not rely on this.
   [[nodiscard]] bool
   isDeviceAccessible() const noexcept override
   {

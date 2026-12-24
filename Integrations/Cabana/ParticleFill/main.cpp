@@ -17,7 +17,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <string>
+#include <type_traits>
 
 using T     = double;
 using Vec3  = EBGeometry::Vec3T<T>;
@@ -54,6 +56,21 @@ option(const int argc, char* argv[], const std::string& a_name, const std::strin
   }
 
   return a_default;
+}
+
+// A numeric option, or its default; a value that is not a number stops the program.
+template <class N>
+N
+number(const int argc, char* argv[], const std::string& a_name, const std::string& a_default)
+{
+  const std::string value = option(argc, argv, a_name, a_default);
+
+  try {
+    return std::is_integral_v<N> ? N(std::stoi(value)) : N(std::stod(value));
+  } catch (const std::exception&) {
+    std::fprintf(stderr, "ParticleFill: %s=%s is not a number\n", a_name.c_str(), value.c_str());
+    std::exit(1);
+  }
 }
 
 // The particles as a legacy VTK file of points, with their velocity, which ParaView and VisIt open.
@@ -98,10 +115,10 @@ main(int argc, char* argv[])
   Kokkos::ScopeGuard kokkos(argc, argv);
 
   const std::string model       = option(argc, argv, "model", "hopper.ebg");
-  const int         candidates  = std::stoi(option(argc, argv, "particles", "1000000"));
-  const int         steps       = std::stoi(option(argc, argv, "steps", "1000"));
-  const T           dt          = std::stod(option(argc, argv, "dt", "0.001"));
-  const T           restitution = std::stod(option(argc, argv, "restitution", "0.5"));
+  const int         candidates  = number<int>(argc, argv, "particles", "1000000");
+  const int         steps       = number<int>(argc, argv, "steps", "1000");
+  const T           dt          = number<T>(argc, argv, "dt", "0.001");
+  const T           restitution = number<T>(argc, argv, "restitution", "0.5");
   const std::string output      = option(argc, argv, "output", "particles.vtk");
 
   // Read the model, compile its object into a tape in a host pool, and look its labels up by name.
@@ -190,8 +207,13 @@ main(int argc, char* argv[])
             const Vec3 normal = EBGeometry::normal(solid.shape(), y, delta);
             const T    vn     = v.dot(normal);
 
+            // Moving into the surface, the velocity is reflected. Otherwise (at a sharp edge, where the closest
+            // surface faces away from the step) the particle stops, so that it does not gather speed in place.
             if (vn > T(0)) {
               v = v - (T(1) + restitution) * vn * normal;
+            }
+            else {
+              v = Vec3(T(0), T(0), T(0));
             }
 
             y = x;

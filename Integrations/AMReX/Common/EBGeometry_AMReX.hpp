@@ -42,7 +42,8 @@ public:
 
   // The arena hands out blocks aligned to Arena::align_size. Where that is less than the alignment asked for (the
   // pool's, with an AMReX older than 26.05), the block is allocated larger, the pointer is moved up to the alignment,
-  // and the arena's own pointer is kept to free it with.
+  // and the arena's own pointer is kept to free it with. The record of moved blocks is not guarded: allocate from one
+  // thread at a time.
   [[nodiscard]] void*
   allocate(const std::size_t a_bytes, const std::size_t a_alignment) override
   {
@@ -201,7 +202,7 @@ enum class Fluid
 // An EB2 implicit function from any EBGeometry shape in amrex::Real precision. EBGeometry's value is negative inside the object and AMReX reads
 // negative values as fluid, so the value is passed on as it is for a fluid inside the object, and negated for a fluid
 // around it: the sign is flipped here, and nowhere else. Deriving from GPUable lets EB2 and ParallelFor evaluate it in
-// device kernels. Derive from it to add point queries (a surface's label, a part).
+// device kernels. Derive from it to add point queries (a surface's label, a part). It needs a 3D build of AMReX.
 template <class Shape>
 class ImplicitFunction : public amrex::GPUable
 {
