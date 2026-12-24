@@ -948,40 +948,13 @@ TriMeshSDF<T, K, W>::signedDistance(const Vec3T<T>& a_point) const noexcept
   const Root bvh    = this->getRoot();
   const auto groups = bvh.getPrimitives();
 
-#if defined(EBGEOMETRY_DEVICE_COMPILE)
-  // A device signs every triangle as it tests it. TriMeshSDF is a built-in Tape primitive, so this body is
-  // compiled into every tape's device kernels, mesh or no mesh, and ptxas's register allocation there is
-  // sensitive to it: the host's search below, inlined, caps the tape's ray kernels at a small register budget,
-  // and out of line it moves every tape kernel's allocation, some faster and others slower. The device keeps the
-  // code its kernels are tuned with.
-  T minDist = Math::Limits<T>::max();
-
-  const auto evalLeaf = [&groups, &a_point](T& a_state, size_t a_offset, size_t a_count) noexcept {
-    for (size_t i = a_offset; i < a_offset + a_count; i++) {
-      const T d = groups[static_cast<uint32_t>(i)].signedDistance(a_point);
-
-      EBGEOMETRY_EXPECT(!std::isnan(d));
-
-      if (std::abs(d) < std::abs(a_state)) {
-        a_state = d;
-      }
-    }
-  };
-
-  const auto pruneDist2 = [](const T& a_state) noexcept -> T { return a_state * a_state; };
-
-  bvh.traverse(BVH::PointQuery<T>{a_point}, minDist, evalLeaf, pruneDist2);
-
-  return minDist;
-#else
-  // The host compares squared unsigned distances and signs only the winning triangle: the pseudonormal
-  // tests and the square root are paid once per query, not once per triangle. The winner is the first strictly
-  // nearest triangle, and signedDistanceAt() signs it through the same SIMD path as the signed search, so the
-  // value is the same bit for bit except at near-ties: ranking by squared distance instead of by |signed
-  // value| can pick another triangle where two are equally near to rounding, and there the value may differ
-  // in the last place from the device's. Signing every triangle as it was tested cost each one six
-  // pseudonormal dot products and a square root; on a grid of queries over a 100,000-triangle mesh, signing
-  // only the winner made a query about 1.13 times faster.
+  // Squared unsigned distances are compared and only the winning triangle is signed: the pseudonormal tests and
+  // the square root are paid once per query, not once per triangle. The winner is the first strictly nearest
+  // triangle, and signedDistanceAt() signs it through the same SIMD path as the signed search, so the value is
+  // the same bit for bit as signing every triangle except at near-ties: ranking by squared distance instead of
+  // by |signed value| can pick another triangle where two are equally near to rounding, and there the value may
+  // differ in the last place. The tape's device kernels reach a mesh through the search that signs every
+  // triangle instead (MeshDistanceFunctionsDetail::signEveryTriangle()).
   struct Nearest
   {
     T        d2    = Math::Limits<T>::max();
@@ -1013,8 +986,88 @@ TriMeshSDF<T, K, W>::signedDistance(const Vec3T<T>& a_point) const noexcept
   }
 
   return groups[nearest.group].signedDistanceAt(nearest.lane, a_point);
-#endif
 }
+
+namespace MeshDistanceFunctionsDetail {
+
+/**
+ * @brief A TriMeshSDF's signed distance, signing every triangle as it is tested.
+ * @details Internal helper; not part of the public API. The value TriMeshSDF::signedDistance() returns, except
+ * at near-ties (where the last place may differ). It is what the tape's device kernels evaluate a mesh with (see
+ * PoolDetail::KernelValue): TriMeshSDF is a built-in tape primitive, so its distance is compiled into every tape
+ * kernel, mesh or no mesh, and ptxas's register allocation there is sensitive to it. The search that signs only
+ * the winner, inlined, capped the tape's ray kernels at a small register budget, and out of line it moved every
+ * tape kernel's allocation, some faster and others slower. The tape's kernels therefore keep this search, and
+ * direct callers get the faster one.
+ * @tparam T Floating-point precision.
+ * @tparam K BVH branching factor.
+ * @tparam W SIMD width of the triangle groups.
+ * @param[in] a_sdf   The mesh SDF.
+ * @param[in] a_point Query point. Must be finite.
+ * @return Signed distance to the nearest triangle; negative inside the mesh.
+ */
+template <class T, size_t K, size_t W>
+[[nodiscard]] EBGEOMETRY_HOST_DEVICE
+inline T
+signEveryTriangle(const TriMeshSDF<T, K, W>& a_sdf, const Vec3T<T>& a_point) noexcept
+{
+  const auto bvh    = a_sdf.getRoot();
+  const auto groups = bvh.getPrimitives();
+
+  T minDist = Math::Limits<T>::max();
+
+  const auto evalLeaf = [&groups, &a_point](T& a_state, size_t a_offset, size_t a_count) noexcept {
+    for (size_t i = a_offset; i < a_offset + a_count; i++) {
+      const T d = groups[static_cast<uint32_t>(i)].signedDistance(a_point);
+
+      EBGEOMETRY_EXPECT(!std::isnan(d));
+
+      if (std::abs(d) < std::abs(a_state)) {
+        a_state = d;
+      }
+    }
+  };
+
+  const auto pruneDist2 = [](const T& a_state) noexcept -> T { return a_state * a_state; };
+
+  bvh.traverse(BVH::PointQuery<T>{a_point}, minDist, evalLeaf, pruneDist2);
+
+  return minDist;
+}
+
+} // namespace MeshDistanceFunctionsDetail
+
+namespace PoolDetail {
+
+/**
+ * @brief The tape's and the ray helpers' value of a TriMeshSDF: the search the tape's device kernels are tuned
+ * with on a device, and TriMeshSDF::signedDistance() on the host.
+ * @tparam T Floating-point precision.
+ * @tparam K BVH branching factor.
+ * @tparam W SIMD width of the triangle groups.
+ */
+template <class T, size_t K, size_t W>
+struct KernelValue<TriMeshSDF<T, K, W>>
+{
+  /**
+   * @brief The mesh's signed distance at a point.
+   * @param[in] a_sdf   The mesh SDF.
+   * @param[in] a_point Query point. Must be finite.
+   * @return Signed distance to the nearest triangle; negative inside the mesh.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  at(const TriMeshSDF<T, K, W>& a_sdf, const Vec3T<T>& a_point) noexcept
+  {
+#if defined(EBGEOMETRY_DEVICE_COMPILE)
+    return MeshDistanceFunctionsDetail::signEveryTriangle(a_sdf, a_point);
+#else
+    return a_sdf.signedDistance(a_point);
+#endif
+  }
+};
+
+} // namespace PoolDetail
 
 template <class T, size_t K, size_t W>
 EBGEOMETRY_HOST
@@ -1094,7 +1147,7 @@ TriMeshSDF<T, K, W>::closestPoint(const Vec3T<T>& a_point) const noexcept
   EBGEOMETRY_EXPECT(std::isfinite(a_point[1]));
   EBGEOMETRY_EXPECT(std::isfinite(a_point[2]));
 
-  // The host signedDistance()'s search, on either side: the nearest triangle by squared unsigned distance,
+  // signedDistance()'s search: the nearest triangle by squared unsigned distance,
   // then the closest point on it alone.
   struct Nearest
   {

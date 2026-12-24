@@ -89,6 +89,89 @@ TEMPLATE_TEST_CASE("Mesh SDFs: closestPoint and gradient run on device and match
   compare(triSDF, triSDF.rebasedView(devicePool));
 }
 
+// A TriMeshSDF's signed distance three ways, one per component: signedDistance(), closestPoint()'s signed
+// distance, and the value the tape's kernels and the ray helpers evaluate it with (PoolDetail::KernelValue).
+template <class S>
+struct TriMeshDistanceQuery
+{
+  S   m_sdf;
+  int m_component;
+
+  template <class T>
+  EBGEOMETRY_HOST_DEVICE
+  T
+  operator()(const Vec3T<T>& a_point) const noexcept
+  {
+    if (m_component == 0) {
+      return m_sdf.signedDistance(a_point);
+    }
+
+    return m_component == 1 ? m_sdf.closestPoint(a_point).signedDistance
+                            : PoolDetail::KernelValue<S>::at(m_sdf, a_point);
+  }
+};
+
+// A tape's signed distance: for a tape holding only the mesh, the value its kernels evaluate the mesh with.
+template <class T>
+struct TapeDistanceQuery
+{
+  Tape<T> m_tape;
+
+  EBGEOMETRY_HOST_DEVICE
+  T
+  operator()(const Vec3T<T>& a_point) const noexcept
+  {
+    return m_tape.signedDistance(a_point);
+  }
+};
+
+TEMPLATE_TEST_CASE("TriMeshSDF: signedDistance, closestPoint and the tape's value agree on device and with the host",
+                   "[BVH][TriMeshSDF][Tape][gpu]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using S    = TriMeshSDF<T, BVH::DefaultBranchingRatio<T>(), TriangleSoA::DefaultWidth<T>()>;
+
+  using namespace EBGeometryTestGPU;
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  Pool          pool(hostMemoryResource());
+  const auto    mesh = Parser::readIntoDCEL<T>(dataPath("dodecahedron.obj"), pool);
+  const S       triSDF(mesh, pool, BVH::Construction::SAH, 2);
+  const Tape<T> tape(pool, Expr<T>(triSDF));
+
+  pool.freeze();
+
+  Pool          devicePool = Pool::mirror(pool, deviceTestResource());
+  const S       device     = triSDF.rebasedView(devicePool);
+  const Tape<T> deviceTape = tape.rebasedView(devicePool);
+
+  const auto points = queryGrid<T>(Vec3(T(-3), T(-3), T(-3)), Vec3(T(3), T(3), T(3)), 9);
+
+  // Each way of evaluating the mesh, on the device against the host.
+  for (int component = 0; component < 3; component++) {
+    INFO("component " << component);
+
+    requireSameResults(evaluateOnDevice<T>(TriMeshDistanceQuery<S>{device, component}, points),
+                       evaluateOnHost<T>(TriMeshDistanceQuery<S>{triSDF, component}, points));
+  }
+
+  // On the device, signedDistance() and closestPoint() find the same triangle and give the same value.
+  requireSameResults(evaluateOnDevice<T>(TriMeshDistanceQuery<S>{device, 0}, points),
+                     evaluateOnDevice<T>(TriMeshDistanceQuery<S>{device, 1}, points));
+
+  // A tape holding the mesh evaluates it through KernelValue: the same value on the device as the helper's, and as
+  // the host's tape.
+  requireSameResults(evaluateOnDevice<T>(TapeDistanceQuery<T>{deviceTape}, points),
+                     evaluateOnDevice<T>(TriMeshDistanceQuery<S>{device, 2}, points));
+  requireSameResults(evaluateOnDevice<T>(TapeDistanceQuery<T>{deviceTape}, points),
+                     evaluateOnHost<T>(TapeDistanceQuery<T>{tape}, points));
+}
+
 // A soup of small, differently oriented triangles on a grid, each with its own face id: n^3 of them, enough for
 // several levels.
 template <class T>
