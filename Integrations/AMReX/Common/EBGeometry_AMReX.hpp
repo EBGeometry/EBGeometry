@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 
 // What the AMReX integrations share: EBGeometry's memory taken from an AMReX arena, a pool copied to where AMReX's
-// kernels run, and an EB2 implicit function made from any EBGeometry shape (in a build with EB). It is part of the integrations, not of
-// the library: copy it into your own code and change it as you need. See README.md.
+// kernels run, and an EB2 implicit function made from any EBGeometry shape (in a build with EB). It is part of the
+// integrations, not of the library: copy it into your own code and change it as you need. See README.md.
 
 #ifndef EBGEOMETRY_INTEGRATIONS_AMREX_HPP
 #define EBGEOMETRY_INTEGRATIONS_AMREX_HPP
@@ -199,10 +199,11 @@ enum class Fluid
   Outside
 };
 
-// An EB2 implicit function from any EBGeometry shape in amrex::Real precision. EBGeometry's value is negative inside the object and AMReX reads
-// negative values as fluid, so the value is passed on as it is for a fluid inside the object, and negated for a fluid
-// around it: the sign is flipped here, and nowhere else. Deriving from GPUable lets EB2 and ParallelFor evaluate it in
-// device kernels. Derive from it to add point queries (a surface's label, a part). It needs a 3D build of AMReX.
+// An EB2 implicit function from any EBGeometry shape in amrex::Real precision. EBGeometry's value is negative inside
+// the object and AMReX reads negative values as fluid, so the value is passed on as it is for a fluid inside the
+// object, and negated for a fluid around it: the sign is flipped here, and nowhere else. Deriving from GPUable lets EB2
+// and ParallelFor evaluate it in device kernels. Derive from it to add point queries (a surface's label, a part). It
+// needs a 3D build of AMReX.
 template <class Shape>
 class ImplicitFunction : public amrex::GPUable
 {

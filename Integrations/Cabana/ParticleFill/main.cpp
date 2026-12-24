@@ -58,19 +58,27 @@ option(const int argc, char* argv[], const std::string& a_name, const std::strin
   return a_default;
 }
 
-// A numeric option, or its default; a value that is not a number stops the program.
+// A numeric option, or its default; a value that is not a number of the option's type stops the program.
 template <class N>
 N
 number(const int argc, char* argv[], const std::string& a_name, const std::string& a_default)
 {
   const std::string value = option(argc, argv, a_name, a_default);
+  std::size_t       used  = 0;
+  N                 n     = N(0);
 
   try {
-    return std::is_integral_v<N> ? N(std::stoi(value)) : N(std::stod(value));
+    n = std::is_integral_v<N> ? N(std::stoi(value, &used)) : N(std::stod(value, &used));
   } catch (const std::exception&) {
-    std::fprintf(stderr, "ParticleFill: %s=%s is not a number\n", a_name.c_str(), value.c_str());
+    used = 0;
+  }
+
+  if (used == 0 || used != value.size()) {
+    std::fprintf(stderr, "ParticleFill: %s=%s is not a valid value\n", a_name.c_str(), value.c_str());
     std::exit(1);
   }
+
+  return n;
 }
 
 // The particles as a legacy VTK file of points, with their velocity, which ParaView and VisIt open.
