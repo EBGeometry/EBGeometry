@@ -1027,8 +1027,8 @@ Family                                Build  Measures
 ====================================  =====  =====================================================
 ``armadillo/build-morton``            both   the build: in host memory, and in device memory
 ``armadillo/query-random-morton``     host   signed distances at random points on the Morton tree
-``armadillo/query-morton-morton``,    GPU    the same, in Morton and in random order
-``query-morton-random``
+``armadillo/query-morton-morton``     GPU    the same, on both sides, the points in Morton order
+``armadillo/query-morton-random``     GPU    the same, the points in random order
 ====================================  =====  =====================================================
 
 **MeshClosestPoint** (``Performance/MeshClosestPoint``): the mesh distance functions' ``closestPoint()`` and
