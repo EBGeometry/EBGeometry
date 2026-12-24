@@ -910,7 +910,8 @@ public:
    * triangles come ready-made, with their pseudonormals: those need the mesh's topology, which extractTriangles()
    * reads from a DCEL mesh on the host. A Morton tree builds much faster than the constructors' SAH tree, and its
    * queries are usually somewhat slower; the constructors keep building on the host. Freeze the pool and take
-   * rebasedView() to query a device-built mesh in a kernel.
+   * rebasedView() to query a device-built mesh in a kernel. As with the constructors, a leaf holds up to K triangles
+   * when @p a_maxLeafGroups * W is less than K.
    * @tparam Source A source of triangles: a trivially copyable type whose const call operator takes a triangle
    * index (uint32_t) and returns that triangle (a Triangle<T>, its face id included), readable where the pool's
    * memory is.

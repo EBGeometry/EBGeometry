@@ -90,8 +90,8 @@ is, as ``PointCloudBVH::build()`` does for a point cloud (see :ref:`Chap:ImplemP
 pool in device memory, with host loops otherwise, giving the same tree on both. Its tree is a Morton tree, much
 quicker to build than the SAH tree, at the cost of somewhat slower queries; it suits a mesh built often, or built
 on the device to begin with. The triangles come from the host, with the pseudonormals that sign the distance:
-``TriMeshSDF::extractTriangles(mesh)`` takes them from a mesh, and a triangle soup gives them itself. A second
-overload reads them from a source already in the pool's memory. See the
+``TriMeshSDF::extractTriangles(mesh)`` takes them from a mesh. Another overload reads them from a source
+already in the pool's memory. See the
 `TriMeshSDF <doxygen/html/classEBGeometry_1_1TriMeshSDF.html>`__ page.
 
 .. code-block:: c++

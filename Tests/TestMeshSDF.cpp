@@ -1544,6 +1544,38 @@ TEST_CASE("FlatMeshSDF/MeshSDF/TriMeshSDF: the constructors and build() reject a
       (void)TriMeshSDF<T, K, W>::build(pool, TriMeshSDF<T, K, W>::extractTriangles(mesh), 0);
     },
     "TriMeshSDF::build: a_maxLeafGroups must be at least 1"));
+
+  // A non-finite vertex, through either overload, is rejected by the triangle's index.
+  const auto withNaN = [] {
+    Pool       pool(hostMemoryResource());
+    const auto mesh = Parser::readIntoDCEL<T>(dataPath("dodecahedron.obj"), pool);
+    auto       tris = TriMeshSDF<T, K, W>::extractTriangles(mesh);
+    auto       pos  = tris[1].getVertexPositions();
+
+    pos[2][0] = std::numeric_limits<T>::quiet_NaN();
+
+    tris[1].setVertexPositions(pos);
+
+    return tris;
+  };
+
+  REQUIRE(abortsWith(
+    [&] {
+      Pool pool(hostMemoryResource());
+
+      (void)TriMeshSDF<T, K, W>::build(pool, withNaN(), 4);
+    },
+    "TriMeshSDF::build: triangle 1 of"));
+
+  REQUIRE(abortsWith(
+    [&] {
+      Pool                                         pool(hostMemoryResource());
+      const std::vector<Triangle<T>>               tris = withNaN();
+      const PointCloudDetail::TriangleFromArray<T> source{tris.data()};
+
+      (void)TriMeshSDF<T, K, W>::build(pool, source, static_cast<uint32_t>(tris.size()), 4);
+    },
+    "TriMeshSDF::build: triangle 1 of"));
 }
 
 TEMPLATE_TEST_CASE("Nested BVH: a BVHUnion over several TriMeshSDF objects nests each mesh's inner "

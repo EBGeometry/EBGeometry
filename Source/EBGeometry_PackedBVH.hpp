@@ -897,6 +897,8 @@ public:
    *
    * A host-to-host mirror is supported too and follows the target's control block instead of
    * snapshotting its base. The rules are DCEL::MeshT::rebasedView()'s (see PoolLocation::rebasedOnto()).
+   * A device view checks the tree's depth; for a tree in memory the host cannot read, that check copies the nodes
+   * to the host on every call, so take the view once and keep it.
    * @param[in] a_pool Pool to rebase onto: this BVH's own pool or one in its mirror chain.
    * @return A copy of this BVH resolving against @p a_pool.
    */
