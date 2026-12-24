@@ -214,6 +214,9 @@ Pool::allocateBlock(MemoryResource& a_resource, const size_t a_bytes, void*& a_b
 
   a_block = a_resource.allocate(a_bytes + (PoolBaseAlign - alignment), alignment);
 
+  // The extra bytes cover the move up only if the block is aligned as declared.
+  EBGEOMETRY_EXPECT(reinterpret_cast<uintptr_t>(a_block) % alignment == 0);
+
   // Moving a pointer up to an alignment needs only its address, never what it points to, so it holds for
   // a block the host cannot read too.
   const uintptr_t address = reinterpret_cast<uintptr_t>(a_block);
