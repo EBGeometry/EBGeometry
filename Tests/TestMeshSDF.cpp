@@ -1545,7 +1545,9 @@ TEST_CASE("FlatMeshSDF/MeshSDF/TriMeshSDF: the constructors and build() reject a
     },
     "TriMeshSDF::build: a_maxLeafGroups must be at least 1"));
 
-  // A non-finite vertex, through either overload, is rejected by the triangle's index.
+#if !defined(EBGEOMETRY_ENABLE_ASSERTIONS)
+  // A non-finite vertex, through either overload, is rejected by the triangle's index. With assertions on,
+  // Triangle::setVertexPositions() rejects the vertex first, so the triangle cannot be made to reach build().
   const auto withNaN = [] {
     Pool       pool(hostMemoryResource());
     const auto mesh = Parser::readIntoDCEL<T>(dataPath("dodecahedron.obj"), pool);
@@ -1576,6 +1578,7 @@ TEST_CASE("FlatMeshSDF/MeshSDF/TriMeshSDF: the constructors and build() reject a
       (void)TriMeshSDF<T, K, W>::build(pool, source, static_cast<uint32_t>(tris.size()), 4);
     },
     "TriMeshSDF::build: triangle 1 of"));
+#endif
 }
 
 TEMPLATE_TEST_CASE("Nested BVH: a BVHUnion over several TriMeshSDF objects nests each mesh's inner "
