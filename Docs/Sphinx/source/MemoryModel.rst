@@ -95,6 +95,12 @@ code, even for a device-resident resource), and every pool block is aligned to
 ``EBGeometry::PoolBaseAlign`` (256 bytes), which is at least as strict as everything the library
 ever stores in a pool, including SIMD-width SoA blocks.
 
+A resource of your own, over another framework's allocator (an AMReX arena, a Kokkos memory space, an MPI window),
+need not align its blocks that strictly. If its allocator only promises less, it says so by overriding
+`alignment() <doxygen/html/classEBGeometry_1_1MemoryResource.html>`__: the pool then asks it for that alignment and a
+few bytes more, and starts its block at the next 256-byte boundary itself. A resource that keeps the default is asked
+for 256-byte blocks and must deliver them.
+
 The process-wide resources (``hostMemoryResource()``, ``deviceMemoryResource()`` and the others)
 are created on first use and never destroyed, so a ``Pool`` with static storage can still free its
 block when the program exits. On a GPU build that free may come after the GPU runtime has shut

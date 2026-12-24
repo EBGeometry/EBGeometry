@@ -104,6 +104,23 @@ public:
   allocate(size_t a_bytes, size_t a_alignment) = 0;
 
   /**
+   * @brief The alignment every block this resource returns is guaranteed to have, whatever alignment was asked for.
+   * @details A Pool needs its block to start at a multiple of @ref PoolBaseAlign. A resource that guarantees less
+   * (an allocator from another framework, whose blocks are aligned to its own unit) says so here: the pool then asks
+   * it for a block larger by the difference, with this alignment, and moves the block's start up to PoolBaseAlign
+   * itself, so the resource is only ever asked for the alignment it declared. With the default, @ref PoolBaseAlign,
+   * the resource is asked for PoolBaseAlign-aligned blocks and must honor that. The value must not change over the
+   * resource's life.
+   * @return A power of two. Any value of at least @ref PoolBaseAlign means the pool asks for no extra bytes.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  virtual size_t
+  alignment() const noexcept
+  {
+    return PoolBaseAlign;
+  }
+
+  /**
    * @brief Release a block previously returned by @ref allocate.
    * @param[in] a_ptr       Pointer previously returned by @ref allocate (null is a no-op).
    * @param[in] a_bytes     The same byte count passed to the matching @ref allocate call.
