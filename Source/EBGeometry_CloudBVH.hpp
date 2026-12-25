@@ -377,13 +377,12 @@ protected:
    * @brief The bytes reserveScratch() reserves, its padding included, for Pool::makeRoom().
    * @param[in] a_device   Whether the scratch is in memory a device reads (it sizes the keys).
    * @param[in] a_numItems Most primitives.
-   * @param[in] a_leafSize The largest leaf.
-   * @param[in] a_who      The calling function, for the messages.
+   * @param[in] a_sizes    Array sizes for that many primitives (sizesFor()).
    * @return The room.
    */
   [[nodiscard]] EBGEOMETRY_HOST
   static inline size_t
-  scratchRoom(bool a_device, uint32_t a_numItems, uint32_t a_leafSize, const char* a_who);
+  scratchRoom(bool a_device, uint32_t a_numItems, const Sizes& a_sizes);
 
   /**
    * @brief The bytes reserveArrays() reserves, its padding included, for Pool::makeRoom().

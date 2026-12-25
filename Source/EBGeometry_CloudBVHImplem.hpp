@@ -644,7 +644,7 @@ CloudBVH<T, K, W, Prim>::reserveScratch(Pool&          a_pool,
   const Sizes sizes = sizesFor(a_numItems, a_leafSize, a_who);
 
   // One move of the block at most, and none when the caller made room already.
-  a_pool.makeRoom(scratchRoom(a_pool.resource().isDeviceAccessible(), a_numItems, a_leafSize, a_who));
+  a_pool.makeRoom(scratchRoom(a_pool.resource().isDeviceAccessible(), a_numItems, sizes));
 
   Scratch scratch;
 
@@ -662,22 +662,18 @@ CloudBVH<T, K, W, Prim>::reserveScratch(Pool&          a_pool,
 template <class T, size_t K, size_t W, class Prim>
 EBGEOMETRY_HOST
 inline size_t
-CloudBVH<T, K, W, Prim>::scratchRoom(const bool     a_device,
-                                     const uint32_t a_numItems,
-                                     const uint32_t a_leafSize,
-                                     const char*    a_who)
+CloudBVH<T, K, W, Prim>::scratchRoom(const bool a_device, const uint32_t a_numItems, const Sizes& a_sizes)
 {
   using PoolDetail::roomFor;
 
-  const Sizes   sizes = sizesFor(a_numItems, a_leafSize, a_who);
   const Scratch scratch;
 
   // The arrays reserveScratch() reserves, in its order.
   return roomFor(scratch.m_keys, keyCount<MortonKey>(a_numItems, a_device)) +
-         roomFor(scratch.m_box, GPU::boundingBoxScratchSize(a_numItems)) + roomFor(scratch.m_nodes, sizes.m_nodes) +
-         roomFor(scratch.m_boxes, sizes.m_nodes) + roomFor(scratch.m_rows, sizes.m_nodes) +
-         roomFor(scratch.m_groups, sizes.m_nodes) +
-         roomFor(scratch.m_scan, GPU::exclusiveScanScratchSize(sizes.m_nodes));
+         roomFor(scratch.m_box, GPU::boundingBoxScratchSize(a_numItems)) + roomFor(scratch.m_nodes, a_sizes.m_nodes) +
+         roomFor(scratch.m_boxes, a_sizes.m_nodes) + roomFor(scratch.m_rows, a_sizes.m_nodes) +
+         roomFor(scratch.m_groups, a_sizes.m_nodes) +
+         roomFor(scratch.m_scan, GPU::exclusiveScanScratchSize(a_sizes.m_nodes));
 }
 
 template <class T, size_t K, size_t W, class Prim>
@@ -986,9 +982,10 @@ CloudBVH<T, K, W, Prim>::initialize(Pool&             a_pool,
   if (a_maxItems > 0) {
     // Room for a rebuild: the arrays at the sizes any cloud of that many primitives can need, and the scratch with
     // them, so that a rebuild reserves nothing. Room for both first, so that the block moves once.
-    a_pool.makeRoom(arraysRoom(sizesFor(a_maxItems, m_leafSize, a_who), a_maxItems) +
-                    scratchRoom(m_parallel, a_maxItems, m_leafSize, a_who));
-    this->reserveArrays(a_pool, sizesFor(a_maxItems, m_leafSize, a_who), a_maxItems);
+    const Sizes maxSizes = sizesFor(a_maxItems, m_leafSize, a_who);
+
+    a_pool.makeRoom(arraysRoom(maxSizes, a_maxItems) + scratchRoom(m_parallel, a_maxItems, maxSizes));
+    this->reserveArrays(a_pool, maxSizes, a_maxItems);
     m_scratch = reserveScratch(a_pool, a_maxItems, m_leafSize, a_who);
 
     // Resolved after every reservation above: a reserve can move the block.

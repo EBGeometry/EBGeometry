@@ -779,7 +779,9 @@ namespace PoolDetail {
 /**
  * @brief The room, in bytes, that reserving @p a_count elements of @p E can take, its alignment padding included.
  * @details Internal helper; not part of the public API. A build adds these up for the arrays it is about to reserve
- * and hands the sum to Pool::makeRoom(), so that the reserves move the block at most once.
+ * and hands the sum to Pool::makeRoom(), so that the reserves move the block at most once. The padding is counted
+ * for no elements too, since a reserve of none still aligns the cursor and so moves the next array: making room for
+ * empty arrays in an empty pool therefore allocates a small block.
  * @tparam E Element type.
  * @param[in] a_count Number of elements.
  * @return a_count * sizeof(E) plus the most padding a reserve aligned to alignof(E) adds.
