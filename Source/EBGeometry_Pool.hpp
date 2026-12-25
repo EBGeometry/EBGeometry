@@ -460,7 +460,9 @@ public:
    *          The pool is a root of its own: rebasedView() of a structure rebuilt this way onto a mirror of
    *          this pool works as for any pool. Nothing checks that the bytes are an image, or that a layout
    *          belongs to it: pairing them is the caller's job. Several pools may be made over one block that a
-   *          resource hands to each (a shared window); such a resource must not free the block per pool.
+   *          resource hands to each (a shared window); such a resource must not free the block per pool, and must
+   *          align the block to @ref PoolBaseAlign (MemoryResource::alignment() at least that), so that each pool's
+   *          base() is the block's start.
    * @param[in] a_resource Where the block lives. Must outlive the pool.
    * @param[in] a_bytes    The image's size, the source pool's usedBytes(). Zero gives an empty pool.
    * @return The pool, its block allocated and unfilled.
@@ -534,6 +536,10 @@ private:
   /// @brief Bytes currently allocated.
   size_t m_capacity = 0;
 
+  /// @brief The block as the resource returned it, which is base() unless the resource aligns its blocks to less
+  /// than PoolBaseAlign (see MemoryResource::alignment()). Freed through this pointer. Null with no block.
+  void* m_block = nullptr;
+
   /// @brief Identity of the root pool this one mirrors; 0 if this pool is not a mirror.
   uint64_t m_mirrorOf = 0;
 
@@ -549,6 +555,29 @@ private:
   EBGEOMETRY_HOST
   void
   grow(size_t a_need);
+
+  /**
+   * @brief Allocate a block of @p a_bytes from @p a_resource whose start is PoolBaseAlign-aligned.
+   * @details A resource that aligns its blocks to less (MemoryResource::alignment()) is asked for a block larger
+   *          by the difference, and the start is moved up to the alignment inside it.
+   * @param[in]  a_resource The resource to allocate from.
+   * @param[in]  a_bytes    The bytes the pool may use from the start. At most s_maxBytes.
+   * @param[out] a_block    The block as the resource returned it, to free it with.
+   * @return The start of the block's PoolBaseAlign-aligned bytes.
+   */
+  EBGEOMETRY_HOST
+  static void*
+  allocateBlock(MemoryResource& a_resource, size_t a_bytes, void*& a_block);
+
+  /**
+   * @brief Return a block that allocateBlock() allocated to its resource.
+   * @param[in] a_resource The resource it came from.
+   * @param[in] a_block    The block as the resource returned it (null is a no-op).
+   * @param[in] a_bytes    The bytes asked of allocateBlock().
+   */
+  EBGEOMETRY_HOST
+  static void
+  freeBlock(MemoryResource& a_resource, void* a_block, size_t a_bytes) noexcept;
 };
 
 /**

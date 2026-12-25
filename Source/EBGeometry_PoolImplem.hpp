@@ -41,15 +41,15 @@ inline Pool::Pool(MemoryResource& a_resource, size_t a_initialBytes) : m_resourc
   if (a_initialBytes > 0) {
     const size_t rounded = (a_initialBytes + (PoolBaseAlign - 1)) & ~(PoolBaseAlign - 1);
 
-    m_control->m_base = m_resource->allocate(rounded, PoolBaseAlign);
+    m_control->m_base = allocateBlock(*m_resource, rounded, m_block);
     m_capacity        = rounded;
   }
 }
 
 inline Pool::~Pool() noexcept
 {
-  if (m_control != nullptr && m_control->m_base != nullptr) {
-    m_resource->deallocate(m_control->m_base, m_capacity, PoolBaseAlign);
+  if (m_control != nullptr) {
+    freeBlock(*m_resource, m_block, m_capacity);
   }
 }
 
@@ -61,11 +61,13 @@ inline Pool::Pool(Pool&& a_other) noexcept
     m_control(std::move(a_other.m_control)),
     m_size(a_other.m_size),
     m_capacity(a_other.m_capacity),
+    m_block(a_other.m_block),
     m_mirrorOf(a_other.m_mirrorOf),
     m_frozen(a_other.m_frozen)
 {
   a_other.m_size     = 0;
   a_other.m_capacity = 0;
+  a_other.m_block    = nullptr;
   a_other.m_mirrorOf = 0;
   a_other.m_frozen   = false;
 }
@@ -74,19 +76,21 @@ inline Pool&
 Pool::operator=(Pool&& a_other) noexcept
 {
   if (this != &a_other) {
-    if (m_control != nullptr && m_control->m_base != nullptr) {
-      m_resource->deallocate(m_control->m_base, m_capacity, PoolBaseAlign);
+    if (m_control != nullptr) {
+      freeBlock(*m_resource, m_block, m_capacity);
     }
 
     m_resource = a_other.m_resource;
     m_control  = std::move(a_other.m_control);
     m_size     = a_other.m_size;
     m_capacity = a_other.m_capacity;
+    m_block    = a_other.m_block;
     m_mirrorOf = a_other.m_mirrorOf;
     m_frozen   = a_other.m_frozen;
 
     a_other.m_size     = 0;
     a_other.m_capacity = 0;
+    a_other.m_block    = nullptr;
     a_other.m_mirrorOf = 0;
     a_other.m_frozen   = false;
   }
@@ -158,7 +162,8 @@ Pool::grow(size_t a_need)
 
   newCap = (newCap + (PoolBaseAlign - 1)) & ~(PoolBaseAlign - 1);
 
-  void* newBase = m_resource->allocate(newCap, PoolBaseAlign);
+  void*       newBlock = nullptr;
+  void* const newBase  = allocateBlock(*m_resource, newCap, newBlock);
 
   if (m_control->m_base != nullptr) {
     // A block in memory the host cannot read is copied by its resource (a device-to-device copy).
@@ -169,7 +174,7 @@ Pool::grow(size_t a_need)
       m_resource->copy(newBase, *m_resource, m_control->m_base, *m_resource, m_size);
     }
 
-    m_resource->deallocate(m_control->m_base, m_capacity, PoolBaseAlign);
+    freeBlock(*m_resource, m_block, m_capacity);
   }
 
   // Publishing the new base through the control block is what makes pool-resident objects immune to
@@ -177,12 +182,63 @@ Pool::grow(size_t a_need)
   // dangling from here on -- see the warning on reserve().
   m_control->m_base = newBase;
   m_capacity        = newCap;
+  m_block           = newBlock;
 }
 
 inline void
 Pool::freeze() noexcept
 {
   m_frozen = true;
+}
+
+inline void*
+Pool::allocateBlock(MemoryResource& a_resource, const size_t a_bytes, void*& a_block)
+{
+  const size_t alignment = a_resource.alignment();
+
+  // A block's start is moved up by at most PoolBaseAlign - alignment bytes, so that much is asked for on top.
+  // a_bytes <= s_maxBytes, the largest multiple of PoolBaseAlign, so the sum cannot wrap.
+  EBGEOMETRY_REQUIRE(alignment > 0 && (alignment & (alignment - 1)) == 0,
+                     "Pool: a memory resource's alignment must be a power of two (%zu)",
+                     alignment);
+  EBGEOMETRY_EXPECT(a_bytes <= s_maxBytes);
+
+  if (alignment >= PoolBaseAlign) {
+    a_block = a_resource.allocate(a_bytes, PoolBaseAlign);
+
+    // A resource that declares the pool's alignment must deliver it: nothing moves the start up here.
+    EBGEOMETRY_EXPECT(reinterpret_cast<uintptr_t>(a_block) % PoolBaseAlign == 0);
+
+    return a_block;
+  }
+
+  a_block = a_resource.allocate(a_bytes + (PoolBaseAlign - alignment), alignment);
+
+  // The extra bytes cover the move up only if the block is aligned as declared.
+  EBGEOMETRY_EXPECT(reinterpret_cast<uintptr_t>(a_block) % alignment == 0);
+
+  // Moving a pointer up to an alignment needs only its address, never what it points to, so it holds for
+  // a block the host cannot read too.
+  const uintptr_t address = reinterpret_cast<uintptr_t>(a_block);
+
+  return reinterpret_cast<void*>((address + (PoolBaseAlign - 1)) & ~uintptr_t(PoolBaseAlign - 1));
+}
+
+inline void
+Pool::freeBlock(MemoryResource& a_resource, void* a_block, const size_t a_bytes) noexcept
+{
+  if (a_block == nullptr) {
+    return;
+  }
+
+  const size_t alignment = a_resource.alignment();
+
+  if (alignment >= PoolBaseAlign) {
+    a_resource.deallocate(a_block, a_bytes, PoolBaseAlign);
+  }
+  else {
+    a_resource.deallocate(a_block, a_bytes + (PoolBaseAlign - alignment), alignment);
+  }
 }
 
 inline Pool
@@ -196,7 +252,7 @@ Pool::forImage(MemoryResource& a_resource, const size_t a_bytes)
   Pool pool(a_resource, MirrorTag{});
 
   if (a_bytes > 0) {
-    pool.m_control->m_base = a_resource.allocate(a_bytes, PoolBaseAlign);
+    pool.m_control->m_base = allocateBlock(a_resource, a_bytes, pool.m_block);
   }
 
   pool.m_capacity = a_bytes;
@@ -231,7 +287,7 @@ Pool::mirror(const Pool& a_src, MemoryResource& a_dstResource)
 
   if (a_src.m_size > 0) {
     void* const srcBase = a_src.m_control->m_base;
-    void* const dstBase = a_dstResource.allocate(a_src.m_size, PoolBaseAlign); // exact size, no slack
+    void* const dstBase = allocateBlock(a_dstResource, a_src.m_size, dst.m_block); // exact size, no slack
 
     dst.m_control->m_base = dstBase;
 

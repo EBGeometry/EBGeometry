@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <map>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -377,6 +378,193 @@ TEST_CASE("Pool: mirror hands the copy to the non-host resource", "[Pool]")
 
   REQUIRE(device.m_copies == 1);
   REQUIRE(hostMirror.usedBytes() == host.usedBytes());
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// A resource that aligns its blocks to less than PoolBaseAlign
+// ─────────────────────────────────────────────────────────────────────────────
+
+namespace {
+
+// Host memory whose blocks are aligned to what it declares through alignment(): below PoolBaseAlign, to 16 bytes and
+// never to 32, as an allocator from another framework may give; otherwise to PoolBaseAlign. It records every block it
+// hands out with the size and alignment asked for, and checks that each is returned with the same pair, once.
+class CoarseResource final : public MemoryResource
+{
+public:
+  explicit CoarseResource(const size_t a_alignment = 16) noexcept : m_alignment(a_alignment)
+  {}
+
+  void*
+  allocate(size_t a_bytes, size_t a_alignment) override
+  {
+    // A PoolBaseAlign-aligned host block, handed out 16 bytes in (aligned to 16, never to 32) by a resource that
+    // declares less than PoolBaseAlign.
+    char* const raw   = static_cast<char*>(hostMemoryResource().allocate(a_bytes + 16, PoolBaseAlign));
+    char* const block = m_alignment < PoolBaseAlign ? raw + 16 : raw;
+
+    m_blocks[block] = Block{raw, a_bytes, a_alignment};
+
+    if (a_alignment > m_largestAsked) {
+      m_largestAsked = a_alignment;
+    }
+
+    return block;
+  }
+
+  void
+  deallocate(void* a_ptr, size_t a_bytes, size_t a_alignment) noexcept override
+  {
+    if (a_ptr == nullptr) {
+      return;
+    }
+
+    const auto found = m_blocks.find(a_ptr);
+
+    if (found == m_blocks.end() || found->second.m_bytes != a_bytes || found->second.m_alignment != a_alignment) {
+      m_mismatches++;
+
+      return;
+    }
+
+    hostMemoryResource().deallocate(found->second.m_raw, a_bytes + 16, PoolBaseAlign);
+    m_blocks.erase(found);
+  }
+
+  size_t
+  alignment() const noexcept override
+  {
+    return m_alignment;
+  }
+
+  bool
+  isHostAccessible() const noexcept override
+  {
+    return true;
+  }
+
+  bool
+  isDeviceAccessible() const noexcept override
+  {
+    return false;
+  }
+
+  struct Block
+  {
+    char*  m_raw;
+    size_t m_bytes;
+    size_t m_alignment;
+  };
+
+  size_t                 m_alignment;
+  std::map<void*, Block> m_blocks;
+  size_t                 m_largestAsked = 0;
+  int                    m_mismatches   = 0;
+};
+
+bool
+alignedToPoolBase(const void* a_ptr) noexcept
+{
+  return reinterpret_cast<uintptr_t>(a_ptr) % PoolBaseAlign == 0;
+}
+
+} // namespace
+
+TEST_CASE("Pool: a resource aligning to less than PoolBaseAlign gets a base aligned by the pool", "[Pool]")
+{
+  CoarseResource coarse;
+
+  {
+    // Constructed with a block, then grown twice: the base stays aligned and the contents follow it.
+    Pool pool(coarse, 64);
+
+    REQUIRE(alignedToPoolBase(pool.base()));
+
+    PODVector<double> vec;
+    vec.reserveFrom(pool, 4);
+
+    for (uint32_t i = 0; i < 4; i++) {
+      vec.push_back(pool.base(), double(i));
+    }
+
+    const size_t offset = pool.reserve(1000, sizeof(double), alignof(double));
+
+    REQUIRE(alignedToPoolBase(pool.base()));
+    REQUIRE(offset % alignof(double) == 0);
+
+    for (uint32_t i = 0; i < 4; i++) {
+      REQUIRE(vec.at(pool.base(), i) == double(i));
+    }
+
+    // Moved, the block keeps its start and is freed once, by its new owner.
+    Pool moved(std::move(pool));
+
+    REQUIRE(alignedToPoolBase(moved.base()));
+
+    moved.freeze();
+
+    // A mirror into the coarse resource, and one out of it.
+    const Pool into = Pool::mirror(moved, coarse);
+    const Pool out  = Pool::mirror(into, hostMemoryResource());
+
+    REQUIRE(alignedToPoolBase(into.base()));
+
+    for (uint32_t i = 0; i < 4; i++) {
+      REQUIRE(vec.at(into.base(), i) == double(i));
+      REQUIRE(vec.at(out.base(), i) == double(i));
+    }
+
+    // An image filled by the caller.
+    Pool image = Pool::forImage(coarse, moved.usedBytes());
+
+    REQUIRE(alignedToPoolBase(image.base()));
+
+    std::memcpy(image.base(), moved.base(), moved.usedBytes());
+    image.freeze();
+
+    for (uint32_t i = 0; i < 4; i++) {
+      REQUIRE(vec.at(image.base(), i) == double(i));
+    }
+  }
+
+  // The resource was only ever asked for the alignment it declared, and got each block back with its own pair.
+  REQUIRE(coarse.m_largestAsked == 16);
+  REQUIRE(coarse.m_mismatches == 0);
+  REQUIRE(coarse.m_blocks.empty());
+}
+
+TEST_CASE("Pool: a resource aligning to PoolBaseAlign or more is asked for PoolBaseAlign and no more bytes", "[Pool]")
+{
+  CoarseResource declared(1024);
+
+  {
+    Pool pool(declared, 512);
+
+    REQUIRE(declared.m_blocks.size() == 1);
+    REQUIRE(declared.m_blocks.begin()->second.m_bytes == 512);
+    REQUIRE(declared.m_blocks.begin()->second.m_alignment == PoolBaseAlign);
+    REQUIRE(pool.base() == declared.m_blocks.begin()->first);
+  }
+
+  REQUIRE(declared.m_mismatches == 0);
+  REQUIRE(declared.m_blocks.empty());
+}
+
+TEST_CASE("Pool: a resource whose alignment is not a power of two aborts", "[Pool][death]")
+{
+  REQUIRE(abortsWith(
+    [] {
+      CoarseResource odd(24);
+      Pool           pool(odd, 64);
+    },
+    "Pool: a memory resource's alignment must be a power of two (24)"));
+
+  REQUIRE(abortsWith(
+    [] {
+      CoarseResource zero(0);
+      Pool           pool(zero, 64);
+    },
+    "Pool: a memory resource's alignment must be a power of two (0)"));
 }
 
 TEST_CASE("Pool: a pool in memory the host cannot read grows through its resource, keeping its contents", "[Pool]")
