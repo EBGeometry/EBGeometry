@@ -10,7 +10,7 @@ dependencies, cited by the docs instead of tests) are in `CLAUDE.md`, "Adding un
 cases". This is how to add one so that every build route and the docs keep working.
 
 **When not to use it:** a variant of an existing example's topic (extend that one, within its hundred lines), or
-code that needs a third-party library (that is an `Integrations/` program).
+code that needs a third-party library (that is a program for the EBGeometry-Integrations repository).
 
 1. **Copy the nearest example** to `Examples/<Name>/`: `main.cpp`, `CMakeLists.txt`, `GNUmakefile`, `README.md`.
    Rename every occurrence of the old name in all four. The copied build files keep the switches working:

@@ -38,9 +38,14 @@ Single-word orientation: `Source/` is the library (all headers, no `.cpp`), `Tes
 unit-test suite (fetched via CMake `FetchContent`, not vendored), `Examples/` holds small
 standalone programs with no third-party dependencies (each independently buildable — see below),
 `Performance/` holds the performance probes and the comparison that every PR is vetted with (see
-"Vetting every pull request for performance" below), `Integrations/` holds illustrative (not
-CI-tested) examples coupling EBGeometry to a third-party application code, and
+"Vetting every pull request for performance" below), and
 `Docs/Sphinx/` + `Docs/doxygen.conf` are the two documentation systems.
+
+Programs coupling EBGeometry to a third-party application code (AMReX, Cabana on Kokkos, MPI) are not in this
+repository: they live in `EBGeometry/EBGeometry-Integrations`, with their own CI (which builds and runs them on
+CPUs) and their own site, and hold EBGeometry as a submodule pinned to one commit. A library change does not keep
+them building: a pull request there moves the pin and fixes what changed. The user guide's `Integrations.rst` links
+to them, and the docs cite an integration by its page on that site.
 
 ## Cloning
 
@@ -49,7 +54,7 @@ git clone --recurse-submodules git@github.com:EBGeometry/EBGeometry.git
 ```
 
 The `common-3d-test-models` submodule provides mesh files (`armadillo.obj`, `cow.obj`, ...) used
-by the `MeshSDF` example and the mesh integrations. If cloned without
+by the `MeshSDF` example and other examples that read a mesh. If cloned without
 `--recurse-submodules`, run `git submodule update --init` afterward. It is **not** needed to build
 or test the library itself — only to run those with their default (no-argument) input.
 
@@ -285,7 +290,7 @@ minutes. `pre-commit install` is only needed if you want the default-stage hooks
 manual-stage hooks (clang-tidy, the debug build, the documentation figures, Sphinx) only run via
 this script or explicit `pre-commit run --hook-stage manual`. The Doxygen hook runs whenever a
 header, `EBGeometry.hpp`, `Docs/mainpage.md` or `Docs/doxygen.conf` changes; codespell covers
-`Source/`, `Docs/`, `Examples/` (except `Examples/data/`), `Tests/` (except `Tests/data/`), `Integrations/`, `Scripts/`,
+`Source/`, `Docs/`, `Examples/` (except `Examples/data/`), `Tests/` (except `Tests/data/`), `Scripts/`,
 `.github/`, `.claude/` and the top-level text files.
 
 `.clang-tidy` and `.pre-commit-config.yaml` define the static-analysis/formatting rules; CI
@@ -366,7 +371,7 @@ use (a new capability, not a new overload): an example. A new device path for ex
   lives in, so that a GPU build renders on the device; `view(shape, argc, argv)` for a shape in no pool),
   and its page shows the first frame: `Scripts/render-example-figures.sh <Name>` writes `_static/example_<Name>.jpg` (tracked).
 - Terse: one topic per example, about a hundred lines of `main.cpp`; split a second topic into its own.
-- No third-party dependencies (they go in `Integrations/`); the default input is `Examples/data/` or
+- No third-party dependencies (they go in the EBGeometry-Integrations repository); the default input is `Examples/data/` or
   the submodule; it runs in seconds in a Release build and within the 300 s ctest limit in Debug.
 
 ### Performance cases (`Performance/`)

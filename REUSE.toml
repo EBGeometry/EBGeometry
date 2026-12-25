@@ -74,20 +74,6 @@ path = [
 SPDX-FileCopyrightText = "2026 Robert Marskar <robert.marskar@sintef.no>"
 SPDX-License-Identifier = "BSD-3-Clause"
 
-# Third-party integration examples: build files and per-example
-# documentation. main.cpp files carry their own inline SPDX headers.
-[[annotations]]
-path = [
-  "Integrations/README.md",
-  "Integrations/**/GNUmakefile",
-  "Integrations/**/Make.package",
-  "Integrations/**/README.md",
-  "Integrations/**/*.ebg",
-  "Integrations/**/*.csv",
-]
-SPDX-FileCopyrightText = "2022 Robert Marskar <robert.marskar@sintef.no>"
-SPDX-License-Identifier = "BSD-3-Clause"
-
 # Tests: build files and the small self-authored test fixture mesh
 [[annotations]]
 path = [

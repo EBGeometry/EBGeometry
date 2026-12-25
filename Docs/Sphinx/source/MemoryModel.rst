@@ -99,7 +99,10 @@ A resource of your own, over another framework's allocator (an AMReX arena, a Ko
 its blocks that strictly. If its allocator only promises less, it says so by overriding
 `alignment() <doxygen/html/classEBGeometry_1_1MemoryResource.html>`__: the pool then asks it for that alignment and a
 few bytes more, and starts its block at the next 256-byte boundary itself. A resource that keeps the default is asked
-for 256-byte blocks and must deliver them. A resource that hands one block to several pools (a shared MPI window,
+for 256-byte blocks and must deliver them. The shared headers of the
+`AMReX <https://ebgeometry.github.io/EBGeometry-Integrations/AMReX.html>`__ and
+`Cabana <https://ebgeometry.github.io/EBGeometry-Integrations/Cabana.html>`__ integrations hold such resources, over an
+AMReX arena and a Kokkos memory space. A resource that hands one block to several pools (a shared MPI window,
 with ``Pool::forImage()``) keeps the default and aligns the block itself, so that every pool starts at the block's
 start.
 
@@ -186,8 +189,8 @@ ways keep that cost out of the loop:
   device's memory when it starts. A pool on it then allocates beside your other data, and freeing a block returns it
   to your allocator rather than to the system. Override ``allocate()``, ``deallocate()``, ``isHostAccessible()`` and
   ``isDeviceAccessible()``, and, for memory that is not host-accessible, ``copy()`` with your code's copy. The
-  :file:`Integrations/AMReX/ParticleMerging` integration builds a ``PointCloudBVH`` per tile on a resource over
-  AMReX's main arena (see :ref:`Chap:Integrations`).
+  AMReX `ParticleMerging <https://ebgeometry.github.io/EBGeometry-Integrations/AMReX/ParticleMerging.html>`__ integration builds a ``PointCloudBVH`` per tile on a
+  resource over AMReX's main arena (see :ref:`Chap:Integrations`).
 
 ``freeze()``: the mirror precondition
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -258,7 +261,8 @@ This builds a large geometry once and copies it to every process of a parallel r
 shared memory, or caches a build in a file for the next run. Nothing checks that the bytes are an image, or that a
 layout belongs to it: keep the two together. The program must be the same build, with the same precision and
 template parameters, as the one that wrote the image. The new pool is a root of its own, so it is mirrored to a
-device and its structures rebased onto the mirror as for any pool. :ref:`Chap:Integrations` shows it under MPI.
+device and its structures rebased onto the mirror as for any pool. The MPI
+`SharedGeometry <https://ebgeometry.github.io/EBGeometry-Integrations/MPI/SharedGeometry.html>`__ integration shows it under MPI (see :ref:`Chap:Integrations`).
 
 .. _Sec:ResolvedAddresses:
 
