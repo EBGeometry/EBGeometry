@@ -99,7 +99,10 @@ A resource of your own, over another framework's allocator (an AMReX arena, a Ko
 its blocks that strictly. If its allocator only promises less, it says so by overriding
 `alignment() <doxygen/html/classEBGeometry_1_1MemoryResource.html>`__: the pool then asks it for that alignment and a
 few bytes more, and starts its block at the next 256-byte boundary itself. A resource that keeps the default is asked
-for 256-byte blocks and must deliver them. A resource that hands one block to several pools (a shared MPI window,
+for 256-byte blocks and must deliver them. The shared headers of the
+`AMReX <https://ebgeometry.github.io/EBGeometry-Integrations/AMReX.html>`__ and
+`Cabana <https://ebgeometry.github.io/EBGeometry-Integrations/Cabana.html>`__ integrations hold such resources, over an
+AMReX arena and a Kokkos memory space. A resource that hands one block to several pools (a shared MPI window,
 with ``Pool::forImage()``) keeps the default and aligns the block itself, so that every pool starts at the block's
 start.
 
