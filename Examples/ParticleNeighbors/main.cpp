@@ -2,10 +2,11 @@
 //
 // SPDX-License-Identifier: BSD-3-Clause
 
-// Particles that move, and every particle's 8 nearest neighbors after each step. The particles live where the
-// computation does (device memory in a CUDA or HIP build), in the program's own layout: one array per coordinate.
-// A PointCloudHashGrid is built over them once, with room to grow, and rebuilt in place after every step, from
-// the particles' own arrays and without copying them to the host. See README.md.
+// Particles that move, and every particle's 8 nearest neighbors after each step; then every particle's neighbors
+// within a cutoff, gathered into lists. The particles live where the computation does (device memory in a CUDA or
+// HIP build), in the program's own layout: one array per coordinate. A PointCloudHashGrid is built over them once,
+// with room to grow, and rebuilt in place after every step, from the particles' own arrays and without copying them
+// to the host. See README.md.
 
 #include <cmath>
 #include <cstddef>
@@ -30,6 +31,7 @@ constexpr uint32_t    numParticles = 50000;
 constexpr int         numSteps     = 5;
 constexpr T           timeStep     = T(0.02);
 constexpr std::size_t k            = 8;
+constexpr T           cutoff       = T(0.02);
 
 namespace {
 
@@ -138,6 +140,42 @@ struct EighthNeighbor
   }
 };
 
+// The neighbors within the cutoff, in two passes over forEachWithin(), which hands each neighbor to a callable and
+// stores nothing itself. The first pass counts each particle's neighbors; an exclusive scan of the counts gives where
+// each particle's list starts; the second pass writes the lists there.
+struct CountWithin
+{
+  Grid      grid;
+  uint32_t* count;
+
+  EBGEOMETRY_HOST_DEVICE
+  void
+  operator()(const std::size_t i) const noexcept
+  {
+    uint32_t c = 0;
+
+    grid.forEachWithin(uint32_t(i), cutoff, [&c](const Hit&) { c++; });
+
+    count[i] = c;
+  }
+};
+
+struct FillWithin
+{
+  Grid            grid;
+  const uint32_t* start;
+  uint32_t*       neighbors;
+
+  EBGEOMETRY_HOST_DEVICE
+  void
+  operator()(const std::size_t i) const noexcept
+  {
+    uint32_t next = start[i];
+
+    grid.forEachWithin(uint32_t(i), cutoff, [this, &next](const Hit& a_hit) { neighbors[next++] = a_hit.index; });
+  }
+};
+
 } // namespace
 
 int
@@ -220,6 +258,39 @@ main()
 
     std::cout << "  step " << step << ": mean " << sum / T(numParticles) << ", from " << lo << " to " << hi << '\n';
   }
+
+  // ── Neighbors within a cutoff, as lists ───────────────────────────────────────────────────────────────
+  //
+  // Rebuilt with cells of the cutoff (a CellSize), which keeps the search local wherever the particles crowd. A
+  // force loop would sum over the neighbors inside the callable instead, with no lists at all; lists pay off when they
+  // are used several times, as a solver iterating over them does. Their length is known only after counting, so the
+  // list array is reserved then, in a pool of its own (a reservation can move a pool's block).
+  grid.rebuild(FromParticles{particles}, numParticles, Grid::CellSize{cutoff});
+
+  const Grid view = grid.rebasedView(gridPool);
+
+  EBGeometry::Pool                listPool(EBGeometry::GPU::memoryResource());
+  EBGeometry::PODVector<uint32_t> start;
+  EBGeometry::PODVector<uint32_t> scratch;
+
+  start.reserveSizedFrom(listPool, numParticles);
+  scratch.reserveSizedFrom(listPool, EBGeometry::GPU::exclusiveScanScratchSize(numParticles));
+
+  uint32_t* const startData = start.data(listPool.base());
+
+  EBGeometry::GPU::parallelFor(numParticles, CountWithin{view, startData});
+
+  const uint32_t total = EBGeometry::GPU::exclusiveScan(startData, numParticles, scratch.data(listPool.base()));
+
+  EBGeometry::Pool                neighborPool(EBGeometry::GPU::memoryResource());
+  EBGeometry::PODVector<uint32_t> neighbors;
+
+  neighbors.reserveSizedFrom(neighborPool, total);
+
+  EBGeometry::GPU::parallelFor(numParticles, FillWithin{view, startData, neighbors.data(neighborPool.base())});
+
+  std::cout << "Within " << cutoff << " of each particle: " << T(total) / T(numParticles) << " neighbors on average, "
+            << total << " in all.\n";
 
   return 0;
 }

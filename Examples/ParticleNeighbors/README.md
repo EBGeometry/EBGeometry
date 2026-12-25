@@ -12,6 +12,11 @@ built once and rebuilt in place:
     grid.rebuild(FromParticles{particles}, n);                                             // nothing reserved or copied
     GPU::transform(EighthNeighbor{grid.rebasedView(gridPool)}, indices, results);       // 8 nearest, per particle
 
+Then every particle's neighbors within a cutoff, with `forEachWithin()`, which hands each neighbor to a
+callable and stores nothing: one pass counts them, `GPU::exclusiveScan()` turns the counts into where each
+particle's list starts, and a second pass fills the lists. The grid is rebuilt first with cells of the
+cutoff (`Grid::CellSize{cutoff}`).
+
 The particles live in `GPU::memoryResource()` (device memory in a CUDA or HIP build) in the program's
 own layout, one array per coordinate. `FromParticles` tells the grid where particle `i` is, so the grid
 reads them where they are; `build()` and `rebuild()` run where the grid's pool is, on the device. A
@@ -73,4 +78,5 @@ Running
 
 Takes no arguments. The particle count, the number of steps and the time step are constants at the top
 of `main.cpp`. After each step the program prints the mean, smallest and largest distance from a
-particle to its 8th nearest neighbor: the particles start crowded into a corner and spread out.
+particle to its 8th nearest neighbor: the particles start crowded into a corner and spread out. Last, it
+prints the mean number of neighbors within the cutoff, and how many there are in all.

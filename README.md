@@ -52,7 +52,8 @@ CPUs and GPUs, from the same code, with no dependencies.
   clouds of spheres, and any composition of them: unions, intersections, differences, smooth blends, offsets,
   repetitions and transforms, and BVH-accelerated unions of thousands of objects.
 * **Any query.** Signed distance (negative inside, positive outside), normals and bounding boxes, the surface and the
-  primitive that decide the value at a point, ray and segment hits, and the nearest neighbors in a cloud.
+  primitive that decide the value at a point, ray and segment hits, and the nearest neighbors in a cloud or every
+  neighbor within a radius.
 * **Any hardware.** The same query runs on the host, with SIMD from SSE to AVX-512 and NEON, and on NVIDIA and AMD GPUs
   (CUDA and HIP), in `float` or `double`.
 * **Materials and models.** Objects of several regions, each of a material, the domains a solver computes in with

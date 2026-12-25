@@ -80,8 +80,10 @@ public:
 
   /**
    * @brief A cell size for build() and rebuild(), in place of a target number of points per cell.
-   * @details A distinct type, so that a cell size is never read as a number of points per cell. With the cell size at
-   * the cutoff of a radius query, forEachWithin() searches the 27 cells around the query's own.
+   * @details A distinct type, so that a cell size is never read as a number of points per cell. The points-per-cell
+   * rule sizes the cells by the cloud's average density over its whole box, which suits a cloud of roughly uniform
+   * density; a cloud crowded into part of a large box gets cells holding many points each. A cell size near a radius
+   * query's cutoff keeps such a search local, whatever the box.
    */
   struct CellSize
   {
@@ -314,8 +316,10 @@ public:
    * @details Each point whose squared distance to a_point is at most a_radius * a_radius is visited once, in storage
    * order (not by distance); a_point itself is not. The comparison is on squared distances, so a point at exactly
    * a_radius is visited, and a point coincident with a_point at a radius of 0. Nothing is allocated: on a device,
-   * each thread visits its own point's neighbors. The query searches the cells the ball overlaps, so it is fastest
-   * with the cell size at the radius (build() with a CellSize).
+   * each thread visits its own point's neighbors. The query reads the cells the ball's box overlaps, one row of cells
+   * at a time: cells of about one point each (the default) suit a cloud of roughly uniform density, and a CellSize
+   * near the radius one whose points crowd into part of its box. A row's points are consecutive, so a row is read as
+   * one range of slots, and smaller cells read fewer points outside the ball at the cost of more rows.
    * @tparam Visit A callable taking const Hit& (the neighbor's cloud index and squared distance). Must not throw.
    * Device-callable when the query runs on a device.
    * @param[in] a_point  Cloud index of the query point, less than numPoints() (checked only with assertions on).

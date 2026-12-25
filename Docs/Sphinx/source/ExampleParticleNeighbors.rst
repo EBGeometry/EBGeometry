@@ -5,7 +5,7 @@ ParticleNeighbors
 
 Particles that move, and every particle's 8 nearest neighbors after each step, with
 `PointCloudHashGrid <doxygen/html/classEBGeometry_1_1PointCloudHashGrid.html>`__ (see
-:ref:`Chap:ImplemPointCloud`). The particles live where the computation runs (device memory in a CUDA or HIP
+:ref:`Chap:ImplemPointCloud`); then every particle's neighbors within a cutoff, gathered into lists on the device. The particles live where the computation runs (device memory in a CUDA or HIP
 build) in the program's own layout, one array per coordinate. The grid is built over them once, with room to
 grow, and rebuilt in place after every step, without the positions going to the host and back.
 
@@ -67,3 +67,26 @@ taken before a rebuild describes the old grid, so each step takes a new one, whi
 ``nearestNeighbors(i, 8, hits)`` reports each neighbor by its index into the particles' arrays, with its squared
 distance, so the program reads whatever it keeps per particle from its own arrays. In a plain C++ build the same
 code runs on the host. See :ref:`Sec:ExamplesGPU`.
+
+Neighbors within a cutoff, as lists
+-----------------------------------
+
+``forEachWithin(i, cutoff, visit)`` hands each neighbor within the cutoff to ``visit`` and stores nothing, so a
+force loop sums over the neighbors inside ``visit``, with no list at all. Lists pay off when they are used several
+times; their length is known only after counting, so they are built in two passes over the same query, with an
+exclusive scan between them. The grid is first rebuilt with cells of the cutoff, which keeps the search local where
+the particles crowd:
+
+.. code-block:: c++
+
+   grid.rebuild(FromParticles{particles}, numParticles, Grid::CellSize{cutoff});
+
+   EBGeometry::GPU::parallelFor(numParticles, CountWithin{view, start});           // start[i] = count
+   const uint32_t total = EBGeometry::GPU::exclusiveScan(start, numParticles, scratch);   // start[i] = where i's list starts
+
+   neighbors.reserveSizedFrom(neighborPool, total);                                 // now the size is known
+   EBGeometry::GPU::parallelFor(numParticles, FillWithin{view, start, neighbors.data(neighborPool.base())});
+
+``CountWithin`` counts in its callable, ``[&c](const Hit&) { c++; }``, and ``FillWithin`` writes each neighbor's
+index at the next place in its particle's list, ``neighbors[next++] = hit.index``. The program prints the mean
+number of neighbors and the total.
