@@ -12,8 +12,10 @@
 #include "EBGeometry.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <random>
 #include <vector>
 
@@ -343,6 +345,255 @@ functorTestPoints()
   }
 
   return points;
+}
+
+// Brute-force radius search: the cloud indices whose squared distance to a_x is at most a_radius^2, excluding
+// a_exclude, ascending. An oracle independent of the library.
+template <class T>
+std::vector<uint32_t>
+bruteForceWithin(const std::vector<Vec3T<T>>& a_pos, const Vec3T<T>& a_x, const T a_radius, const uint32_t a_exclude)
+{
+  std::vector<uint32_t> found;
+
+  for (std::size_t i = 0; i < a_pos.size(); i++) {
+    if (i != a_exclude && (a_pos[i] - a_x).length2() <= a_radius * a_radius) {
+      found.push_back(static_cast<uint32_t>(i));
+    }
+  }
+
+  return found;
+}
+
+// What forEachWithin() visited: the cloud indices, ascending (a point visited twice shows twice), and whether
+// every hit's squared distance is the point's own, within a_tolerance relative to the radius squared.
+struct Visited
+{
+  std::vector<uint32_t> indices;
+  bool                  distancesMatch = true;
+};
+
+template <class T>
+Visited
+sortVisited(std::vector<PointCloud::Hit<T>> a_hits,
+            const std::vector<Vec3T<T>>&    a_pos,
+            const Vec3T<T>&                 a_x,
+            const T                         a_radius)
+{
+  Visited visited;
+
+  const T tolerance = T(64) * std::numeric_limits<T>::epsilon() * Math::max(T(1), a_radius * a_radius);
+
+  for (const auto& hit : a_hits) {
+    visited.indices.push_back(hit.index);
+
+    if (!(std::abs(hit.distanceSquared - (a_pos[hit.index] - a_x).length2()) <= tolerance)) {
+      visited.distancesMatch = false;
+    }
+  }
+
+  std::sort(visited.indices.begin(), visited.indices.end());
+
+  return visited;
+}
+
+// forEachWithin() on a_cloud, for every cloud index and for every point of a_points, at each radius, visits exactly
+// the points brute force finds, each once, with their squared distances.
+template <class Cloud, class T>
+void
+requireWithinMatchesBruteForce(const Cloud&                 a_cloud,
+                               const std::vector<Vec3T<T>>& a_pos,
+                               const std::vector<Vec3T<T>>& a_points,
+                               const std::vector<T>&        a_radii)
+{
+  for (const T radius : a_radii) {
+    INFO("radius " << radius);
+
+    for (uint32_t i = 0; i < static_cast<uint32_t>(a_pos.size()); i++) {
+      std::vector<PointCloud::Hit<T>> hits;
+
+      a_cloud.forEachWithin(i, radius, [&hits](const PointCloud::Hit<T>& a_hit) { hits.push_back(a_hit); });
+
+      const Visited visited = sortVisited(hits, a_pos, a_pos[i], radius);
+
+      INFO("cloud point " << i);
+      REQUIRE(visited.indices == bruteForceWithin(a_pos, a_pos[i], radius, i));
+      REQUIRE(visited.distancesMatch);
+    }
+
+    for (std::size_t q = 0; q < a_points.size(); q++) {
+      std::vector<PointCloud::Hit<T>> hits;
+
+      a_cloud.forEachWithin(a_points[q], radius, [&hits](const PointCloud::Hit<T>& a_hit) { hits.push_back(a_hit); });
+
+      const Visited visited = sortVisited(hits, a_pos, a_points[q], radius);
+
+      INFO("query point " << q);
+      REQUIRE(visited.indices == bruteForceWithin(a_pos, a_points[q], radius, PointCloud::InvalidIndex));
+      REQUIRE(visited.distancesMatch);
+    }
+  }
+}
+
+// The edge cases of forEachWithin() on clouds built by a_build(pool, positions): a point exactly on the radius is
+// visited, a radius of 0 visits coincident points only, the position form skips a_exclude only, and an empty cloud
+// visits nothing.
+template <class T, class Build>
+void
+requireWithinEdgeCases(const Build& a_build)
+{
+  using Hit = PointCloud::Hit<T>;
+
+  // Distances squared exactly representable: 1, 0.25 and 0, and a point beyond 1 by far more than rounding.
+  const std::vector<Vec3T<T>> pos = {Vec3T<T>(T(0), T(0), T(0)),
+                                     Vec3T<T>(T(1), T(0), T(0)),
+                                     Vec3T<T>(T(0), T(0.5), T(0)),
+                                     Vec3T<T>(T(0), T(0), T(0)),
+                                     Vec3T<T>(T(0), T(0), T(1.25))};
+
+  Pool       pool(hostMemoryResource());
+  const auto cloud = a_build(pool, pos);
+
+  const auto visit = [&cloud](const auto& a_where, const T a_radius, const uint32_t a_exclude) {
+    std::vector<uint32_t> found;
+
+    cloud.forEachWithin(a_where, a_radius, [&found](const Hit& a_hit) { found.push_back(a_hit.index); }, a_exclude);
+
+    std::sort(found.begin(), found.end());
+
+    return found;
+  };
+
+  const auto visitSelf = [&cloud](const uint32_t a_point, const T a_radius) {
+    std::vector<uint32_t> found;
+
+    cloud.forEachWithin(a_point, a_radius, [&found](const Hit& a_hit) { found.push_back(a_hit.index); });
+
+    std::sort(found.begin(), found.end());
+
+    return found;
+  };
+
+  // On the radius: inclusive.
+  REQUIRE(visitSelf(0U, T(1)) == std::vector<uint32_t>{1U, 2U, 3U});
+  REQUIRE(visitSelf(0U, T(0.5)) == std::vector<uint32_t>{2U, 3U});
+
+  // A radius of 0: the coincident point only, never the query point itself.
+  REQUIRE(visitSelf(0U, T(0)) == std::vector<uint32_t>{3U});
+  REQUIRE(visitSelf(3U, T(0)) == std::vector<uint32_t>{0U});
+  REQUIRE(visitSelf(1U, T(0)).empty());
+
+  // The position form skips a_exclude only.
+  REQUIRE(visit(Vec3T<T>::zeros(), T(0), PointCloud::InvalidIndex) == std::vector<uint32_t>{0U, 3U});
+  REQUIRE(visit(Vec3T<T>::zeros(), T(0), 3U) == std::vector<uint32_t>{0U});
+  REQUIRE(visit(Vec3T<T>::zeros(), T(2), PointCloud::InvalidIndex) == std::vector<uint32_t>{0U, 1U, 2U, 3U, 4U});
+
+  // A ball holding no point, and an empty cloud.
+  REQUIRE(visit(Vec3T<T>(T(5), T(5), T(5)), T(1), PointCloud::InvalidIndex).empty());
+
+  Pool       emptyPool(hostMemoryResource());
+  const auto empty = a_build(emptyPool, std::vector<Vec3T<T>>{});
+
+  std::size_t calls = 0;
+
+  empty.forEachWithin(Vec3T<T>::zeros(), T(10), [&calls](const Hit&) { calls++; });
+
+  REQUIRE(calls == 0);
+}
+
+// The number of points forEachWithin() visits around each query, at m_radius (Q = Vec3T<T> for a position,
+// uint32_t for a cloud index).
+template <class Cloud, class T, class Q>
+struct WithinCountQuery
+{
+  Cloud m_cloud;
+  T     m_radius;
+
+  EBGEOMETRY_HOST_DEVICE
+  std::size_t
+  operator()(const Q& a_q) const noexcept
+  {
+    std::size_t count = 0;
+
+    m_cloud.forEachWithin(a_q, m_radius, [&count](const PointCloud::Hit<T>&) { count++; });
+
+    return count;
+  }
+};
+
+// The sum of the cloud indices forEachWithin() visits around each query, so that two sides visiting different
+// points of the same count disagree.
+template <class Cloud, class T, class Q>
+struct WithinIndexSumQuery
+{
+  Cloud m_cloud;
+  T     m_radius;
+
+  EBGEOMETRY_HOST_DEVICE
+  std::size_t
+  operator()(const Q& a_q) const noexcept
+  {
+    std::size_t sum = 0;
+
+    m_cloud.forEachWithin(a_q, m_radius, [&sum](const PointCloud::Hit<T>& a_hit) { sum += a_hit.index; });
+
+    return sum;
+  }
+};
+
+// The sum of the squared distances forEachWithin() reports around each query.
+template <class Cloud, class T, class Q>
+struct WithinDistanceSumQuery
+{
+  Cloud m_cloud;
+  T     m_radius;
+
+  EBGEOMETRY_HOST_DEVICE
+  T
+  operator()(const Q& a_q) const noexcept
+  {
+    T sum = T(0);
+
+    m_cloud.forEachWithin(a_q, m_radius, [&sum](const PointCloud::Hit<T>& a_hit) { sum += a_hit.distanceSquared; });
+
+    return sum;
+  }
+};
+
+/**
+ * @brief Compare forEachWithin() on two clouds, through the functors above, at each radius; as compareCloudQueries().
+ */
+template <class Cloud, class T, class SameIndices, class SameValues>
+void
+compareWithinQueries(const Cloud&                 a_first,
+                     const Cloud&                 a_second,
+                     const std::vector<Vec3T<T>>& a_points,
+                     const std::vector<uint32_t>& a_indices,
+                     const std::vector<T>&        a_radii,
+                     const SameIndices&           a_sameIndices,
+                     const SameValues&            a_sameValues)
+{
+  using Vec3 = Vec3T<T>;
+
+  for (const T radius : a_radii) {
+    INFO("radius " << radius);
+    a_sameIndices(
+      WithinCountQuery<Cloud, T, Vec3>{a_first, radius}, WithinCountQuery<Cloud, T, Vec3>{a_second, radius}, a_points);
+    a_sameIndices(WithinIndexSumQuery<Cloud, T, Vec3>{a_first, radius},
+                  WithinIndexSumQuery<Cloud, T, Vec3>{a_second, radius},
+                  a_points);
+    a_sameValues(WithinDistanceSumQuery<Cloud, T, Vec3>{a_first, radius},
+                 WithinDistanceSumQuery<Cloud, T, Vec3>{a_second, radius},
+                 a_points);
+    a_sameIndices(WithinCountQuery<Cloud, T, uint32_t>{a_first, radius},
+                  WithinCountQuery<Cloud, T, uint32_t>{a_second, radius},
+                  a_indices);
+    a_sameIndices(WithinIndexSumQuery<Cloud, T, uint32_t>{a_first, radius},
+                  WithinIndexSumQuery<Cloud, T, uint32_t>{a_second, radius},
+                  a_indices);
+    a_sameValues(WithinDistanceSumQuery<Cloud, T, uint32_t>{a_first, radius},
+                 WithinDistanceSumQuery<Cloud, T, uint32_t>{a_second, radius},
+                 a_indices);
+  }
 }
 
 } // namespace EBGeometryTestPointCloud

@@ -32,7 +32,7 @@ inline void
 PointCloudHashGrid<T>::setShape(const Vec3T<T>&   a_lo,
                                 const Vec3T<T>&   a_hi,
                                 const std::size_t a_numPoints,
-                                const T           a_targetPerCell,
+                                const Sizing      a_sizing,
                                 const std::size_t a_cellCap) noexcept
 {
   const std::size_t numPoints = a_numPoints;
@@ -45,13 +45,16 @@ PointCloudHashGrid<T>::setShape(const Vec3T<T>&   a_lo,
     hi   = Vec3T<T>::zeros();
   }
 
-  // Cell size from the target average occupancy: h = cbrt(bboxVolume / N * target). Fall back to a
-  // characteristic length when the cloud is degenerate (zero-volume box or empty).
+  // The cell size asked for, or one from the target average occupancy: h = cbrt(bboxVolume / N * target). Fall back
+  // to a characteristic length when the cloud is degenerate (zero-volume box or empty).
   const Vec3T<T> ext = hi - m_lo;
   const T        vol = ext[0] * ext[1] * ext[2];
 
-  if (vol > T(0) && numPoints > 0) {
-    m_h = std::cbrt(vol / T(numPoints) * a_targetPerCell);
+  if (a_sizing.m_isCellSize) {
+    m_h = a_sizing.m_value;
+  }
+  else if (vol > T(0) && numPoints > 0) {
+    m_h = std::cbrt(vol / T(numPoints) * a_sizing.m_value);
   }
   else {
     const T maxExt = Math::max(ext[0], Math::max(ext[1], ext[2]));
@@ -65,8 +68,8 @@ PointCloudHashGrid<T>::setShape(const Vec3T<T>&   a_lo,
 
   m_invH = T(1) / m_h;
 
-  // Cap the dense grid size. m_h is sized to the cloud's *average* density over the whole bounding
-  // box, so a small a_targetPerCell -- or an anisotropic box (a tight cluster plus a single distant
+  // Cap the dense grid size. m_h is the size asked for, or sized to the cloud's *average* density over the whole
+  // bounding box, so a small cell size or target -- or an anisotropic box (a tight cluster plus a single distant
   // outlier stretches the box along one axis while the local spacing stays tiny) -- can drive the
   // per-axis cell counts, and their product, arbitrarily large: an unbounded m_cellStart allocation,
   // or undefined behavior from the int() cast below overflowing. Coarsen m_h until the *actual*
@@ -92,6 +95,17 @@ PointCloudHashGrid<T>::setShape(const Vec3T<T>&   a_lo,
 
     if (predicted <= double(maxCells)) {
       break;
+    }
+
+    // A cell size so small that the counts overflow (an inverse of infinity) gives no ratio to coarsen by: start
+    // again from the box's longest side spread over the budget's cells along one axis.
+    if (!std::isfinite(predicted)) {
+      const T maxExt = Math::max(ext[0], Math::max(ext[1], ext[2]));
+
+      m_h    = Math::max(maxExt / static_cast<T>(std::cbrt(double(maxCells))), Math::Limits<T>::min());
+      m_invH = T(1) / m_h;
+
+      continue;
     }
 
     m_h *= static_cast<T>(std::cbrt(predicted / double(maxCells)));
@@ -403,6 +417,88 @@ PointCloudHashGrid<T>::allNearestNeighbors(std::size_t a_k) const
   }
 
   return result;
+}
+
+template <class T>
+template <class Visit>
+EBGEOMETRY_HOST_DEVICE
+inline void
+PointCloudHashGrid<T>::forEachWithin(const uint32_t a_point, const T a_radius, Visit&& a_visit) const noexcept
+{
+  EBGEOMETRY_EXPECT(a_point < m_positions.size());
+
+  // The visitor is passed on as an lvalue, not forwarded: it is called once per neighbor, and a visitor that adds
+  // up (a count, a density) must be the caller's own object.
+  this->forEachWithin(this->position(a_point), a_radius, a_visit, a_point);
+}
+
+template <class T>
+template <class Visit>
+EBGEOMETRY_HOST_DEVICE
+inline void
+PointCloudHashGrid<T>::forEachWithin(const Vec3T<T>& a_x,
+                                     const T         a_radius,
+                                     Visit&&         a_visit,
+                                     const uint32_t  a_exclude) const noexcept
+{
+  EBGEOMETRY_EXPECT(std::isfinite(a_x[0]));
+  EBGEOMETRY_EXPECT(std::isfinite(a_x[1]));
+  EBGEOMETRY_EXPECT(std::isfinite(a_x[2]));
+  EBGEOMETRY_EXPECT(std::isfinite(a_radius) && a_radius >= T(0));
+  EBGEOMETRY_EXPECT(a_exclude == PointCloud::InvalidIndex || a_exclude < m_positions.size());
+
+  if (m_positions.empty()) {
+    return;
+  }
+
+  // Resolved once per query: a query reserves nothing, so the pool block cannot move under them.
+  const void*                        poolBase   = this->base();
+  const PODSpan<const Vec3T<T>>      positions  = m_positions.bind(poolBase);
+  const PODSpan<const std::uint32_t> cellStart  = m_cellStart.bind(poolBase);
+  const PODSpan<const std::uint32_t> cellPoints = m_cellPoints.bind(poolBase);
+
+  const T radius2 = a_radius * a_radius;
+
+  // The block of cells the ball's box overlaps. A point within the radius has each coordinate in [x - r, x + r], and
+  // cellCoord() is monotone, so its cell lies in the block between the cells of those two bounds. The test below is
+  // on the rounded squared distance, which can accept a point a few ulps beyond the radius, so the bounds are padded
+  // by a few ulps of the coordinates' size; the pad only adds a cell now and then, never a point outside the test.
+  const T eps = Math::Limits<T>::epsilon();
+
+  int lo[3];
+  int hi[3];
+
+  const int n[3] = {m_nx, m_ny, m_nz};
+
+  for (int axis = 0; axis < 3; axis++) {
+    const T x   = a_x[axis];
+    const T pad = a_radius + T(16) * eps * (std::abs(x) + a_radius + std::abs(m_lo[axis]));
+
+    lo[axis] = cellCoord(x - pad, m_lo[axis], n[axis]);
+    hi[axis] = cellCoord(x + pad, m_lo[axis], n[axis]);
+  }
+
+  for (int iz = lo[2]; iz <= hi[2]; iz++) {
+    for (int iy = lo[1]; iy <= hi[1]; iy++) {
+      // The cells of one x-row are consecutive, and so are their points.
+      const std::size_t   first = cellIndex(lo[0], iy, iz);
+      const std::size_t   last  = cellIndex(hi[0], iy, iz);
+      const std::uint32_t begin = cellStart[static_cast<std::uint32_t>(first)];
+      const std::uint32_t end   = cellStart[static_cast<std::uint32_t>(last + 1)];
+
+      for (std::uint32_t s = begin; s < end; s++) {
+        const T d2 = (positions[s] - a_x).length2();
+
+        if (d2 <= radius2) {
+          const std::uint32_t index = cellPoints[s];
+
+          if (index != a_exclude) {
+            CallableDetail::call(a_visit, Hit{index, d2});
+          }
+        }
+      }
+    }
+  }
 }
 
 } // namespace EBGeometry

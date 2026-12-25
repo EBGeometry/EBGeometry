@@ -101,8 +101,8 @@ namespace EBGeometry {
  * tables, the leaf order) are reserved from the same Pool, and the class stores only offsets into
  * it, so a PointCloudBVH is trivially copyable. Mirror the pool, call rebasedView(), and pass the
  * returned value into a kernel; every query that answers through a caller-supplied buffer
- * (closestPoint(s), nearestNeighbor(s)) is device-callable. allNearestNeighbors() returns a
- * std::vector and stays host-only.
+ * (closestPoint(s), nearestNeighbor(s)) or a visitor (forEachWithin()) is device-callable.
+ * allNearestNeighbors() returns a std::vector and stays host-only.
  *
  * @tparam T Floating-point precision.
  * @tparam K BVH branching factor. Defaults to BVH::DefaultBranchingRatio<T>().
@@ -289,6 +289,40 @@ public:
   [[nodiscard]] EBGEOMETRY_HOST
   inline std::vector<Hit>
   allNearestNeighbors(std::size_t a_k = 1) const;
+
+  /**
+   * @brief Visit every other point of the cloud within a_radius of point a_point.
+   * @details Each point whose squared distance to a_point is at most a_radius * a_radius is visited once, in storage
+   * order (not by distance); a_point itself is not. The comparison is on squared distances, so a point at exactly
+   * a_radius is visited, and a point coincident with a_point at a radius of 0. Nothing is allocated: on a device,
+   * each thread visits its own point's neighbors.
+   * @tparam Visit A callable taking const Hit& (the neighbor's cloud index and squared distance). Must not throw.
+   * Device-callable when the query runs on a device.
+   * @param[in] a_point  Cloud index of the query point, less than numPoints() (checked only with assertions on).
+   * @param[in] a_radius Search radius: finite and at least 0 (checked only with assertions on).
+   * @param[in] a_visit  Called once per neighbor.
+   */
+  template <class Visit>
+  EBGEOMETRY_HOST_DEVICE
+  inline void
+  forEachWithin(uint32_t a_point, T a_radius, Visit&& a_visit) const noexcept;
+
+  /**
+   * @brief Visit every point of the cloud within a_radius of a position, which need not be a cloud point.
+   * @details As the overload above, with a_x in place of point a_point, and skipping a_exclude.
+   * @tparam Visit As above.
+   * @param[in] a_x       The position: finite (checked only with assertions on).
+   * @param[in] a_radius  Search radius: finite and at least 0 (checked only with assertions on).
+   * @param[in] a_visit   Called once per point.
+   * @param[in] a_exclude A cloud index to skip; PointCloud::InvalidIndex for none.
+   */
+  template <class Visit>
+  EBGEOMETRY_HOST_DEVICE
+  inline void
+  forEachWithin(const Vec3T<T>& a_x,
+                T               a_radius,
+                Visit&&         a_visit,
+                uint32_t        a_exclude = PointCloud::InvalidIndex) const noexcept;
 
   /**
    * @brief Number of points in the cloud.

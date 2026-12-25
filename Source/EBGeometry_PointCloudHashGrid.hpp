@@ -62,8 +62,8 @@ namespace EBGeometry {
  * scratch of a build in device-accessible memory) is reserved from one Pool, and the class stores only
  * offsets into it, so a PointCloudHashGrid is trivially copyable. Build into device memory, or mirror a
  * host pool; call rebasedView() and pass the returned value into a kernel; every query that answers
- * through a caller-supplied buffer (closestPoint(s), nearestNeighbor(s)) is device-callable.
- * allNearestNeighbors() returns a std::vector and stays host-only.
+ * through a caller-supplied buffer (closestPoint(s), nearestNeighbor(s)) or a visitor (forEachWithin()) is
+ * device-callable. allNearestNeighbors() returns a std::vector and stays host-only.
  *
  * @tparam T Floating-point precision.
  */
@@ -77,6 +77,16 @@ public:
    * fill, has Hit::valid() false; those queries also return the count found.
    */
   using Hit = PointCloud::Hit<T>;
+
+  /**
+   * @brief A cell size for build() and rebuild(), in place of a target number of points per cell.
+   * @details A distinct type, so that a cell size is never read as a number of points per cell. With the cell size at
+   * the cutoff of a radius query, forEachWithin() searches the 27 cells around the query's own.
+   */
+  struct CellSize
+  {
+    T value; ///< The cell's edge length: finite and positive.
+  };
 
   /**
    * @brief Build a uniform grid over a point cloud: build(a_pool, a_positions, a_targetPerCell).
@@ -136,6 +146,37 @@ public:
   build(Pool& a_pool, const std::vector<Vec3T<T>>& a_positions, T a_targetPerCell = T(1), uint32_t a_maxPoints = 0);
 
   /**
+   * @brief Build a uniform grid with a given cell size, where the pool's memory is; see the build() above.
+   * @details The cells are at least @p a_cellSize, larger only when the cloud's box would need more cells than the
+   * budget the points-per-cell rule also keeps to (proportional to the point count), so that a sparse cloud in a
+   * large box stays bounded. cellSize() returns the size used. Queries are exact for any cell size.
+   * @tparam Source A source of positions, as for the build() above.
+   * @param[in,out] a_pool      Pool the grid's arrays are reserved from; must outlive the grid.
+   * @param[in]     a_source    The positions.
+   * @param[in]     a_numPoints Number of points. At most 2^31, all finite.
+   * @param[in]     a_cellSize  The cell size: finite and positive.
+   * @param[in]     a_maxPoints Most points a rebuild() may have (see the build() above).
+   * @return The grid.
+   */
+  template <class Source>
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline PointCloudHashGrid
+  build(Pool& a_pool, const Source& a_source, uint32_t a_numPoints, CellSize a_cellSize, uint32_t a_maxPoints = 0);
+
+  /**
+   * @brief Build a uniform grid with a given cell size over points on the host, where the pool's memory is; see the
+   * build() above.
+   * @param[in,out] a_pool      Pool the grid's arrays are reserved from; must outlive the grid.
+   * @param[in]     a_positions Point positions. At most 2^31, all finite.
+   * @param[in]     a_cellSize  The cell size: finite and positive.
+   * @param[in]     a_maxPoints Most points a rebuild() may have (see the build() above).
+   * @return The grid.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline PointCloudHashGrid
+  build(Pool& a_pool, const std::vector<Vec3T<T>>& a_positions, CellSize a_cellSize, uint32_t a_maxPoints = 0);
+
+  /**
    * @brief Build the grid again, in the arrays build() reserved, from new positions.
    * @details The same grid as a new build() from these positions, with nothing reserved: it runs where the build
    * did, and works on a frozen pool. More points than maxPoints() is rejected. If the cloud's box would need more
@@ -156,6 +197,20 @@ public:
   rebuild(const Source& a_source, uint32_t a_numPoints, T a_targetPerCell = T(1));
 
   /**
+   * @brief Build the grid again with a given cell size, in the arrays build() reserved; see the rebuild() above.
+   * @details The cells are at least @p a_cellSize, larger only when the cloud's box would need more cells than were
+   * reserved or than the budget of build() allows.
+   * @tparam Source A source of positions, as for build().
+   * @param[in] a_source    The positions.
+   * @param[in] a_numPoints Number of points, at most maxPoints(). All finite.
+   * @param[in] a_cellSize  The cell size: finite and positive.
+   */
+  template <class Source>
+  EBGEOMETRY_HOST
+  inline void
+  rebuild(const Source& a_source, uint32_t a_numPoints, CellSize a_cellSize);
+
+  /**
    * @brief The most points rebuild() can take.
    * @return The reserved point count.
    */
@@ -164,6 +219,18 @@ public:
   maxPoints() const noexcept
   {
     return m_positions.m_capacity;
+  }
+
+  /**
+   * @brief The grid's cell size (edge length): the one asked for with CellSize, or larger if the cell budget
+   * coarsened it; the one the points-per-cell rule gave otherwise.
+   * @return The cell size.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline T
+  cellSize() const noexcept
+  {
+    return m_h;
   }
 
   /**
@@ -243,6 +310,41 @@ public:
   allNearestNeighbors(std::size_t a_k = 1) const;
 
   /**
+   * @brief Visit every other point of the cloud within a_radius of point a_point.
+   * @details Each point whose squared distance to a_point is at most a_radius * a_radius is visited once, in storage
+   * order (not by distance); a_point itself is not. The comparison is on squared distances, so a point at exactly
+   * a_radius is visited, and a point coincident with a_point at a radius of 0. Nothing is allocated: on a device,
+   * each thread visits its own point's neighbors. The query searches the cells the ball overlaps, so it is fastest
+   * with the cell size at the radius (build() with a CellSize).
+   * @tparam Visit A callable taking const Hit& (the neighbor's cloud index and squared distance). Must not throw.
+   * Device-callable when the query runs on a device.
+   * @param[in] a_point  Cloud index of the query point, less than numPoints() (checked only with assertions on).
+   * @param[in] a_radius Search radius: finite and at least 0 (checked only with assertions on).
+   * @param[in] a_visit  Called once per neighbor.
+   */
+  template <class Visit>
+  EBGEOMETRY_HOST_DEVICE
+  inline void
+  forEachWithin(uint32_t a_point, T a_radius, Visit&& a_visit) const noexcept;
+
+  /**
+   * @brief Visit every point of the cloud within a_radius of a position, which need not be a cloud point.
+   * @details As the overload above, with a_x in place of point a_point, and skipping a_exclude.
+   * @tparam Visit As above.
+   * @param[in] a_x       The position: finite (checked only with assertions on).
+   * @param[in] a_radius  Search radius: finite and at least 0 (checked only with assertions on).
+   * @param[in] a_visit   Called once per point.
+   * @param[in] a_exclude A cloud index to skip; PointCloud::InvalidIndex for none.
+   */
+  template <class Visit>
+  EBGEOMETRY_HOST_DEVICE
+  inline void
+  forEachWithin(const Vec3T<T>& a_x,
+                T               a_radius,
+                Visit&&         a_visit,
+                uint32_t        a_exclude = PointCloud::InvalidIndex) const noexcept;
+
+  /**
    * @brief Number of points in the cloud.
    * @return The point count.
    */
@@ -307,6 +409,63 @@ private:
   using Position = Vec3T<T>;
 
   /**
+   * @brief How a build sizes its cells: a target number of points per cell, or a cell size.
+   */
+  struct Sizing
+  {
+    T    m_value;      ///< The target points per cell, or the cell size.
+    bool m_isCellSize; ///< Whether m_value is a cell size.
+  };
+
+  /**
+   * @brief The build behind both public build()s from a source.
+   * @tparam Source The positions' source.
+   * @param[in,out] a_pool      Pool to reserve from.
+   * @param[in]     a_source    The positions.
+   * @param[in]     a_numPoints Number of points.
+   * @param[in]     a_sizing    How the cells are sized (checked by the caller).
+   * @param[in]     a_maxPoints Most points a rebuild() may have.
+   * @return The grid.
+   */
+  template <class Source>
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline PointCloudHashGrid
+  buildSized(Pool& a_pool, const Source& a_source, uint32_t a_numPoints, Sizing a_sizing, uint32_t a_maxPoints);
+
+  /**
+   * @brief The build behind both public build()s from a host vector.
+   * @param[in,out] a_pool      Pool to reserve from.
+   * @param[in]     a_positions The positions.
+   * @param[in]     a_sizing    How the cells are sized (checked by the caller).
+   * @param[in]     a_maxPoints Most points a rebuild() may have.
+   * @return The grid.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline PointCloudHashGrid
+  buildSized(Pool& a_pool, const std::vector<Vec3T<T>>& a_positions, Sizing a_sizing, uint32_t a_maxPoints);
+
+  /**
+   * @brief The rebuild behind both public rebuild()s.
+   * @tparam Source The positions' source.
+   * @param[in] a_source    The positions.
+   * @param[in] a_numPoints Number of points.
+   * @param[in] a_sizing    How the cells are sized (checked by the caller).
+   */
+  template <class Source>
+  EBGEOMETRY_HOST
+  inline void
+  rebuildSized(const Source& a_source, uint32_t a_numPoints, Sizing a_sizing);
+
+  /**
+   * @brief Check a target number of points per cell, or a cell size, and say which.
+   * @param[in] a_sizing How the cells are sized.
+   * @param[in] a_who    The calling function, for the message.
+   */
+  EBGEOMETRY_HOST
+  static inline void
+  requireSizing(Sizing a_sizing, const char* a_who);
+
+  /**
    * @brief An empty grid, to be reserved and filled.
    */
   PointCloudHashGrid() noexcept = default;
@@ -348,21 +507,21 @@ private:
 
   /**
    * @brief Set the grid's corner, cell size and dimensions for a cloud with box [a_lo, a_hi].
-   * @details The one cell-size rule of both builds: cells sized so that each holds about
-   * @p a_targetPerCell points at the cloud's average density, coarsened until the cell count stays
-   * within a budget proportional to the point count.
-   * @param[in] a_lo            Lower corner of the cloud's box.
-   * @param[in] a_hi            Upper corner of the cloud's box.
-   * @param[in] a_numPoints     Number of points.
-   * @param[in] a_targetPerCell Target average points per cell (> 0).
-   * @param[in] a_cellCap       Most cells, if fewer than the rule's own budget (the cells a rebuild has room for).
+   * @details The one cell-size rule of both builds: cells of the size asked for, or sized so that each holds about
+   * a target number of points at the cloud's average density, coarsened until the cell count stays within a budget
+   * proportional to the point count.
+   * @param[in] a_lo        Lower corner of the cloud's box.
+   * @param[in] a_hi        Upper corner of the cloud's box.
+   * @param[in] a_numPoints Number of points.
+   * @param[in] a_sizing    The cell size, or the target average points per cell (> 0).
+   * @param[in] a_cellCap   Most cells, if fewer than the rule's own budget (the cells a rebuild has room for).
    */
   EBGEOMETRY_HOST
   inline void
   setShape(const Vec3T<T>& a_lo,
            const Vec3T<T>& a_hi,
            std::size_t     a_numPoints,
-           T               a_targetPerCell,
+           Sizing          a_sizing,
            std::size_t     a_cellCap = Math::Limits<std::size_t>::max()) noexcept;
 
   /**
