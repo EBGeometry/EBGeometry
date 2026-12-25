@@ -72,6 +72,20 @@ CPUs and GPUs, from the same code, with no dependencies.
 * [The benchmarks](https://ebgeometry.github.io/EBGeometry-benchmarks/): EBGeometry beside other open-source libraries on
   the queries they share, measured on contributors' machines.
 
+## Integrations
+
+EBGeometry in other codes, in a repository of their own,
+[EBGeometry-Integrations](https://github.com/EBGeometry/EBGeometry-Integrations), built and run on CPUs by its own
+continuous integration, with [a page for each](https://ebgeometry.github.io/EBGeometry-Integrations/):
+
+* **AMReX.** EBGeometry geometry handed to [AMReX](https://amrex-codes.github.io/amrex/)'s embedded-boundary grid
+  generation, on CPUs and GPUs: a model read from a `.ebg` file, with a boundary condition on every cut cell from the
+  surface labels; and AMReX particles merged through a point cloud built where they are.
+* **Cabana and Kokkos.** The particles of [Cabana](https://github.com/ECP-copa/Cabana), on Kokkos, moving in a solid
+  read from a model and bouncing off its walls, on the host or a GPU.
+* **MPI.** One geometry held by every rank, so that its queries need no communication, built once and kept once per
+  node in a shared-memory window.
+
 ## Help, contributing and citing
 
 Questions go to [GitHub discussions](https://github.com/EBGeometry/EBGeometry/discussions), bugs and feature requests to

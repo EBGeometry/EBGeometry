@@ -91,8 +91,8 @@ On Windows an example builds as `<Example>.exe` (run it as `.\<Example>.exe`): w
 CMake from its developer shell (`cmake -S . -B build -G Ninja && cmake --build build`), and with MinGW-w64 through
 `make` or CMake in MSYS2's UCRT64 shell. The *Windows* section of *Building* in the user guide sets up either.
 
-Examples that couple EBGeometry to a third-party application code live under
-[`Integrations/`](../Integrations/README.md) at the repository root instead.
+Programs that couple EBGeometry to a third-party application code (AMReX, Cabana, MPI) live in a repository of
+their own, [EBGeometry-Integrations](https://github.com/EBGeometry/EBGeometry-Integrations), instead.
 
 `data/` holds the small mesh (`dodecahedron.stl`) that `NestedBVH` and `HostTuning` read by default. The
 larger mesh files used by the examples listed at the top come from the [common-3d-test-models](https://github.com/alecjacobson/common-3d-test-models)

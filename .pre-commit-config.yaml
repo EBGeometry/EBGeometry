@@ -19,7 +19,7 @@ repos:
     rev: v2.4.3
     hooks:
       - id: codespell
-        files: ^(Source|Docs|Examples|Tests|Integrations|Scripts|\.github|\.claude)/|^[^/]+\.(md|txt|hpp)$
+        files: ^(Source|Docs|Examples|Tests|Scripts|\.github|\.claude)/|^[^/]+\.(md|txt|hpp)$
         exclude: ^(Tests|Examples)/data/
         args:
           - "--ignore-words=.codespellignore"

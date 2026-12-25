@@ -326,7 +326,7 @@ Examples
   of its own, and renders the object colored by part.
 * :ref:`Chap:ExampleBasicCSG` prints the deciding leaf at a few points of the classic CSG solid, a cube
   intersected with a ball and drilled along three axes.
-* The AMReX ``Nozzle`` integration (see :ref:`Chap:Integrations`) gives every cut cell the boundary condition of
+* The AMReX `Nozzle <https://ebgeometry.github.io/EBGeometry-Integrations/AMReX/Nozzle.html>`__ integration (see :ref:`Chap:Integrations`) gives every cut cell the boundary condition of
   its closest surface, from the surface's label (``inlet``, ``wall`` or ``outlet``, given in a ``.ebg`` model), and
-  the ``PackedBed`` integration labels every cut cell with its closest particle, the part ``closestSurface()``
+  the `PackedBed <https://ebgeometry.github.io/EBGeometry-Integrations/AMReX/PackedBed.html>`__ integration labels every cut cell with its closest particle, the part ``closestSurface()``
   reports, on a GPU when AMReX is built for one.
