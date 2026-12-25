@@ -315,8 +315,9 @@ public:
    * @brief Visit every other point of the cloud within a_radius of point a_point.
    * @details Each point whose squared distance to a_point is at most a_radius * a_radius is visited once, in storage
    * order (not by distance); a_point itself is not. The comparison is on squared distances, so a point at exactly
-   * a_radius is visited, and a point coincident with a_point at a radius of 0. Nothing is allocated: on a device,
-   * each thread visits its own point's neighbors. The query reads the cells the ball's box overlaps, one row of cells
+   * a_radius is visited, and a point coincident with a_point at a radius of 0; on a device, where the compiler may
+   * fuse the squared distance's multiply-adds, a point within rounding of a_radius can be decided differently than on
+   * the host. Nothing is allocated: on a device, each thread visits its own point's neighbors. The query reads the cells the ball's box overlaps, one row of cells
    * at a time: cells of about one point each (the default) suit a cloud of roughly uniform density, and a CellSize
    * near the radius one whose points crowd into part of its box. A row's points are consecutive, so a row is read as
    * one range of slots, and smaller cells read fewer points outside the ball at the cost of more rows.

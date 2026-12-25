@@ -96,15 +96,21 @@ makeInput(const bool a_clustered, const std::size_t a_n)
   return Input<T>{points, cutoff<T>(a_n - outliers, ClusterWidth)};
 }
 
-// What one particle's query gives: its neighbors' count and the sum of their indices (wrapping), and a density, the
-// sum over them of (1 - d^2/h^2)^3 (an SPH kernel's shape, without its constant).
+// What one particle's query gives: its neighbors' count and the sum of their indices (wrapping), how many of them lie
+// in a band just inside the cutoff, and a density, the sum over them of (1 - d^2/h^2)^3 (an SPH kernel's shape,
+// without its constant). A neighbor within rounding of the cutoff can be visited on one side and not the other (a
+// device compiler may fuse the squared distance's multiply-adds); the band, far wider than rounding, bounds how many.
 template <class T>
 struct Density
 {
   std::uint32_t count;
   std::uint32_t indexSum;
+  std::uint32_t nearCutoff;
   T             rho;
 };
+
+// The band just inside the cutoff, as a fraction of the cutoff squared.
+constexpr double CutoffBand = 1e-4;
 
 template <class Cloud, class T>
 struct DensityQuery
@@ -117,14 +123,17 @@ struct DensityQuery
   operator()(const std::uint32_t a_index) const noexcept
   {
     const T invH2 = T(1) / (m_cutoff * m_cutoff);
+    const T band  = T(1) - static_cast<T>(CutoffBand);
 
-    Density<T> result{0U, 0U, T(0)};
+    Density<T> result{0U, 0U, 0U, T(0)};
 
-    m_cloud.forEachWithin(a_index, m_cutoff, [invH2, &result](const Hit<T>& a_hit) {
-      const T q = T(1) - a_hit.distanceSquared * invH2;
+    m_cloud.forEachWithin(a_index, m_cutoff, [invH2, band, &result](const Hit<T>& a_hit) {
+      const T r2 = a_hit.distanceSquared * invH2;
+      const T q  = T(1) - r2;
 
       result.count += 1U;
       result.indexSum += a_hit.index;
+      result.nearCutoff += (r2 >= band) ? 1U : 0U;
       result.rho += q * q * q;
     });
 
@@ -132,17 +141,22 @@ struct DensityQuery
   }
 };
 
-// Whether a host and a device result agree: the same neighbors exactly, and the densities within
-// agreementTolerance().
+// Whether a host and a device result agree: the same neighbors exactly, or counts differing by no more than the
+// neighbors in the band just inside the cutoff (where rounding decides), and the densities within
+// agreementTolerance(), which a neighbor in the band hardly moves.
 template <class T>
 std::pair<double, bool>
 agreeDensity(const Density<T>& a_host, const Density<T>& a_device)
 {
   const double diff = std::abs(static_cast<double>(a_host.rho) - static_cast<double>(a_device.rho));
 
-  return {diff,
-          a_host.count != a_device.count || a_host.indexSum != a_device.indexSum ||
-            diff > Perf::agreementTolerance<T>(static_cast<double>(a_host.rho))};
+  const std::uint32_t countDiff =
+    (a_host.count > a_device.count) ? a_host.count - a_device.count : a_device.count - a_host.count;
+  const std::uint32_t band = std::max(a_host.nearCutoff, a_device.nearCutoff);
+
+  const bool sameNeighbors = (countDiff == 0) ? a_host.indexSum == a_device.indexSum : countDiff <= band;
+
+  return {diff, !sameNeighbors || diff > Perf::agreementTolerance<T>(static_cast<double>(a_host.rho))};
 }
 
 // A case's checksums: the sum of the densities, and an exact hash of every particle's neighbors.

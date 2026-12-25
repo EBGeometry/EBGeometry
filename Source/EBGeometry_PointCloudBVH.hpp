@@ -294,8 +294,9 @@ public:
    * @brief Visit every other point of the cloud within a_radius of point a_point.
    * @details Each point whose squared distance to a_point is at most a_radius * a_radius is visited once, in storage
    * order (not by distance); a_point itself is not. The comparison is on squared distances, so a point at exactly
-   * a_radius is visited, and a point coincident with a_point at a radius of 0. Nothing is allocated: on a device,
-   * each thread visits its own point's neighbors.
+   * a_radius is visited, and a point coincident with a_point at a radius of 0; on a device, where the compiler may
+   * fuse the squared distance's multiply-adds, a point within rounding of a_radius can be decided differently than on
+   * the host. Nothing is allocated: on a device, each thread visits its own point's neighbors.
    * @tparam Visit A callable taking const Hit& (the neighbor's cloud index and squared distance). Must not throw.
    * Device-callable when the query runs on a device.
    * @param[in] a_point  Cloud index of the query point, less than numPoints() (checked only with assertions on).
