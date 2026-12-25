@@ -374,6 +374,28 @@ protected:
   reserveScratch(Pool& a_pool, uint32_t a_numItems, uint32_t a_leafSize, const char* a_who);
 
   /**
+   * @brief The bytes reserveScratch() reserves, its padding included, for Pool::makeRoom().
+   * @param[in] a_device   Whether the scratch is in memory a device reads (it sizes the keys).
+   * @param[in] a_numItems Most primitives.
+   * @param[in] a_leafSize The largest leaf.
+   * @param[in] a_who      The calling function, for the messages.
+   * @return The room.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline size_t
+  scratchRoom(bool a_device, uint32_t a_numItems, uint32_t a_leafSize, const char* a_who);
+
+  /**
+   * @brief The bytes reserveArrays() reserves, its padding included, for Pool::makeRoom().
+   * @param[in] a_sizes    Array sizes.
+   * @param[in] a_numItems Number of primitives.
+   * @return The room.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  static inline size_t
+  arraysRoom(const Sizes& a_sizes, uint32_t a_numItems);
+
+  /**
    * @brief Reserve the BVH's and the cloud's arrays from @p a_pool.
    * @param[in,out] a_pool     Pool to reserve from; this object is attached to it.
    * @param[in]     a_sizes    Array sizes.

@@ -71,6 +71,8 @@ MeshT<T>::deepCopy(Pool& a_dstPool) const
   // Note that a_dstPool may be this mesh's own Pool. The reserves below can then grow (and move)
   // the block out from under this mesh, which is harmless: every read here re-resolves through the
   // control block rather than against an address captured before the reserves.
+  a_dstPool.makeRoom(PoolDetail::roomFor<Vertex>(this->numVertices()) + PoolDetail::roomFor<Edge>(this->numEdges()) +
+                     PoolDetail::roomFor<Face>(this->numFaces()));
   newMesh.reserveVertices(a_dstPool, this->numVertices());
   newMesh.reserveEdges(a_dstPool, this->numEdges());
   newMesh.reserveFaces(a_dstPool, this->numFaces());

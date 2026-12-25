@@ -298,6 +298,23 @@ public:
   reserve(size_t a_count, size_t a_elemSize, size_t a_alignment);
 
   /**
+   * @brief Make room for @p a_bytes more bytes in one step, so that the reserves that follow, up to that many bytes
+   *        with their alignment padding, neither grow nor move the block.
+   * @details Grows the block to exactly @c usedBytes() + @p a_bytes (rounded up to @ref PoolBaseAlign) when it is
+   *          smaller, without the doubling a reserve's grow applies; does nothing when the block is already that
+   *          large. A build that knows its arrays' sizes calls it once before reserving them, so that it moves the
+   *          block at most once and leaves no doubling slack; a caller putting several structures into one pool can
+   *          do the same for all of them. Too little room is never an error, since a later reserve grows the block
+   *          as usual. A grow here moves the block like a grow in @ref reserve, with the same rule for resolved
+   *          addresses. Forbidden after freeze(), on a moved-from pool, and for a request that, added to the bytes
+   *          already reserved, is more than a block can hold; each aborts with a message in every build.
+   * @param[in] a_bytes Bytes the next reserves will need, alignment padding included.
+   */
+  EBGEOMETRY_HOST
+  void
+  makeRoom(size_t a_bytes);
+
+  /**
    * @brief Freeze the block: forbid further @ref reserve, stabilize @ref base, enable @ref mirror.
    * @details Idempotent and irreversible. The only precondition it establishes is the one
    *          @ref mirror needs (a block that can no longer be reallocated); a reserve after it
@@ -557,6 +574,17 @@ private:
   grow(size_t a_need);
 
   /**
+   * @brief Move the contents into a new block of @p a_capacity bytes and publish its base.
+   * @details Allocates the new block, copies the in-use bytes into it (through the resource when the host cannot
+   *          read it), frees the old block, and only then updates the base, the capacity and the block, so that a
+   *          throwing allocation leaves the pool unchanged.
+   * @param[in] a_capacity The new block's byte capacity: a multiple of @ref PoolBaseAlign, at least usedBytes().
+   */
+  EBGEOMETRY_HOST
+  void
+  relocate(size_t a_capacity);
+
+  /**
    * @brief Allocate a block of @p a_bytes from @p a_resource whose start is PoolBaseAlign-aligned.
    * @details A resource that aligns its blocks to less (MemoryResource::alignment()) is asked for a block larger
    *          by the difference, and the start is moved up to the alignment inside it.
@@ -747,6 +775,22 @@ template <class P>
 inline constexpr bool isPoolHandle = std::is_base_of_v<PoolHandle, P>;
 
 namespace PoolDetail {
+
+/**
+ * @brief The room, in bytes, that reserving @p a_count elements of @p E can take, its alignment padding included.
+ * @details Internal helper; not part of the public API. A build adds these up for the arrays it is about to reserve
+ * and hands the sum to Pool::makeRoom(), so that the reserves move the block at most once.
+ * @tparam E Element type.
+ * @param[in] a_count Number of elements.
+ * @return a_count * sizeof(E) plus the most padding a reserve aligned to alignof(E) adds.
+ */
+template <class E>
+[[nodiscard]] EBGEOMETRY_HOST
+constexpr size_t
+roomFor(const size_t a_count) noexcept
+{
+  return a_count * sizeof(E) + (alignof(E) - 1);
+}
 
 /**
  * @brief How the tape's evaluator and the ray helpers reach a pool-resident shape's value.

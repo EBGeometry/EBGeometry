@@ -108,6 +108,103 @@ TEST_CASE("Pool: repeated growth across several doublings preserves every region
 // Alignment of interleaved reservations
 // ─────────────────────────────────────────────────────────────────────────────
 
+TEST_CASE("Pool: makeRoom grows the block once to what the next reserves need, keeping the contents", "[Pool]")
+{
+  Pool pool(hostMemoryResource());
+
+  PODVector<uint64_t> first;
+  first.reserveFrom(pool, 8);
+
+  for (uint32_t i = 0; i < 8; i++) {
+    first.push_back(pool.base(), 0xDEADBEEF00ULL + i);
+  }
+
+  // Room for 1000 more doubles and 300 more bytes; the block grows to exactly that, rounded to PoolBaseAlign.
+  const size_t room = PoolDetail::roomFor<double>(1000) + PoolDetail::roomFor<unsigned char>(300);
+  const size_t need = pool.usedBytes() + room;
+
+  pool.makeRoom(room);
+
+  REQUIRE(pool.capacityBytes() == (need + PoolBaseAlign - 1) / PoolBaseAlign * PoolBaseAlign);
+
+  for (uint32_t i = 0; i < 8; i++) {
+    REQUIRE(first.at(pool.base(), i) == 0xDEADBEEF00ULL + i);
+  }
+
+  // The reserves the room was made for neither grow nor move the block.
+  const void* const  base     = pool.base();
+  const size_t       capacity = pool.capacityBytes();
+  PODVector<double>  doubles;
+  PODVector<uint8_t> bytes;
+
+  doubles.reserveFrom(pool, 1000);
+  bytes.reserveFrom(pool, 300);
+
+  REQUIRE(pool.base() == base);
+  REQUIRE(pool.capacityBytes() == capacity);
+}
+
+TEST_CASE("Pool: makeRoom does nothing when the block already has the room", "[Pool]")
+{
+  Pool pool(hostMemoryResource(), 4096);
+
+  const void* const base = pool.base();
+
+  pool.makeRoom(4096);
+  pool.makeRoom(0);
+
+  REQUIRE(pool.base() == base);
+  REQUIRE(pool.capacityBytes() == 4096);
+  REQUIRE(pool.usedBytes() == 0);
+}
+
+TEST_CASE("Pool: too little room is not an error, a later reserve still grows the block", "[Pool]")
+{
+  Pool pool(hostMemoryResource());
+
+  pool.makeRoom(64);
+
+  PODVector<double> values;
+  values.reserveFrom(pool, 1000);
+
+  for (uint32_t i = 0; i < 1000; i++) {
+    values.push_back(pool.base(), double(i));
+  }
+
+  REQUIRE(pool.capacityBytes() >= 1000 * sizeof(double));
+  REQUIRE(values.at(pool.base(), 999) == 999.0);
+}
+
+TEST_CASE("Pool: makeRoom on a frozen pool, a moved-from pool or beyond a block aborts", "[Pool][death]")
+{
+  REQUIRE(abortsWith(
+    [] {
+      Pool pool(hostMemoryResource());
+
+      pool.freeze();
+      pool.makeRoom(1); // must abort
+    },
+    "Pool::makeRoom: cannot make room in a frozen pool"));
+
+  REQUIRE(abortsWith(
+    [] {
+      Pool source(hostMemoryResource(), 128);
+      Pool moved(std::move(source));
+
+      source.makeRoom(1); // must abort
+    },
+    "Pool::makeRoom: cannot make room in a moved-from pool"));
+
+  REQUIRE(abortsWith(
+    [] {
+      Pool pool(hostMemoryResource());
+
+      (void)pool.reserve(1, 1, 1);
+      pool.makeRoom(SIZE_MAX); // must abort
+    },
+    "Pool::makeRoom: 18446744073709551615 more bytes after the 1 already reserved are more than a pool block can hold"));
+}
+
 TEST_CASE("Pool: interleaved reservations honour each type's alignment", "[Pool]")
 {
   Pool pool(hostMemoryResource());

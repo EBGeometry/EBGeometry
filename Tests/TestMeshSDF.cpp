@@ -1649,3 +1649,45 @@ TEMPLATE_TEST_CASE("Nested BVH: a BVHUnion over several TriMeshSDF objects nests
     REQUIRE_THAT(nestedUnion.signedDistance(p), withinAbsT(bruteMin, traversalMargin<T>()));
   }
 }
+
+TEMPLATE_TEST_CASE("Mesh readers and builds move their pool's block at most once per structure",
+                   "[MeshSDF]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+  using namespace EBGeometry;
+
+  // The half-edge mesh: one block.
+  {
+    CountingResource resource;
+    Pool             pool(resource);
+
+    const auto mesh = Parser::readIntoDCEL<T>(dataPath("dodecahedron.stl"), pool);
+
+    REQUIRE(resource.m_allocations == 1);
+    REQUIRE(mesh.numFaces() > 0);
+  }
+
+  // The mesh, then its BVH: one block for each.
+  {
+    CountingResource resource;
+    Pool             pool(resource);
+
+    const auto sdf = Parser::readIntoMeshSDF<T>(dataPath("dodecahedron.stl"), pool);
+
+    REQUIRE(resource.m_allocations == 2);
+    REQUIRE(sdf.signedDistance(Vec3T<T>::zeros()) < T(0));
+  }
+
+  // The triangle BVH: its scratch, in a pool of its own, and its arrays.
+  {
+    const auto       triangles = Parser::readIntoTriangles<T>(dataPath("dodecahedron.stl"));
+    CountingResource resource;
+    Pool             pool(resource);
+
+    const auto sdf = TriMeshSDF<T, 4, 4>::build(pool, triangles, 1);
+
+    REQUIRE(resource.m_allocations == 2);
+    REQUIRE(sdf.signedDistance(Vec3T<T>::zeros()) < T(0));
+  }
+}

@@ -160,10 +160,16 @@ Pool::grow(size_t a_need)
     newCap = a_need;
   }
 
-  newCap = (newCap + (PoolBaseAlign - 1)) & ~(PoolBaseAlign - 1);
+  this->relocate((newCap + (PoolBaseAlign - 1)) & ~(PoolBaseAlign - 1));
+}
+
+inline void
+Pool::relocate(size_t a_capacity)
+{
+  EBGEOMETRY_EXPECT(a_capacity >= m_size && a_capacity % PoolBaseAlign == 0);
 
   void*       newBlock = nullptr;
-  void* const newBase  = allocateBlock(*m_resource, newCap, newBlock);
+  void* const newBase  = allocateBlock(*m_resource, a_capacity, newBlock);
 
   if (m_control->m_base != nullptr) {
     // A block in memory the host cannot read is copied by its resource (a device-to-device copy).
@@ -181,8 +187,29 @@ Pool::grow(size_t a_need)
   // a grow: they re-read it on every access. Addresses already resolved against the old base are
   // dangling from here on -- see the warning on reserve().
   m_control->m_base = newBase;
-  m_capacity        = newCap;
+  m_capacity        = a_capacity;
   m_block           = newBlock;
+}
+
+inline void
+Pool::makeRoom(size_t a_bytes)
+{
+  EBGEOMETRY_REQUIRE(m_control != nullptr, "Pool::makeRoom: cannot make room in a moved-from pool");
+  EBGEOMETRY_REQUIRE(!m_frozen, "Pool::makeRoom: cannot make room in a frozen pool");
+
+  // m_size <= s_maxBytes, so the subtraction cannot wrap, and s_maxBytes is a multiple of PoolBaseAlign, so
+  // rounding the sum up cannot pass it.
+  EBGEOMETRY_REQUIRE(
+    a_bytes <= s_maxBytes - m_size,
+    "Pool::makeRoom: %zu more bytes after the %zu already reserved are more than a pool block can hold",
+    a_bytes,
+    m_size);
+
+  const size_t need = m_size + a_bytes;
+
+  if (need > m_capacity) {
+    this->relocate((need + (PoolBaseAlign - 1)) & ~(PoolBaseAlign - 1));
+  }
 }
 
 inline void

@@ -1121,3 +1121,21 @@ TEST_CASE("SphereCloudBVH: rejects a sphere it cannot build over, mismatched cen
     }
   }
 }
+
+TEMPLATE_TEST_CASE("SphereCloudBVH: a build moves no block, its scratch and its arrays each taking one",
+                   "[SphereCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+  using namespace EBGeometry;
+
+  const auto       spheres = makeSpheres<T>(3000, 7);
+  CountingResource resource;
+  Pool             pool(resource);
+
+  const SphereCloudBVH<T> bvh = SphereCloudBVH<T>::build(pool, spheres, 8);
+
+  // The arrays' block, and the scratch's in a pool of its own, released on return.
+  REQUIRE(resource.m_allocations == 2);
+  REQUIRE(bvh.numSpheres() == spheres.size());
+}

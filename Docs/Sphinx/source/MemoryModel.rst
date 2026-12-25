@@ -139,6 +139,13 @@ the largest multiple of the 256-byte base alignment that a ``size_t`` holds. An 
 to the constructor, or a request that with the bytes already reserved would need more, aborts in
 every build (see :ref:`Sec:AlwaysOnChecks`) rather than wrapping around to a smaller size.
 
+Growing doubles the block, so a structure reserving its arrays one at a time would move the block several times, hold
+the old and the new block at once for each move, and leave up to half the block unused.
+`makeRoom(bytes) <doxygen/html/classEBGeometry_1_1Pool.html#a338aac8f863c2b854deaee9b9b253b83>`__ avoids that: it
+grows the block once, to exactly the bytes in use plus the room asked for, and the reserves that follow fit. Every build
+of a mesh, a BVH or a cloud makes room for its arrays this way before it reserves them, so building one structure into
+a new pool allocates its block once and leaves no room unused.
+
 Building and querying are not separate phases. A pool-resident object is usable from the moment its
 storage is reserved, including while the same pool keeps being built into, because it does not
 remember an address: it holds a pointer to the pool's *control block*
@@ -175,7 +182,10 @@ decomposition, every allocation is a call to the system or the GPU runtime, and 
 ways keep that cost out of the loop:
 
 * **Give a pool its size up front.** The ``Pool`` constructor's second argument reserves the block at once, so a pool
-  whose final size is known does not grow, allocating and copying, while it is built into.
+  whose final size is known does not grow, allocating and copying, while it is built into. ``makeRoom()`` does the
+  same for a pool already in use: before building several structures into one pool, make room for all of them (the
+  ``usedBytes()`` of a trial build of each tells how much), so that the block moves once rather than once per
+  structure.
 * **Reserve room once, and rebuild in place.** ``PointCloudBVH`` and ``PointCloudHashGrid`` take the most points a
   rebuild may have (``maxPoints``) when they are built. They then reserve their arrays and their build's scratch for
   that many points in their own pool, and ``rebuild()`` from new positions allocates nothing, on a frozen pool too
