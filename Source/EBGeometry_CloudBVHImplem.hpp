@@ -643,6 +643,9 @@ CloudBVH<T, K, W, Prim>::reserveScratch(Pool&          a_pool,
 {
   const Sizes sizes = sizesFor(a_numItems, a_leafSize, a_who);
 
+  // One move of the block at most, and none when the caller made room already.
+  a_pool.makeRoom(scratchRoom(a_pool.resource().isDeviceAccessible(), a_numItems, sizes));
+
   Scratch scratch;
 
   scratch.m_keys.reserveSizedFrom(a_pool, keyCount<MortonKey>(a_numItems, a_pool.resource().isDeviceAccessible()));
@@ -658,10 +661,53 @@ CloudBVH<T, K, W, Prim>::reserveScratch(Pool&          a_pool,
 
 template <class T, size_t K, size_t W, class Prim>
 EBGEOMETRY_HOST
+inline size_t
+CloudBVH<T, K, W, Prim>::scratchRoom(const bool a_device, const uint32_t a_numItems, const Sizes& a_sizes)
+{
+  using PoolDetail::roomFor;
+
+  const Scratch scratch;
+
+  // The arrays reserveScratch() reserves, in its order.
+  return roomFor(scratch.m_keys, keyCount<MortonKey>(a_numItems, a_device)) +
+         roomFor(scratch.m_box, GPU::boundingBoxScratchSize(a_numItems)) + roomFor(scratch.m_nodes, a_sizes.m_nodes) +
+         roomFor(scratch.m_boxes, a_sizes.m_nodes) + roomFor(scratch.m_rows, a_sizes.m_nodes) +
+         roomFor(scratch.m_groups, a_sizes.m_nodes) +
+         roomFor(scratch.m_scan, GPU::exclusiveScanScratchSize(a_sizes.m_nodes));
+}
+
+template <class T, size_t K, size_t W, class Prim>
+EBGEOMETRY_HOST
+inline size_t
+CloudBVH<T, K, W, Prim>::arraysRoom(const Sizes& a_sizes, const uint32_t a_numItems)
+{
+  using PoolDetail::roomFor;
+
+  const CloudBVH none;
+
+  // The arrays reserveArrays() reserves, in its order.
+  size_t room = roomFor(none.m_bvhLayout.m_linearNodes, a_sizes.m_nodes) +
+                roomFor(none.m_bvhLayout.m_primitives, a_sizes.m_groups) +
+                roomFor(none.m_bvhLayout.m_childAabbSoA, a_sizes.m_interior) +
+                roomFor(none.m_bvhLayout.m_rootBox, a_sizes.m_nodes > 0 ? 1U : 0U);
+
+  if constexpr (keepsItems<Prim>) {
+    room += roomFor(none.m_items, a_numItems) + roomFor(none.m_leafOff, a_numItems) +
+            roomFor(none.m_leafCnt, a_numItems) + roomFor(none.m_order, a_numItems);
+  }
+
+  return room;
+}
+
+template <class T, size_t K, size_t W, class Prim>
+EBGEOMETRY_HOST
 inline void
 CloudBVH<T, K, W, Prim>::reserveArrays(Pool& a_pool, const Sizes& a_sizes, const uint32_t a_numItems)
 {
   this->attach(a_pool, Prim::ClassName, m_parallel);
+
+  // One move of the block at most, and none when the caller made room already.
+  a_pool.makeRoom(arraysRoom(a_sizes, a_numItems));
 
   m_bvhLayout.m_linearNodes.reserveSizedFrom(a_pool, a_sizes.m_nodes);
   m_bvhLayout.m_primitives.reserveSizedFrom(a_pool, a_sizes.m_groups);
@@ -935,8 +981,11 @@ CloudBVH<T, K, W, Prim>::initialize(Pool&             a_pool,
 
   if (a_maxItems > 0) {
     // Room for a rebuild: the arrays at the sizes any cloud of that many primitives can need, and the scratch with
-    // them, so that a rebuild reserves nothing.
-    this->reserveArrays(a_pool, sizesFor(a_maxItems, m_leafSize, a_who), a_maxItems);
+    // them, so that a rebuild reserves nothing. Room for both first, so that the block moves once.
+    const Sizes maxSizes = sizesFor(a_maxItems, m_leafSize, a_who);
+
+    a_pool.makeRoom(arraysRoom(maxSizes, a_maxItems) + scratchRoom(m_parallel, a_maxItems, maxSizes));
+    this->reserveArrays(a_pool, maxSizes, a_maxItems);
     m_scratch = reserveScratch(a_pool, a_maxItems, m_leafSize, a_who);
 
     // Resolved after every reservation above: a reserve can move the block.

@@ -182,6 +182,56 @@ parallelBuildResource() noexcept
 #endif
 }
 
+// Host memory that counts the blocks asked of it, for the tests that check how often a build moves its pool's block.
+struct CountingResource : EBGeometry::MemoryResource
+{
+  std::size_t m_allocations = 0;
+
+  void*
+  allocate(const std::size_t a_bytes, const std::size_t a_alignment) override
+  {
+    m_allocations++;
+
+    return EBGeometry::hostMemoryResource().allocate(a_bytes, a_alignment);
+  }
+
+  void
+  deallocate(void* a_ptr, const std::size_t a_bytes, const std::size_t a_alignment) noexcept override
+  {
+    EBGeometry::hostMemoryResource().deallocate(a_ptr, a_bytes, a_alignment);
+  }
+
+  bool
+  isHostAccessible() const noexcept override
+  {
+    return true;
+  }
+
+  bool
+  isDeviceAccessible() const noexcept override
+  {
+    return false;
+  }
+};
+
+// A lattice of n points in the unit cube, nudged off its planes so that no two keys tie.
+template <class T>
+std::vector<EBGeometry::Vec3T<T>>
+latticePoints(const std::size_t a_n)
+{
+  std::vector<EBGeometry::Vec3T<T>> points(a_n);
+
+  for (std::size_t i = 0; i < a_n; i++) {
+    const T u = T(i % 17) / T(17) + T(0.001) * T(i % 7);
+    const T v = T((i / 17) % 19) / T(19) + T(0.0013) * T(i % 5);
+    const T w = T(i / 323) / T(1 + a_n / 323) + T(0.0007) * T(i % 3);
+
+    points[i] = EBGeometry::Vec3T<T>(u, v, w);
+  }
+
+  return points;
+}
+
 // ── Scenes ───────────────────────────────────────────────────────────────────
 
 // A cable: a copper core inside a PTFE jacket; the outside, region 0, has no material.

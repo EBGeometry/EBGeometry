@@ -913,3 +913,20 @@ TEST_CASE("PointCloudHashGrid: rejects a non-positive target occupancy, and a re
     },
     "PointCloudHashGrid::rebasedView: the pool must be the object's own pool or a mirror of it"));
 }
+
+TEMPLATE_TEST_CASE("PointCloudHashGrid: a build into an empty pool asks for one block",
+                   "[PointCloudHashGrid]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+  using namespace EBGeometry;
+
+  const auto       pos = latticePoints<T>(5000);
+  CountingResource resource;
+  Pool             pool(resource);
+
+  const PointCloudHashGrid<T> grid = PointCloudHashGrid<T>::build(pool, pos, T(8));
+
+  REQUIRE(resource.m_allocations == 1);
+  REQUIRE(grid.numPoints() == pos.size());
+}

@@ -277,6 +277,12 @@ PointCloudHashGrid<T>::reserveArrays(Pool& a_pool, const uint32_t a_maxPoints, c
 {
   this->attach(a_pool, "PointCloudHashGrid", m_parallel);
 
+  using PoolDetail::roomFor;
+
+  // One move of the block at most, for the arrays below in their order.
+  a_pool.makeRoom(roomFor(m_positions, a_maxPoints) + roomFor(m_cellStart, size_t(a_maxCells) + 1U) +
+                  roomFor(m_cellPoints, a_maxPoints) + roomFor(m_slotOf, a_maxPoints));
+
   m_positions.reserveFrom(a_pool, a_maxPoints);
   m_cellStart.reserveFrom(a_pool, a_maxCells + 1U);
   m_cellPoints.reserveFrom(a_pool, a_maxPoints);

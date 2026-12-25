@@ -156,6 +156,20 @@ PackedBVH<T, P, K>::finalize(Pool&                    a_pool,
   // both resolve against one base.
   this->attach(a_pool, "BVH::PackedBVH");
 
+  // Room for the four arrays this and buildSoA() reserve, so that the block moves at most once; buildSoA() gives
+  // interior nodes a row each.
+  uint32_t numInterior = 0;
+
+  for (const auto& node : a_linearNodes) {
+    if (!node.isLeaf()) {
+      numInterior++;
+    }
+  }
+
+  a_pool.makeRoom(
+    PoolDetail::roomFor(m_linearNodes, a_linearNodes.size()) + PoolDetail::roomFor(m_primitives, a_primitives.size()) +
+    PoolDetail::roomFor(m_childAabbSoA, numInterior) + PoolDetail::roomFor(m_rootBox, a_linearNodes.empty() ? 0U : 1U));
+
   m_linearNodes.reserveFrom(a_pool, static_cast<uint32_t>(a_linearNodes.size()));
   m_primitives.reserveFrom(a_pool, static_cast<uint32_t>(a_primitives.size()));
 

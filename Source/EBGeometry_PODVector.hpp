@@ -353,6 +353,29 @@ static_assert(sizeof(PODVector<double>) == 16, "PODVector layout must be 8 (offs
 static_assert(std::is_trivially_copyable_v<PODVector<float>>, "PODVector<float> must be trivially copyable");
 static_assert(std::is_trivially_copyable_v<PODVector<double>>, "PODVector<double> must be trivially copyable");
 
+namespace PoolDetail {
+
+/**
+ * @brief The room, in bytes, that reserving @p a_count elements of @p a_vector's type takes, its padding included.
+ * @details Internal helper; not part of the public API. Written beside the reserves it sizes, so that the list of
+ * arrays a build makes room for reads like the list it reserves.
+ * @tparam E Element type.
+ * @param[in] a_vector The array to be reserved (only its type is used).
+ * @param[in] a_count  Number of elements.
+ * @return roomFor<E>(a_count).
+ */
+template <class E>
+[[nodiscard]] EBGEOMETRY_HOST
+constexpr size_t
+roomFor(const PODVector<E>& a_vector, const size_t a_count) noexcept
+{
+  (void)a_vector;
+
+  return roomFor<E>(a_count);
+}
+
+} // namespace PoolDetail
+
 } // namespace EBGeometry
 
 #endif // EBGEOMETRY_PODVECTOR_HPP

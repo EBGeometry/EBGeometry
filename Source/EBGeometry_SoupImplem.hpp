@@ -550,6 +550,10 @@ Soup::soupToDCEL(EBGeometry::DCEL::MeshT<T>&              a_mesh,
                      numEdgesUpperBound,
                      a_facets.size());
 
+  // One move of the block at most, for the three arrays below.
+  a_pool.makeRoom(PoolDetail::roomFor<Vertex>(a_vertices.size()) + PoolDetail::roomFor<Edge>(numEdgesUpperBound) +
+                  PoolDetail::roomFor<Face>(a_facets.size()));
+
   a_mesh.reserveVertices(a_pool, static_cast<uint32_t>(a_vertices.size()));
   a_mesh.reserveEdges(a_pool, static_cast<uint32_t>(numEdgesUpperBound));
   a_mesh.reserveFaces(a_pool, static_cast<uint32_t>(a_facets.size()));

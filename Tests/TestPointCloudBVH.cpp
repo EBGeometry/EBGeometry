@@ -1073,3 +1073,31 @@ TEMPLATE_TEST_CASE("PointCloudBVH: a cloud made against its Morton cuts is shall
     }
   }
 }
+
+TEMPLATE_TEST_CASE("PointCloudBVH: a build moves no block, its scratch and its arrays each taking one",
+                   "[PointCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+  using namespace EBGeometry;
+
+  const auto       pos = latticePoints<T>(5000);
+  CountingResource resource;
+  Pool             pool(resource);
+
+  const PointCloudBVH<T> bvh = PointCloudBVH<T>::build(pool, pos, 16);
+
+  // The arrays' block, and the scratch's in a pool of its own, released on return.
+  REQUIRE(resource.m_allocations == 2);
+  REQUIRE(bvh.numPoints() == pos.size());
+
+  // Room for a rebuild too: the arrays and the scratch in one block.
+  CountingResource roomy;
+  Pool             roomyPool(roomy);
+
+  const PointCloudBVH<T> rebuildable = PointCloudBVH<T>::build(roomyPool, pos, 16, uint32_t(2 * pos.size()));
+
+  REQUIRE(rebuildable.numPoints() == pos.size());
+
+  REQUIRE(roomy.m_allocations == 1);
+}
