@@ -487,6 +487,11 @@ requireWithinEdgeCases(const Build& a_build)
   REQUIRE(visit(Vec3T<T>::zeros(), T(0), 3U) == std::vector<uint32_t>{0U});
   REQUIRE(visit(Vec3T<T>::zeros(), T(2), PointCloud::InvalidIndex) == std::vector<uint32_t>{0U, 1U, 2U, 3U, 4U});
 
+  // A radius as large as the precision allows: every other point.
+  REQUIRE(visitSelf(0U, std::numeric_limits<T>::max()) == std::vector<uint32_t>{1U, 2U, 3U, 4U});
+  REQUIRE(visit(Vec3T<T>(T(-1), T(2), T(3)), std::numeric_limits<T>::max(), PointCloud::InvalidIndex) ==
+          std::vector<uint32_t>{0U, 1U, 2U, 3U, 4U});
+
   // A ball holding no point, and an empty cloud.
   REQUIRE(visit(Vec3T<T>(T(5), T(5), T(5)), T(1), PointCloud::InvalidIndex).empty());
 

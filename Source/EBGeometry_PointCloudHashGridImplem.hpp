@@ -474,8 +474,13 @@ PointCloudHashGrid<T>::forEachWithin(const Vec3T<T>& a_x,
     const T x   = a_x[axis];
     const T pad = a_radius + T(16) * eps * (std::abs(x) + a_radius + std::abs(m_lo[axis]));
 
-    lo[axis] = cellCoord(x - pad, m_lo[axis], n[axis]);
-    hi[axis] = cellCoord(x + pad, m_lo[axis], n[axis]);
+    // A radius near the largest finite value overflows the bounds to infinity, so they are clamped to the grid
+    // (widened by a cell on each side) first; cellCoord() clamps the same way, so the block is unchanged.
+    const T gridLo = m_lo[axis] - m_h;
+    const T gridHi = m_lo[axis] + T(n[axis] + 1) * m_h;
+
+    lo[axis] = cellCoord(Math::clamp(x - pad, gridLo, gridHi), m_lo[axis], n[axis]);
+    hi[axis] = cellCoord(Math::clamp(x + pad, gridLo, gridHi), m_lo[axis], n[axis]);
   }
 
   for (int iz = lo[2]; iz <= hi[2]; iz++) {
