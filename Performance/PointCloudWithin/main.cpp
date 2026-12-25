@@ -143,7 +143,9 @@ struct DensityQuery
 
 // Whether a host and a device result agree: the same neighbors exactly, or counts differing by no more than the
 // neighbors in the band just inside the cutoff (where rounding decides), and the densities within
-// agreementTolerance(), which a neighbor in the band hardly moves.
+// agreementTolerance(), which a neighbor in the band hardly moves. When the counts differ, the index sums are not
+// compared, so a wrong neighbor traded for another goes unseen for that particle; the density check and every other
+// particle's exact match still see it.
 template <class T>
 std::pair<double, bool>
 agreeDensity(const Density<T>& a_host, const Density<T>& a_device)

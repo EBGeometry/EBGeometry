@@ -44,9 +44,10 @@ with a ``Hit`` holding the neighbor's cloud index and squared distance; ``forEac
 same around any position, and takes a cloud index to skip. A point at exactly ``r`` is visited (the test is on
 squared distances), the query point itself is not, and the neighbors come in no particular order, not by
 distance. A device may round a squared distance differently than the host, so a point within rounding of ``r``
-can be visited on one and not the other. Nothing is stored: what happens to a neighbor is up to ``visit``, so the query needs no buffer and has
-no limit on the number of neighbors. On a device, each thread asks for its own point and keeps what it adds up in
-its own variables, so a density or a force over the neighbors needs no list and no atomics:
+can be visited on one and not the other. Nothing is stored: what happens to a neighbor is up to ``visit``, so the
+query needs no buffer and has no limit on the number of neighbors. On a device, each thread asks for its own point
+and keeps what it adds up in its own variables, so a density or a force over the neighbors needs no list and no
+atomics:
 
 .. code-block:: c++
 
