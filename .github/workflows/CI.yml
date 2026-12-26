@@ -729,15 +729,18 @@ jobs:
         with:
           path: build/debug/_deps
           key: ${{ runner.os }}-msvc-catch2-${{ hashFiles('Tests/CMakeLists.txt') }}
-      # ebgstudio's fonts, downloaded only on a cache miss: the font host turns a request away now and then. Keyed on
-      # the file that names their versions and checksums, since a font found in place is not checked again.
-      - name: Cache ebgstudio's fonts
+      # ebgstudio's fonts and file-dialog header, downloaded only on a cache miss: their host turns a request away now
+      # and then. Keyed on the file that names their versions and checksums, since a file found in place is not
+      # checked again.
+      - name: Cache ebgstudio's downloads
         uses: actions/cache@v6
         with:
           path: |
             build/debug/Studio/fonts
+            build/debug/Studio/pfd
             build/release-test/Studio/fonts
-          key: ${{ runner.os }}-msvc-studio-fonts-${{ hashFiles('Studio/CMakeLists.txt') }}
+            build/release-test/Studio/pfd
+          key: ${{ runner.os }}-msvc-studio-downloads-${{ hashFiles('Studio/CMakeLists.txt') }}
       - name: Install SDL2
         run: |
           curl -fsSL -o sdl2.zip https://github.com/libsdl-org/SDL/releases/download/release-2.30.10/SDL2-devel-2.30.10-VC.zip
@@ -790,12 +793,14 @@ jobs:
         with:
           path: build/debug/_deps
           key: ${{ runner.os }}-mingw-catch2-${{ hashFiles('Tests/CMakeLists.txt') }}
-      # ebgstudio's fonts, as in the MSVC job.
-      - name: Cache ebgstudio's fonts
+      # ebgstudio's downloads, as in the MSVC job.
+      - name: Cache ebgstudio's downloads
         uses: actions/cache@v6
         with:
-          path: build/debug/Studio/fonts
-          key: ${{ runner.os }}-mingw-studio-fonts-${{ hashFiles('Studio/CMakeLists.txt') }}
+          path: |
+            build/debug/Studio/fonts
+            build/debug/Studio/pfd
+          key: ${{ runner.os }}-mingw-studio-downloads-${{ hashFiles('Studio/CMakeLists.txt') }}
       - name: Debug build and unit tests
         run: |
           cmake --preset debug -G Ninja -DEBGEOMETRY_BUILD_EXAMPLES=OFF \
