@@ -152,8 +152,10 @@ struct ChunkBox
 };
 
 /**
- * @brief boundingBox(), pass 2: one thread merges the chunk boxes into chunk 0's. One thread is enough at the sizes
- * the builds see (a few thousand chunks); a cloud near the 2^31-point limit would want a tree of merges.
+ * @brief boundingBox(), pass 2: a round of merges, each thread merging up to BoundingBoxChunk boxes into the first of
+ * them, until one box is left in chunk 0's corners. Box t of a round is chunk t * stride's, and the thread merging
+ * boxes [t * BoundingBoxChunk, ...) of the round is the only one reading or writing them, so a round needs no
+ * other scratch; each round divides the box count by BoundingBoxChunk.
  * @tparam T Precision.
  */
 template <class T>
@@ -162,26 +164,37 @@ struct MergeChunks
   /// @brief Chunk corners, as ChunkBox wrote them.
   Vec3T<T>* m_corners;
 
-  /// @brief Number of chunks.
-  uint32_t m_chunks;
+  /// @brief Number of boxes in this round.
+  uint32_t m_boxes;
+
+  /// @brief Chunks between two boxes of this round.
+  uint32_t m_stride;
 
   /**
-   * @brief Merge every chunk's box.
+   * @brief Merge boxes [a_t * BoundingBoxChunk, ...) of this round into the first of them.
+   * @param[in] a_t The thread.
    */
   EBGEOMETRY_HOST_DEVICE
   void
-  operator()(std::size_t /*a_thread*/) const noexcept
+  operator()(const std::size_t a_t) const noexcept
   {
-    Vec3T<T> lo = m_corners[0];
-    Vec3T<T> hi = m_corners[1];
+    const uint32_t begin = static_cast<uint32_t>(a_t) * BoundingBoxChunk;
+    const uint32_t end   = Math::min(m_boxes, begin + BoundingBoxChunk);
 
-    for (uint32_t c = 1; c < m_chunks; c++) {
+    const std::size_t first = std::size_t(begin) * m_stride;
+
+    Vec3T<T> lo = m_corners[2 * first];
+    Vec3T<T> hi = m_corners[2 * first + 1];
+
+    for (uint32_t b = begin + 1; b < end; b++) {
+      const std::size_t c = std::size_t(b) * m_stride;
+
       lo = min(lo, m_corners[2 * c]);
       hi = max(hi, m_corners[2 * c + 1]);
     }
 
-    m_corners[0] = lo;
-    m_corners[1] = hi;
+    m_corners[2 * first]     = lo;
+    m_corners[2 * first + 1] = hi;
   }
 };
 
@@ -358,7 +371,7 @@ struct Ascending
 
 /**
  * @brief The smallest box holding every point, from a source of points: one box per chunk of BoundingBoxChunk
- * points, then one thread merging them.
+ * points, then rounds of merges, each merging up to BoundingBoxChunk boxes per thread.
  * @details The minimum and maximum are exact, so the box is the one a host loop over the points finds. The source
  * is any trivially copyable functor whose const call operator returns point i, callable where the launches run.
  * The result is copied back from @p a_scratch to the host (from device memory in a CUDA or HIP build). If a point
@@ -384,7 +397,14 @@ boundingBoxOf(const Source& a_points, const uint32_t a_count, Vec3T<T>* a_scratc
   const uint32_t chunks = boundingBoxScratchSize(a_count) / 2;
 
   parallelFor(chunks, AlgorithmsDetail::ChunkBox<T, Source>{a_points, a_scratch, a_count});
-  parallelFor(1, AlgorithmsDetail::MergeChunks<T>{a_scratch, chunks});
+
+  for (uint32_t boxes = chunks, stride = 1; boxes > 1; stride *= BoundingBoxChunk) {
+    const uint32_t threads = (boxes + BoundingBoxChunk - 1) / BoundingBoxChunk;
+
+    parallelFor(threads, AlgorithmsDetail::MergeChunks<T>{a_scratch, boxes, stride});
+
+    boxes = threads;
+  }
 
   Vec3T<T> corners[2];
 

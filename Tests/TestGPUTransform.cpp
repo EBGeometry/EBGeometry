@@ -721,7 +721,8 @@ TEST_CASE("GPU::boundingBox is the exact box of the points", "[GPU]")
 
   using Vec3 = Vec3T<double>;
 
-  for (const uint32_t n : {1U, 255U, 256U, 257U, 3000U}) {
+  // 65793 points are 258 chunks: two rounds of merges, the second over boxes 256 chunks apart.
+  for (const uint32_t n : {1U, 255U, 256U, 257U, 3000U, 65793U}) {
     INFO("points " << n);
 
     Pool pool(sharedResource());
@@ -783,7 +784,8 @@ TEST_CASE("GPU::boundingBoxOf is the exact box of the points a source gives, and
 
   using Vec3 = Vec3T<double>;
 
-  for (const uint32_t n : {1U, 255U, 256U, 257U, 3000U}) {
+  // 65793 points are 258 chunks: two rounds of merges, the second over boxes 256 chunks apart.
+  for (const uint32_t n : {1U, 255U, 256U, 257U, 3000U, 65793U}) {
     INFO("points " << n);
 
     Pool pool(sharedResource());

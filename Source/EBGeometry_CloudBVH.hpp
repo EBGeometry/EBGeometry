@@ -421,7 +421,7 @@ protected:
   shape(const Scratch& a_scratch, void* a_base, const Source& a_source, uint32_t a_numItems, const char* a_who);
 
   /**
-   * @brief Build step 6 (see PointCloudBVH): write the arrays reserved for the tree shape() gave.
+   * @brief Build steps 6 and 7 (see PointCloudBVH): write the arrays reserved for the tree shape() gave.
    * @tparam Source The primitives' source.
    * @param[in] a_scratch  The scratch arrays, as shape() left them.
    * @param[in] a_base     Base address of the scratch arrays' pool.
