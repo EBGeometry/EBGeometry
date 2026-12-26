@@ -11,6 +11,10 @@ cloud -- only unsigned distances between points. The operations of interest are 
 * **k nearest.** Find the :math:`k` closest cloud points to a query, in ascending order of distance.
 * **k-nearest-neighbor graph.** For *every* point in the cloud, find its :math:`k` nearest *other*
   points -- the classic all-nearest-neighbors problem.
+* **Within a radius.** Find every cloud point within a distance of a query, in no particular order: the
+  neighbors a particle method (smoothed particle hydrodynamics, a discrete-element contact search with a
+  cutoff, peridynamics) sums over. Their number varies from point to point, which is why it is a question of
+  its own rather than a k-nearest search with a large :math:`k`.
 
 Answering one query by scanning all :math:`N` points is :math:`\mathcal{O}(N)`, so the
 all-nearest-neighbors graph is :math:`\mathcal{O}(N^2)` -- infeasible for large clouds. A cloud is therefore

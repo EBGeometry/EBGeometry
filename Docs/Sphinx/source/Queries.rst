@@ -46,8 +46,8 @@ Neighbors
 ---------
 
 The last question is about a discrete set: which members are near a given one. A point cloud finds each
-point's k nearest other points, and a sphere cloud finds the spheres touching a sphere, or closer to its
-surface than a gap (:ref:`Chap:PointCloud`). These are the neighbor lists and contact pairs of a particle
+point's k nearest other points, or every point within a radius of it, and a sphere cloud finds the spheres
+touching a sphere, or closer to its surface than a gap (:ref:`Chap:PointCloud`). These are the neighbor lists and contact pairs of a particle
 code.
 
 What comes back

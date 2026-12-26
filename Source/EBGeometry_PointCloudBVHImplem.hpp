@@ -393,6 +393,86 @@ PointCloudBVH<T, K, W>::allNearestNeighbors(std::size_t a_k) const
   return result;
 }
 
+template <class T, size_t K, size_t W>
+template <class Visit>
+EBGEOMETRY_HOST_DEVICE
+inline void
+PointCloudBVH<T, K, W>::forEachWithin(const uint32_t a_point, const T a_radius, Visit&& a_visit) const noexcept
+{
+  EBGEOMETRY_EXPECT(a_point < m_items.size());
+
+  // The visitor is passed on as an lvalue, not forwarded: it is called once per neighbor, and a visitor that adds
+  // up (a count, a density) must be the caller's own object.
+  this->forEachWithin(m_items.at(this->base(), a_point), a_radius, a_visit, a_point);
+}
+
+template <class T, size_t K, size_t W>
+template <class Visit>
+EBGEOMETRY_HOST_DEVICE
+inline void
+PointCloudBVH<T, K, W>::forEachWithin(const Vec3T<T>& a_x,
+                                      const T         a_radius,
+                                      Visit&&         a_visit,
+                                      const uint32_t  a_exclude) const noexcept
+{
+  EBGEOMETRY_EXPECT(std::isfinite(a_x[0]));
+  EBGEOMETRY_EXPECT(std::isfinite(a_x[1]));
+  EBGEOMETRY_EXPECT(std::isfinite(a_x[2]));
+  EBGEOMETRY_EXPECT(std::isfinite(a_radius) && a_radius >= T(0));
+  EBGEOMETRY_EXPECT(a_exclude == PointCloud::InvalidIndex || a_exclude < m_items.size());
+
+  const Packed                    bvh    = this->getBVH();
+  const PODSpan<const PointGroup> groups = bvh.getPrimitives();
+
+  // An empty cloud has no nodes, and the traversal would read the root.
+  if (bvh.getNodes().size() == 0) {
+    return;
+  }
+
+  const T radius2 = a_radius * a_radius;
+
+  // As in query(), the lane loop has the constant bound W with the padding test inside it.
+  const auto evalLeaf =
+    [&groups, &a_x, radius2, a_exclude](auto& a_state, std::size_t a_off, std::size_t a_cnt) noexcept {
+      for (std::size_t g = 0; g < a_cnt; g++) {
+        const PointGroup&   group     = groups[static_cast<std::uint32_t>(a_off + g)];
+        const Array<T, W>   distances = group.getDistances2(a_x);
+        const std::uint32_t numValid  = group.numValid();
+
+        for (std::uint32_t lane = 0; lane < W; lane++) {
+          if (lane < numValid && distances[lane] <= radius2) {
+            const std::uint32_t index = group.getPointId(lane);
+
+            if (index != a_exclude) {
+              CallableDetail::call(a_state, Hit{index, distances[lane]});
+            }
+          }
+        }
+      }
+    };
+
+  // A point within the radius lies in every box on its path, so each box is within the radius of a_x. The bound is
+  // fixed, so every box within it is entered, in the order stored. The leaf test is on the rounded squared distance,
+  // which can accept a point a few ulps beyond the radius, and a box's distance has rounding of its own, so the reach
+  // is padded by a few ulps of the coordinates' size (a_x's and the root box's). The pad only enters a box more now
+  // and then; it finds no point the leaf test would not.
+  const AABB     root = bvh.computeBoundingVolume();
+  const Vec3T<T> lo   = root.getLowCorner();
+  const Vec3T<T> hi   = root.getHighCorner();
+
+  T largest = T(0);
+
+  for (std::size_t d = 0; d < 3; d++) {
+    largest = Math::max(largest, Math::max(Math::max(std::abs(lo[d]), std::abs(hi[d])), std::abs(a_x[d])));
+  }
+
+  const T reach = a_radius + T(16) * Math::Limits<T>::epsilon() * (largest + a_radius);
+
+  const auto bound = [reach](const auto&) noexcept -> T { return reach * reach; };
+
+  bvh.traverse(BVH::PointQuery<T>{a_x}, a_visit, evalLeaf, bound, BVH::DescendAll{}, BVH::AsStored{});
+}
+
 } // namespace EBGeometry
 
 #endif

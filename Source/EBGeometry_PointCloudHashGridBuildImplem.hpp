@@ -159,19 +159,59 @@ inline PointCloudHashGrid<T>::PointCloudHashGrid(Pool&                        a_
 }
 
 template <class T>
+EBGEOMETRY_HOST
+inline void
+PointCloudHashGrid<T>::requireSizing(const Sizing a_sizing, const char* a_who)
+{
+  if (a_sizing.m_isCellSize) {
+    EBGEOMETRY_REQUIRE(std::isfinite(a_sizing.m_value) && a_sizing.m_value > T(0),
+                       "%s: the cell size must be finite and positive (%g)",
+                       a_who,
+                       double(a_sizing.m_value));
+  }
+  else {
+    EBGEOMETRY_REQUIRE(
+      a_sizing.m_value > T(0), "%s: the target points per cell must be positive (%g)", a_who, double(a_sizing.m_value));
+  }
+}
+
+template <class T>
 template <class Source>
 EBGEOMETRY_HOST
 inline PointCloudHashGrid<T>
 PointCloudHashGrid<T>::build(
   Pool& a_pool, const Source& a_source, const uint32_t a_numPoints, const T a_targetPerCell, const uint32_t a_maxPoints)
 {
+  requireSizing(Sizing{a_targetPerCell, false}, "PointCloudHashGrid::build");
+
+  return buildSized(a_pool, a_source, a_numPoints, Sizing{a_targetPerCell, false}, a_maxPoints);
+}
+
+template <class T>
+template <class Source>
+EBGEOMETRY_HOST
+inline PointCloudHashGrid<T>
+PointCloudHashGrid<T>::build(Pool&          a_pool,
+                             const Source&  a_source,
+                             const uint32_t a_numPoints,
+                             const CellSize a_cellSize,
+                             const uint32_t a_maxPoints)
+{
+  requireSizing(Sizing{a_cellSize.value, true}, "PointCloudHashGrid::build");
+
+  return buildSized(a_pool, a_source, a_numPoints, Sizing{a_cellSize.value, true}, a_maxPoints);
+}
+
+template <class T>
+template <class Source>
+EBGEOMETRY_HOST
+inline PointCloudHashGrid<T>
+PointCloudHashGrid<T>::buildSized(
+  Pool& a_pool, const Source& a_source, const uint32_t a_numPoints, const Sizing a_sizing, const uint32_t a_maxPoints)
+{
   static_assert(std::is_floating_point_v<T>, "PointCloudHashGrid requires a floating-point type T");
   static_assert(std::is_trivially_copyable_v<Source>,
                 "PointCloudHashGrid::build: the source of positions must be trivially copyable");
-
-  EBGEOMETRY_REQUIRE(a_targetPerCell > T(0),
-                     "PointCloudHashGrid::build: the target points per cell must be positive (%g)",
-                     double(a_targetPerCell));
 
   // The points are counted in 32 bits, and their index in a key's lower half.
   const uint32_t room = Math::max(a_numPoints, a_maxPoints);
@@ -193,7 +233,7 @@ PointCloudHashGrid<T>::build(
 
   const BoundingVolumes::AABBT<T> box = grid.boxOf(a_source, a_numPoints, "PointCloudHashGrid::build");
 
-  grid.setShape(box.getLowCorner(), box.getHighCorner(), a_numPoints, a_targetPerCell);
+  grid.setShape(box.getLowCorner(), box.getHighCorner(), a_numPoints, a_sizing);
 
   // Room for a rebuild of up to a_maxPoints points: the most cells the rule can give them.
   const std::size_t cells = (room > a_numPoints) ? PointCloudDetail::cellBudget(room) : grid.numCells();
@@ -212,6 +252,32 @@ PointCloudHashGrid<T>::build(Pool&                        a_pool,
                              const T                      a_targetPerCell,
                              const uint32_t               a_maxPoints)
 {
+  requireSizing(Sizing{a_targetPerCell, false}, "PointCloudHashGrid::build");
+
+  return buildSized(a_pool, a_positions, Sizing{a_targetPerCell, false}, a_maxPoints);
+}
+
+template <class T>
+EBGEOMETRY_HOST
+inline PointCloudHashGrid<T>
+PointCloudHashGrid<T>::build(Pool&                        a_pool,
+                             const std::vector<Vec3T<T>>& a_positions,
+                             const CellSize               a_cellSize,
+                             const uint32_t               a_maxPoints)
+{
+  requireSizing(Sizing{a_cellSize.value, true}, "PointCloudHashGrid::build");
+
+  return buildSized(a_pool, a_positions, Sizing{a_cellSize.value, true}, a_maxPoints);
+}
+
+template <class T>
+EBGEOMETRY_HOST
+inline PointCloudHashGrid<T>
+PointCloudHashGrid<T>::buildSized(Pool&                        a_pool,
+                                  const std::vector<Vec3T<T>>& a_positions,
+                                  const Sizing                 a_sizing,
+                                  const uint32_t               a_maxPoints)
+{
   EBGEOMETRY_REQUIRE(a_positions.size() < std::size_t(PointCloud::InvalidIndex),
                      "PointCloudHashGrid::build: too many points for 32-bit indices (%zu points, limit %zu)",
                      a_positions.size(),
@@ -228,7 +294,7 @@ PointCloudHashGrid<T>::build(Pool&                        a_pool,
   // So does one through GPU::parallelFor() in a host build (in emulated device memory). A kernel cannot read the
   // vector: the positions go to scratch in the pool's memory first, released on return.
   if (!a_pool.resource().isDeviceAccessible() || !GPU::enabled) {
-    return build(a_pool, PointCloud::FromArray<T>{a_positions.data()}, numPoints, a_targetPerCell, a_maxPoints);
+    return buildSized(a_pool, PointCloud::FromArray<T>{a_positions.data()}, numPoints, a_sizing, a_maxPoints);
   }
 
   Pool scratch(a_pool.resource());
@@ -244,7 +310,7 @@ PointCloudHashGrid<T>::build(Pool&                        a_pool,
       data, a_pool.resource(), a_positions.data(), hostMemoryResource(), sizeof(Vec3T<T>) * std::size_t(numPoints));
   }
 
-  return build(a_pool, PointCloud::FromArray<T>{data}, numPoints, a_targetPerCell, a_maxPoints);
+  return buildSized(a_pool, PointCloud::FromArray<T>{data}, numPoints, a_sizing, a_maxPoints);
 }
 
 template <class T>
@@ -253,12 +319,30 @@ EBGEOMETRY_HOST
 inline void
 PointCloudHashGrid<T>::rebuild(const Source& a_source, const uint32_t a_numPoints, const T a_targetPerCell)
 {
+  requireSizing(Sizing{a_targetPerCell, false}, "PointCloudHashGrid::rebuild");
+
+  this->rebuildSized(a_source, a_numPoints, Sizing{a_targetPerCell, false});
+}
+
+template <class T>
+template <class Source>
+EBGEOMETRY_HOST
+inline void
+PointCloudHashGrid<T>::rebuild(const Source& a_source, const uint32_t a_numPoints, const CellSize a_cellSize)
+{
+  requireSizing(Sizing{a_cellSize.value, true}, "PointCloudHashGrid::rebuild");
+
+  this->rebuildSized(a_source, a_numPoints, Sizing{a_cellSize.value, true});
+}
+
+template <class T>
+template <class Source>
+EBGEOMETRY_HOST
+inline void
+PointCloudHashGrid<T>::rebuildSized(const Source& a_source, const uint32_t a_numPoints, const Sizing a_sizing)
+{
   static_assert(std::is_trivially_copyable_v<Source>,
                 "PointCloudHashGrid::rebuild: the source of positions must be trivially copyable");
-
-  EBGEOMETRY_REQUIRE(a_targetPerCell > T(0),
-                     "PointCloudHashGrid::rebuild: the target points per cell must be positive (%g)",
-                     double(a_targetPerCell));
   EBGEOMETRY_REQUIRE(a_numPoints <= this->maxPoints(),
                      "PointCloudHashGrid::rebuild: %u points, but the grid has room for %u (see build()'s a_maxPoints)",
                      unsigned(a_numPoints),
@@ -266,7 +350,7 @@ PointCloudHashGrid<T>::rebuild(const Source& a_source, const uint32_t a_numPoint
 
   const BoundingVolumes::AABBT<T> box = this->boxOf(a_source, a_numPoints, "PointCloudHashGrid::rebuild");
 
-  this->setShape(box.getLowCorner(), box.getHighCorner(), a_numPoints, a_targetPerCell, m_cellStart.m_capacity - 1U);
+  this->setShape(box.getLowCorner(), box.getHighCorner(), a_numPoints, a_sizing, m_cellStart.m_capacity - 1U);
   this->fill(a_source, a_numPoints);
 }
 

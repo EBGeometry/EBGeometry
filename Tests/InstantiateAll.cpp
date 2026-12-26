@@ -371,6 +371,23 @@ instantiateFunctionTemplates()
 
     grid.rebuild(PointCloud::FromArray<T>{points.data()}, uint32_t(points.size()));
     (void)grid.maxPoints();
+
+    // A grid with a cell size, from a vector and from a source, rebuilt with one; and the radius queries.
+    using CellSize = typename PointCloudHashGrid<T>::CellSize;
+
+    PointCloudHashGrid<T> sized = PointCloudHashGrid<T>::build(cloudPool, points, CellSize{T(1)});
+
+    (void)PointCloudHashGrid<T>::build(
+      parallelPool, PointCloud::FromArray<T>{points.data()}, uint32_t(points.size()), CellSize{T(1)});
+
+    sized.rebuild(PointCloud::FromArray<T>{points.data()}, uint32_t(points.size()), CellSize{T(1)});
+    (void)sized.cellSize();
+
+    T within = T(0);
+
+    sized.forEachWithin(0U, T(1), [&within](const PointCloud::Hit<T>& a_hit) { within += a_hit.distanceSquared; });
+    sized.forEachWithin(
+      points[0], T(1), [&within](const PointCloud::Hit<T>& a_hit) { within += a_hit.distanceSquared; });
     (void)GPU::boundingBoxOf<T>(PointCloud::FromArray<T>{points.data()}, 1, scratch.data());
 
     // The same for PointCloudBVH, and the exclusive scan its build uses.
@@ -380,6 +397,10 @@ instantiateFunctionTemplates()
 
     bvh.rebuild(PointCloud::FromArray<T>{points.data()}, uint32_t(points.size()));
     (void)bvh.maxPoints();
+
+    bvh.forEachWithin(0U, T(1), [&within](const PointCloud::Hit<T>& a_hit) { within += a_hit.distanceSquared; });
+    bvh.forEachWithin(points[0], T(1), [&within](const PointCloud::Hit<T>& a_hit) { within += a_hit.distanceSquared; });
+    (void)within;
 
     // TriMeshSDF's Morton build, from a vector and from a source, on the host and through GPU::parallelFor().
     {

@@ -930,3 +930,169 @@ TEMPLATE_TEST_CASE("PointCloudHashGrid: a build into an empty pool asks for one 
   REQUIRE(resource.m_allocations == 1);
   REQUIRE(grid.numPoints() == pos.size());
 }
+
+TEMPLATE_TEST_CASE("PointCloudHashGrid::forEachWithin visits exactly the points within the radius",
+                   "[PointCloudHashGrid]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Grid = PointCloudHashGrid<T>;
+
+  using namespace EBGeometryTestPointCloud;
+
+  const std::vector<Vec3T<T>> pos   = makeCloud<T>(500, 2024u);
+  const std::vector<Vec3T<T>> all   = functorTestPoints<T>();
+  const std::vector<T>        radii = {T(0), T(0.04), T(0.15), T(0.4), T(2)};
+  std::vector<Vec3T<T>>       points;
+
+  for (std::size_t i = 0; i < all.size(); i += 7) {
+    points.push_back(all[i]);
+  }
+
+  SECTION("cells sized by points per cell")
+  {
+    Pool       pool(hostMemoryResource());
+    const Grid grid = Grid::build(pool, pos);
+
+    requireWithinMatchesBruteForce(grid, pos, points, radii);
+  }
+
+  SECTION("cells of the radius")
+  {
+    Pool       pool(hostMemoryResource());
+    const Grid grid = Grid::build(pool, pos, typename Grid::CellSize{T(0.15)});
+
+    REQUIRE(grid.cellSize() == T(0.15));
+    requireWithinMatchesBruteForce(grid, pos, points, radii);
+  }
+}
+
+TEMPLATE_TEST_CASE("PointCloudHashGrid::forEachWithin: on the radius, a radius of 0, an excluded point, an empty cloud",
+                   "[PointCloudHashGrid]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Grid = PointCloudHashGrid<T>;
+
+  using namespace EBGeometryTestPointCloud;
+
+  requireWithinEdgeCases<T>(
+    [](Pool& a_pool, const std::vector<Vec3T<T>>& a_pos) { return Grid::build(a_pool, a_pos); });
+  requireWithinEdgeCases<T>([](Pool& a_pool, const std::vector<Vec3T<T>>& a_pos) {
+    return Grid::build(a_pool, a_pos, typename Grid::CellSize{T(0.25)});
+  });
+}
+
+TEMPLATE_TEST_CASE(
+  "PointCloudHashGrid: a cell size is kept, coarsened only past the cell budget, and set again by rebuild",
+  "[PointCloudHashGrid]",
+  EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Grid = PointCloudHashGrid<T>;
+
+  using namespace EBGeometryTestPointCloud;
+
+  const std::vector<Vec3T<T>> pos    = makeCloud<T>(300, 77u);
+  const std::vector<Vec3T<T>> points = {Vec3T<T>(T(0.5), T(0.5), T(0.5)), Vec3T<T>(T(-0.1), T(0.3), T(1.05))};
+  const std::vector<T>        radii  = {T(0), T(0.1), T(0.3)};
+
+  SECTION("a cell size too small for the budget is made larger; the queries stay exact")
+  {
+    for (const T tiny : {T(1e-6), std::numeric_limits<T>::denorm_min()}) {
+      INFO("cell size " << tiny);
+
+      Pool       pool(hostMemoryResource());
+      const Grid grid = Grid::build(pool, pos, typename Grid::CellSize{tiny});
+
+      REQUIRE(grid.cellSize() > tiny);
+      REQUIRE(std::isfinite(grid.cellSize()));
+      requireWithinMatchesBruteForce(grid, pos, points, radii);
+    }
+  }
+
+  SECTION("rebuild with a cell size")
+  {
+    const std::vector<Vec3T<T>> moved = makeCloud<T>(200, 78u);
+
+    Pool pool(hostMemoryResource());
+    Grid grid = Grid::build(pool, pos, typename Grid::CellSize{T(0.2)}, 400U);
+
+    pool.freeze();
+    grid.rebuild(PointCloud::FromArray<T>{moved.data()}, 200U, typename Grid::CellSize{T(0.1)});
+
+    REQUIRE(grid.cellSize() == T(0.1));
+    REQUIRE(grid.numPoints() == moved.size());
+    requireWithinMatchesBruteForce(grid, moved, points, radii);
+  }
+}
+
+TEMPLATE_TEST_CASE("PointCloudHashGrid: a cell size must be finite and positive",
+                   "[PointCloudHashGrid]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Grid = PointCloudHashGrid<T>;
+
+  const std::vector<Vec3T<T>> pos = {Vec3T<T>(T(0), T(0), T(0)), Vec3T<T>(T(1), T(0), T(0))};
+
+  for (const T bad : {T(0), T(-1), std::numeric_limits<T>::infinity(), std::numeric_limits<T>::quiet_NaN()}) {
+    INFO("cell size " << bad);
+    REQUIRE(abortsWith(
+      [&pos, bad] {
+        Pool pool(hostMemoryResource());
+
+        (void)Grid::build(pool, pos, typename Grid::CellSize{bad});
+      },
+      "PointCloudHashGrid::build: the cell size must be finite and positive"));
+  }
+
+  REQUIRE(abortsWith(
+    [&pos] {
+      Pool pool(hostMemoryResource());
+      Grid grid = Grid::build(pool, pos);
+
+      grid.rebuild(PointCloud::FromArray<T>{pos.data()}, 2U, typename Grid::CellSize{T(0)});
+    },
+    "PointCloudHashGrid::rebuild: the cell size must be finite and positive (0)"));
+}
+
+TEMPLATE_TEST_CASE("PointCloudHashGrid::forEachWithin on device matches the host",
+                   "[PointCloudHashGrid][gpu]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Grid = PointCloudHashGrid<T>;
+
+  using namespace EBGeometryTestGPU;
+  using namespace EBGeometryTestPointCloud;
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  Pool       pool(hostMemoryResource());
+  const Grid grid = Grid::build(pool, functorTestCloud<T>(), typename Grid::CellSize{T(0.12)});
+
+  pool.freeze();
+
+  Pool       devicePool = Pool::mirror(pool, deviceTestResource());
+  const Grid deviceView = grid.rebasedView(devicePool);
+
+  const std::vector<Vec3T<T>> points  = functorTestPoints<T>();
+  const std::vector<uint32_t> indices = allIndices(grid.numPoints());
+
+  const auto sameIndices = [](const auto& a_device, const auto& a_host, const auto& a_queries) {
+    const std::vector<std::size_t> device = evaluateOnDevice<std::size_t>(a_device, a_queries);
+    const std::vector<std::size_t> host   = evaluateOnHost<std::size_t>(a_host, a_queries);
+
+    REQUIRE(device == host);
+  };
+
+  const auto sameValues = [](const auto& a_device, const auto& a_host, const auto& a_queries) {
+    requireSameResults(evaluateOnDevice<T>(a_device, a_queries), evaluateOnHost<T>(a_host, a_queries));
+  };
+
+  compareWithinQueries<Grid, T>(
+    deviceView, grid, points, indices, {T(0), T(0.05), T(0.12), T(0.3)}, sameIndices, sameValues);
+}
