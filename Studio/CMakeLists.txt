@@ -219,12 +219,34 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
     list(GET _font 1 _url)
     list(GET _font 2 _sha)
 
+    # A few tries, with a pause between them: the font host turns a request away now and then. The checksum is
+    # compared here rather than by file(DOWNLOAD)'s EXPECTED_HASH, which makes any failed try an error of the
+    # configure even when a later one succeeds.
     if(NOT EXISTS "${_fonts}/${_name}.ttf")
-      file(DOWNLOAD "${_url}" "${_fonts}/${_name}.ttf" EXPECTED_HASH SHA256=${_sha} STATUS _status)
-      list(GET _status 0 _code)
+      foreach(_try 1 2 3)
+        file(DOWNLOAD "${_url}" "${_fonts}/${_name}.ttf" STATUS _status)
+        list(GET _status 0 _code)
+
+        if(_code EQUAL 0)
+          file(SHA256 "${_fonts}/${_name}.ttf" _got)
+
+          if(_got STREQUAL _sha)
+            break()
+          endif()
+
+          set(_code 1)
+          set(_status "checksum ${_got}, expected ${_sha}")
+        endif()
+
+        file(REMOVE "${_fonts}/${_name}.ttf")
+
+        if(_try LESS 3)
+          message(STATUS "ebgstudio: download of its font ${_url} failed (${_status}), trying again")
+          execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 10)
+        endif()
+      endforeach()
 
       if(NOT _code EQUAL 0)
-        file(REMOVE "${_fonts}/${_name}.ttf")
         message(FATAL_ERROR "ebgstudio: could not download its font ${_url}: ${_status}")
       endif()
     endif()
