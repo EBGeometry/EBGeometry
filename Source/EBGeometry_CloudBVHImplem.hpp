@@ -461,8 +461,9 @@ struct MarkDepthFirst
 };
 
 /**
- * @brief Build step 6: write every node of the packed BVH, its row and its box slot; a leaf also packs its groups
- * and writes its primitives' leaf tables, the primitives and their order.
+ * @brief Build step 6: write every node of the packed BVH, its row and its box slot; on the host, a leaf also packs
+ * its groups and writes its primitives' leaf tables, the primitives and their order (WriteLeaves does that through
+ * GPU::parallelFor()).
  * @tparam T      Floating-point precision.
  * @tparam K      Branching factor.
  * @tparam W      Primitives per group.
@@ -520,6 +521,9 @@ struct WriteNodes
   /// @brief Cloud indices in leaf order.
   uint32_t* m_order;
 
+  /// @brief Whether a leaf's thread packs its groups (otherwise WriteLeaves does).
+  bool m_packLeaves;
+
   /**
    * @brief Node @p a_i.
    * @param[in] a_i The node's breadth-first index.
@@ -570,34 +574,109 @@ struct WriteNodes
 
     m_nodes[build.m_depthFirst] = node;
 
-    for (uint32_t g = 0; g < count; g++) {
-      const uint32_t lo    = build.m_lo + g * static_cast<uint32_t>(W);
-      const uint32_t valid = Math::min(static_cast<uint32_t>(W), build.m_hi - lo);
-
-      if constexpr (keepsItems<Prim>) {
-        // Zeroed, so that an optimizer that cannot see valid >= 1 reads nothing uninitialized.
-        Array<Item, W>     items{};
-        Array<uint32_t, W> ids{};
-
-        for (uint32_t j = 0; j < valid; j++) {
-          const uint32_t index = m_keys[lo + j].m_index;
-
-          ids[j]   = index;
-          items[j] = m_source(index);
-
-          m_items[index]   = items[j];
-          m_leafOff[index] = first;
-          m_leafCnt[index] = count;
-          m_order[lo + j]  = index;
-        }
-
-        m_primitives[first + g].packUnchecked(items.data(), ids.data(), valid);
-      }
-      else {
-        // The primitive packs its group straight from the source, and nothing else is kept.
-        Prim::pack(m_primitives[first + g], m_source, m_keys + lo, valid);
-      }
+    if (!m_packLeaves) {
+      return;
     }
+
+    for (uint32_t g = 0; g < count; g++) {
+      this->packGroup(build.m_lo + g * static_cast<uint32_t>(W), build.m_hi, first, g, count);
+    }
+  }
+
+  /**
+   * @brief Pack group @p a_g of a leaf, and write its primitives' leaf tables, the primitives and their order.
+   * @param[in] a_lo    The group's first position in key order.
+   * @param[in] a_hi    The leaf's end in key order.
+   * @param[in] a_first The leaf's first group.
+   * @param[in] a_g     The group, within its leaf.
+   * @param[in] a_count The leaf's group count.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  void
+  packGroup(const uint32_t a_lo,
+            const uint32_t a_hi,
+            const uint32_t a_first,
+            const uint32_t a_g,
+            const uint32_t a_count) const noexcept
+  {
+    const uint32_t valid = Math::min(static_cast<uint32_t>(W), a_hi - a_lo);
+
+    if constexpr (keepsItems<Prim>) {
+      // Zeroed, so that an optimizer that cannot see valid >= 1 reads nothing uninitialized.
+      Array<Item, W>     items{};
+      Array<uint32_t, W> ids{};
+
+      for (uint32_t j = 0; j < valid; j++) {
+        const uint32_t index = m_keys[a_lo + j].m_index;
+
+        ids[j]   = index;
+        items[j] = m_source(index);
+
+        m_items[index]    = items[j];
+        m_leafOff[index]  = a_first;
+        m_leafCnt[index]  = a_count;
+        m_order[a_lo + j] = index;
+      }
+
+      m_primitives[a_first + a_g].packUnchecked(items.data(), ids.data(), valid);
+    }
+    else {
+      // The primitive packs its group straight from the source, and nothing else is kept.
+      Prim::pack(m_primitives[a_first + a_g], m_source, m_keys + a_lo, valid);
+    }
+  }
+};
+
+/**
+ * @brief Build step 7, through GPU::parallelFor(): the leaves' groups, one thread per position in key order. The
+ * thread finds its leaf by descending from the root through the children's key ranges, and the one at the start of
+ * a group packs it. Run when WriteNodes leaves the groups out: one thread per leaf packs its groups one after
+ * another, too few threads for a device.
+ * @tparam T      Floating-point precision.
+ * @tparam K      Branching factor.
+ * @tparam W      Primitives per group.
+ * @tparam Prim   The primitive type.
+ * @tparam Source The primitives' source.
+ */
+template <class T, size_t K, size_t W, class Prim, class Source>
+struct WriteLeaves
+{
+  /// @brief The node writer, whose packGroup() this calls.
+  WriteNodes<T, K, W, Prim, Source> m_write;
+
+  /**
+   * @brief Position @p a_p in key order.
+   * @param[in] a_p The position.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  void
+  operator()(const std::size_t a_p) const noexcept
+  {
+    const auto       p    = static_cast<uint32_t>(a_p);
+    const BuildNode* node = m_write.m_build;
+
+    // The K children's ranges [m_lo, m_hi) split their parent's in key order, so p lies in exactly one of them (an
+    // empty child is passed over), and the last child ends where its parent does.
+    while (node->m_firstChild != NoChildren) {
+      const BuildNode* child = m_write.m_build + node->m_firstChild;
+
+      while (child->m_hi <= p) {
+        child++;
+      }
+
+      node = child;
+    }
+
+    const uint32_t offset = p - node->m_lo;
+
+    if (offset % static_cast<uint32_t>(W) != 0) {
+      return;
+    }
+
+    const uint32_t first = m_write.m_groups[node->m_depthFirst];
+    const uint32_t count = (node->m_hi - node->m_lo + static_cast<uint32_t>(W) - 1U) / static_cast<uint32_t>(W);
+
+    m_write.packGroup(p, node->m_hi, first, offset / static_cast<uint32_t>(W), count);
   }
 };
 
@@ -932,21 +1011,28 @@ CloudBVH<T, K, W, Prim>::write(
 
   void* base = PoolHandle::base();
 
-  this->run(a_sizes.m_nodes,
-            WriteNodes<T, K, W, Prim, Source>{a_source,
-                                              a_scratch.m_keys.data(a_base),
-                                              a_scratch.m_nodes.data(a_base),
-                                              a_scratch.m_boxes.data(a_base),
-                                              a_scratch.m_rows.data(a_base),
-                                              a_scratch.m_groups.data(a_base),
-                                              m_bvhLayout.m_linearNodes.data(base),
-                                              m_bvhLayout.m_childAabbSoA.data(base),
-                                              m_bvhLayout.m_rootBox.data(base),
-                                              m_bvhLayout.m_primitives.data(base),
-                                              m_items.data(base),
-                                              m_leafOff.data(base),
-                                              m_leafCnt.data(base),
-                                              m_order.data(base)});
+  const WriteNodes<T, K, W, Prim, Source> writeNodes{a_source,
+                                                     a_scratch.m_keys.data(a_base),
+                                                     a_scratch.m_nodes.data(a_base),
+                                                     a_scratch.m_boxes.data(a_base),
+                                                     a_scratch.m_rows.data(a_base),
+                                                     a_scratch.m_groups.data(a_base),
+                                                     m_bvhLayout.m_linearNodes.data(base),
+                                                     m_bvhLayout.m_childAabbSoA.data(base),
+                                                     m_bvhLayout.m_rootBox.data(base),
+                                                     m_bvhLayout.m_primitives.data(base),
+                                                     m_items.data(base),
+                                                     m_leafOff.data(base),
+                                                     m_leafCnt.data(base),
+                                                     m_order.data(base),
+                                                     !m_parallel};
+
+  this->run(a_sizes.m_nodes, writeNodes);
+
+  // Through GPU::parallelFor(), the groups in a launch of their own, with a thread per primitive.
+  if (m_parallel) {
+    this->run(a_numItems, WriteLeaves<T, K, W, Prim, Source>{writeNodes});
+  }
 }
 
 template <class T, size_t K, size_t W, class Prim>
