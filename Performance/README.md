@@ -17,6 +17,7 @@ folder measures it. The full description is the *Performance testing* page of th
 | `PointCloud/` | `PointCloudBVH` and `PointCloudHashGrid`: builds, k-NN, queries |
 | `PointCloudBVHBuild/` | `PointCloudBVH`'s `build()` and `rebuild()` where its pool is: in place on the host, and in device memory |
 | `PointCloudHashGridBuild/` | `PointCloudHashGrid`'s `build()` and `rebuild()` where its pool is: in place on the host, and in device memory |
+| `PointCloudWithin/` | `forEachWithin()` on `PointCloudHashGrid` (cells at the cutoff, and its default cells) and `PointCloudBVH`: every particle's neighbors within a cutoff and a density over them, on a uniform and a clustered cloud, on the host and on a device |
 | `SphereCloudBVH/` | `SphereCloudBVH`: its build and rebuild (in place on the host, and in device memory), and the closest sphere |
 | `SphereContacts/` | `SphereCloudBVH::forEachContact()`: every particle's contacts and contact force, on the host and on a device |
 | `SphereCloudRays/` | `SphereCloudBVH`'s ray form: rays through the cloud, and through a box with the cloud cut out of it, fused and in a tape, on the host and on a device |

@@ -1101,3 +1101,76 @@ TEMPLATE_TEST_CASE("PointCloudBVH: a build moves no block, its scratch and its a
 
   REQUIRE(roomy.m_allocations == 1);
 }
+
+TEMPLATE_TEST_CASE("PointCloudBVH::forEachWithin visits exactly the points within the radius",
+                   "[PointCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const std::vector<Vec3T<T>> pos   = makeCloud<T>(500, 2024u);
+  const std::vector<Vec3T<T>> all   = functorTestPoints<T>();
+  const std::vector<T>        radii = {T(0), T(0.04), T(0.15), T(0.4), T(2)};
+  std::vector<Vec3T<T>>       points;
+
+  for (std::size_t i = 0; i < all.size(); i += 7) {
+    points.push_back(all[i]);
+  }
+
+  // The default leaves, and leaves of one point (a group per leaf, most lanes padding) in a narrow tree.
+  Pool pool(hostMemoryResource());
+
+  requireWithinMatchesBruteForce(PointCloudBVH<T>::build(pool, pos), pos, points, radii);
+  requireWithinMatchesBruteForce(PointCloudBVH<T, 2, 4>::build(pool, pos, 1), pos, points, radii);
+}
+
+TEMPLATE_TEST_CASE("PointCloudBVH::forEachWithin: on the radius, a radius of 0, an excluded point, an empty cloud",
+                   "[PointCloudBVH]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  requireWithinEdgeCases<T>(
+    [](Pool& a_pool, const std::vector<Vec3T<T>>& a_pos) { return PointCloudBVH<T>::build(a_pool, a_pos); });
+  requireWithinEdgeCases<T>(
+    [](Pool& a_pool, const std::vector<Vec3T<T>>& a_pos) { return PointCloudBVH<T, 2, 1>::build(a_pool, a_pos, 1); });
+}
+
+TEMPLATE_TEST_CASE("PointCloudBVH::forEachWithin on device matches the host",
+                   "[PointCloudBVH][gpu]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  using namespace EBGeometryTestGPU;
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  Pool pool(hostMemoryResource());
+
+  const TestCloud<T> cloud(pool, functorTestCloud<T>(), 8);
+
+  pool.freeze();
+
+  Pool               devicePool = Pool::mirror(pool, deviceTestResource());
+  const TestCloud<T> deviceView = cloud.rebasedView(devicePool);
+
+  const std::vector<Vec3T<T>> points  = functorTestPoints<T>();
+  const std::vector<uint32_t> indices = allIndices(cloud.numPoints());
+
+  const auto sameIndices = [](const auto& a_device, const auto& a_host, const auto& a_queries) {
+    const std::vector<std::size_t> device = evaluateOnDevice<std::size_t>(a_device, a_queries);
+    const std::vector<std::size_t> host   = evaluateOnHost<std::size_t>(a_host, a_queries);
+
+    REQUIRE(device == host);
+  };
+
+  const auto sameValues = [](const auto& a_device, const auto& a_host, const auto& a_queries) {
+    requireSameResults(evaluateOnDevice<T>(a_device, a_queries), evaluateOnHost<T>(a_host, a_queries));
+  };
+
+  compareWithinQueries<TestCloud<T>, T>(
+    deviceView, cloud, points, indices, {T(0), T(0.05), T(0.12), T(0.3)}, sameIndices, sameValues);
+}

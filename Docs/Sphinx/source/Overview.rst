@@ -46,7 +46,7 @@ Geometry and queries
      - unsigned distance to the nearest point
      - the k nearest points to any point
      - --
-     - each point's k nearest other points
+     - each point's k nearest other points, and every point within a radius
 
 The rows are described in :ref:`Sec:OverviewGeometry`, the columns in :ref:`Chap:Queries`.
 
@@ -67,8 +67,6 @@ The empty cells are choices, not missing pieces of one design:
   cloud. Give the points a radius and trace the sphere cloud instead.
 * **No neighbor searches on a mesh or a composition.** Their parts are faces and leaves, found through the
   closest query; neighbor searches are for discrete sets of particles.
-* **No search within a radius on a point cloud.** A point cloud answers for the k nearest; a sphere cloud
-  finds the spheres within a gap of a sphere.
 
 .. _Sec:OverviewGeometry:
 

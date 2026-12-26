@@ -8,7 +8,7 @@ cloud: ``PointCloudBVH`` (:file:`Source/EBGeometry_PointCloudBVH.hpp`) and ``Poi
 (:file:`Source/EBGeometry_PointCloudHashGrid.hpp`). They are interchangeable: both are built in a
 ``Pool`` from point positions alone, answer the same queries with the same methods --
 ``closestPoint`` / ``closestPoints`` / ``nearestNeighbor`` / ``nearestNeighbors`` /
-``allNearestNeighbors`` -- return the same result type, and can be queried on a GPU. They differ in
+``allNearestNeighbors`` / ``forEachWithin`` -- return the same result type, and can be queried on a GPU. They differ in
 the spatial acceleration structure they build: a hierarchical tree, or a uniform grid. See
 :ref:`Chap:PointCloud` for the conceptual picture and :ref:`Chap:CloudSearch` for the trade-off between the
 two. A third class,
@@ -35,6 +35,35 @@ The classes store no per-point user data. Keep it in your own array and index it
 already in the cloud, excluding it from its own result. ``PointCloudBVH`` additionally seeds such a
 search from the leaf the point lives in -- a strictly cheaper search an external point cannot use
 (see :ref:`Chap:CloudSearch`).
+
+Neighbors within a radius
+_________________________
+
+``forEachWithin(i, r, visit)`` calls ``visit`` once for every other point within ``r`` of cloud point ``i``,
+with a ``Hit`` holding the neighbor's cloud index and squared distance; ``forEachWithin(x, r, visit)`` does the
+same around any position, and takes a cloud index to skip. A point at exactly ``r`` is visited (the test is on
+squared distances), the query point itself is not, and the neighbors come in no particular order, not by
+distance. A device may round a squared distance differently than the host, so a point within rounding of ``r``
+can be visited on one and not the other. Nothing is stored: what happens to a neighbor is up to ``visit``, so the
+query needs no buffer and has no limit on the number of neighbors. On a device, each thread asks for its own point
+and keeps what it adds up in its own variables, so a density or a force over the neighbors needs no list and no
+atomics:
+
+.. code-block:: c++
+
+   GPU::parallelFor(n, [=] EBGEOMETRY_HOST_DEVICE (std::size_t i) {
+     T rho = T(0);
+
+     view.forEachWithin(uint32_t(i), h, [&](const PointCloud::Hit<T>& hit) { rho += m * W(hit.distanceSquared); });
+
+     density[i] = rho;
+   });
+
+Lists of every point's neighbors, for a code that uses them several times, are built from the same call in three
+steps: count each point's neighbors, add up the counts into where each list starts (``GPU::exclusiveScan()`` on a
+device), and fill the lists; :ref:`Chap:ExampleNeighborsWithin` builds them on the device. The lambda above is
+passed to ``parallelFor()`` from host code, which nvcc allows only with ``--extended-lambda``; the example uses a
+struct instead.
 
 Both classes keep their candidates in a ``PointCloud::KBest`` set (`doxygen
 <doxygen/html/classEBGeometry_1_1PointCloud_1_1KBest.html>`__): the k nearest found so far, sorted
@@ -69,7 +98,7 @@ therefore trivially copyable and crosses to a device the same way a ``PackedBVH`
 mirror the pool, call ``rebasedView()``, and pass the returned value into a kernel.
 ``rebasedView()`` and ``deepCopy()`` both return a ``PointCloudBVH``. On the device,
 ``closestPoint()``, ``closestPoints()``, ``nearestNeighbor()`` and ``nearestNeighbors()`` are
-callable; ``allNearestNeighbors()`` returns a ``std::vector`` and stays host-only.
+callable, and so is ``forEachWithin()``; ``allNearestNeighbors()`` returns a ``std::vector`` and stays host-only.
 
 Building where the BVH lives
 ____________________________
@@ -132,6 +161,15 @@ program keeps them (one array per coordinate, a struct per particle, another pre
 ``PointCloud::FromArray`` reads a plain array of ``Vec3T``. The grid keeps its own copy of the positions, in cell
 order, so a query reads a cell's points from consecutive memory. A query reports a point by its index in the
 source, as always.
+
+The cells are sized for about one point each by default, at the cloud's average density over its box (the target
+points per cell scales that). ``build()`` and ``rebuild()`` also take a cell size instead, as a
+``PointCloudHashGrid<T>::CellSize``; the cells are then that size, or larger only when the cloud's box would need
+more cells than the grid allows itself (a number proportional to the points), and ``cellSize()`` says which. For a
+search within a radius, the default cells suit a cloud of about uniform density, and cells near the radius one
+whose points crowd into part of its box, where the default cells hold many points each.
+``Performance/PointCloudWithin`` measures both on a uniform and a clustered cloud;
+:ref:`Chap:ExampleNeighborsWithin` builds a grid with cells of the cutoff over a crowded cloud.
 
 ``rebuild()`` builds the grid again from new positions, in the arrays ``build()`` reserved, so it reserves and
 copies nothing and works on a frozen pool; that suits points that move, such as particles. ``build()``'s last

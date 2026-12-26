@@ -55,6 +55,7 @@ constexpr std::uint64_t SphereRadii  = 53;       ///< SphereCloudBVH: the sphere
 constexpr std::uint64_t Inclusions   = 59;       ///< Regions: where the particles in the matrix are.
 constexpr std::uint64_t NearPart     = 61;       ///< DomainObject: the points around the domain's part.
 constexpr std::uint64_t GridShuffle  = 67;       ///< EBGrid: the shuffled order of the grid's cell centers.
+constexpr std::uint64_t Outliers     = 71;       ///< PointCloudWithin: the points outside the cluster.
 
 } // namespace Seed
 

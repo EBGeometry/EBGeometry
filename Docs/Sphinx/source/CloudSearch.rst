@@ -36,6 +36,11 @@ a **strongly clustered or multi-scale** cloud a single cell size is a poor compr
 where the cloud is dense, too fine where it is sparse), and the density-adaptive hierarchy is the
 better choice.
 
+A search within a radius reads every cell the ball overlaps, with no shells and no stopping rule. Cells of
+about one point each suit it as they suit the nearest-point search, as long as the cloud's density is about
+uniform; when the points crowd into part of a large box, cells sized by the box's average density hold many
+points each, and cells sized near the radius keep the search local.
+
 Self queries
 ------------
 
