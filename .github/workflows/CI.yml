@@ -883,9 +883,10 @@ jobs:
     needs: [Formatting, Codespell, Reuse, Doxygen-check]
     name: GPU HIP compile
     runs-on: ubuntu-24.04
-    # Every tape kernel compiles each built-in shape at every level of the evaluator; with the full set of
-    # analytic shapes the optimized build takes 20 to 35 minutes, and the unoptimized one 6 to 10 more.
-    timeout-minutes: 60
+    # Every tape kernel compiles each built-in shape at every level of the evaluator, so the optimized and the
+    # unoptimized builds are long, and the runners' speed varies from run to run. The timeout is set well above the
+    # slowest recent run, like the Windows jobs', so that a slow runner does not end it partway.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
       - name: Install HIP toolchain
