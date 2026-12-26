@@ -13,7 +13,9 @@ particles, their contacts, and solids cut by them.
 * :ref:`Chap:ExamplePointClouds`: closest points and nearest neighbors in a point cloud, with a BVH or a hash
   grid.
 * :ref:`Chap:ExampleParticleNeighbors`: moving particles and every particle's nearest neighbors after each
-  step, the grid rebuilt where the particles live; then their neighbors within a cutoff, as lists.
+  step, the grid rebuilt where the particles live.
+* :ref:`Chap:ExampleNeighborsWithin`: every particle's neighbors within a cutoff: a density summed over them, and
+  the neighbors as lists, on a GPU.
 * :ref:`Chap:ExampleSphereClouds`: particles of differing sizes packed in a cylinder, the signed distance to
   their union and the closest particle; the cylinder with the particles cut out of it, fused and in a tape,
   and a ray through both.
@@ -31,6 +33,7 @@ particles, their contacts, and solids cut by them.
    ExamplePackedSpheres.rst
    ExamplePointClouds.rst
    ExampleParticleNeighbors.rst
+   ExampleNeighborsWithin.rst
    ExampleSphereClouds.rst
    ExampleParticleContacts.rst
    ExampleTornado.rst

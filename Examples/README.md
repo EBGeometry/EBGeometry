@@ -47,28 +47,29 @@ The reading order:
 18. `ManyObjects`: a `BVHUnion` over many spheres and boxes, and how much it saves over a plain loop; device timing of the query alone.
 19. `PackedSpheres`: thousands of spheres at random places in a cylinder, joined by a smooth BVH union.
 20. `PointClouds`: closest points and the k-nearest-neighbor graph of a point cloud with `PointCloudBVH`, and the same with `PointCloudHashGrid`.
-21. `ParticleNeighbors`: particles that move, in arrays of the program's own, and their 8 nearest neighbors after every step: a `PointCloudHashGrid` built on the device once, with room to grow, and rebuilt in place; then every particle's neighbors within a cutoff, gathered into lists with `forEachWithin()`.
-22. `SphereClouds`: particles of differing sizes packed in a cylinder, in arrays of the program's own: the signed distance to their union and the closest particle, with `SphereCloudBVH`; the cylinder with the particles cut out of it, fused and in a tape, and a ray through both.
-23. `ParticleContacts`: particles of differing sizes pushed apart in a cylinder until none overlap, with a `rebuild()` each round, and their contacts (`SphereCloudBVH::forEachContact()`): one particle's, a contact list in arrays of the program's own, and a near-contact force per particle on a GPU.
-24. `Tornado`: a property carried on a `SphereCloudBVH` of millions of spheres: each sphere's wind speed in an array beside the cloud, in its pool, queried on the host and through `GPU::transform`, and the spheres colored by it through a ray form of the program's own.
+21. `ParticleNeighbors`: particles that move, in arrays of the program's own, and their 8 nearest neighbors after every step: a `PointCloudHashGrid` built on the device once, with room to grow, and rebuilt in place.
+22. `NeighborsWithin`: every particle's neighbors within a cutoff (`forEachWithin()`): a density summed over them with no list, and the neighbors gathered into lists in two passes with `GPU::exclusiveScan()`, on a `PointCloudHashGrid` with cells of the cutoff.
+23. `SphereClouds`: particles of differing sizes packed in a cylinder, in arrays of the program's own: the signed distance to their union and the closest particle, with `SphereCloudBVH`; the cylinder with the particles cut out of it, fused and in a tape, and a ray through both.
+24. `ParticleContacts`: particles of differing sizes pushed apart in a cylinder until none overlap, with a `rebuild()` each round, and their contacts (`SphereCloudBVH::forEachContact()`): one particle's, a contact list in arrays of the program's own, and a near-contact force per particle on a GPU.
+25. `Tornado`: a property carried on a `SphereCloudBVH` of millions of spheres: each sphere's wind speed in an array beside the cloud, in its pool, queried on the host and through `GPU::transform`, and the spheres colored by it through a ray form of the program's own.
 
 **Rays and BVHs**
 
-25. `BVHTraversal`: walking a BVH with a search of your own (`PackedBVH::traverse()`): the nearest object to a point, the first one a ray hits, whether a segment is blocked.
-26. `RayTracing`: casting rays at a triangle mesh (`firstHit()`, `intersects()`): where a ray or a particle's step first crosses the surface, and the same walk of the BVH written by hand.
+26. `BVHTraversal`: walking a BVH with a search of your own (`PackedBVH::traverse()`): the nearest object to a point, the first one a ray hits, whether a segment is blocked.
+27. `RayTracing`: casting rays at a triangle mesh (`firstHit()`, `intersects()`): where a ray or a particle's step first crosses the surface, and the same walk of the BVH written by hand.
 
 **Extending the library**
 
-27. `OctreeBoundingVolume`: estimating a bounding box for a function with no closed-form one.
-28. `CustomShape`: a shape type of your own in a `Tape`, in managed memory, called from a kernel written out by hand.
-29. `Twist`: an operation of your own, a twist about the y axis, applied to a mesh.
+28. `OctreeBoundingVolume`: estimating a bounding box for a function with no closed-form one.
+29. `CustomShape`: a shape type of your own in a `Tape`, in managed memory, called from a kernel written out by hand.
+30. `Twist`: an operation of your own, a twist about the y axis, applied to a mesh.
 
 **Tuning**
 
-30. `HostTuning`: the BVH branching factor and SIMD width tuned to the host's SIMD flags, against the portable defaults.
-31. `DeviceTuning`: `GPU::transform()`'s block size and register budget, timed on a sample of the queries, the fastest kept.
-32. `QueryOrder`: particles queried against a mesh in the order they arrived, then in `GPU::mortonOrder()`'s order.
-33. `BuildBVH`: comparing the BVH construction methods by build time.
+31. `HostTuning`: the BVH branching factor and SIMD width tuned to the host's SIMD flags, against the portable defaults.
+32. `DeviceTuning`: `GPU::transform()`'s block size and register budget, timed on a sample of the queries, the fastest kept.
+33. `QueryOrder`: particles queried against a mesh in the order they arrived, then in `GPU::mortonOrder()`'s order.
+34. `BuildBVH`: comparing the BVH construction methods by build time.
 
 Every example that builds a shape (`Shapes`, `BasicCSG`, `LanguageCSG`, `Lathe`, `SmoothCSG`, `Transforms`, `Repetition`,
 `ValueOperations`, `FusedCSG`, `MeshSDF`, `MeshClosestPoint`, `MeshCSG`, `Shell`, `SurfaceLabels`, `Materials`, `LanguageDomains`, `NestedBVH`,

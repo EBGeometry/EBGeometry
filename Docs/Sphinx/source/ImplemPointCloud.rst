@@ -61,7 +61,7 @@ atomics:
 
 Lists of every point's neighbors, for a code that uses them several times, are built from the same call in three
 steps: count each point's neighbors, add up the counts into where each list starts (``GPU::exclusiveScan()`` on a
-device), and fill the lists; :ref:`Chap:ExampleParticleNeighbors` builds them on the device. The lambda above is
+device), and fill the lists; :ref:`Chap:ExampleNeighborsWithin` builds them on the device. The lambda above is
 passed to ``parallelFor()`` from host code, which nvcc allows only with ``--extended-lambda``; the example uses a
 struct instead.
 
@@ -168,7 +168,8 @@ points per cell scales that). ``build()`` and ``rebuild()`` also take a cell siz
 more cells than the grid allows itself (a number proportional to the points), and ``cellSize()`` says which. For a
 search within a radius, the default cells suit a cloud of about uniform density, and cells near the radius one
 whose points crowd into part of its box, where the default cells hold many points each.
-``Performance/PointCloudWithin`` measures both on a uniform and a clustered cloud.
+``Performance/PointCloudWithin`` measures both on a uniform and a clustered cloud;
+:ref:`Chap:ExampleNeighborsWithin` builds a grid with cells of the cutoff over a crowded cloud.
 
 ``rebuild()`` builds the grid again from new positions, in the arrays ``build()`` reserved, so it reserves and
 copies nothing and works on a frozen pool; that suits points that move, such as particles. ``build()``'s last
