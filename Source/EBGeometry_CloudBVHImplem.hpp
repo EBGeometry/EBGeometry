@@ -655,6 +655,8 @@ struct WriteLeaves
     const auto       p    = static_cast<uint32_t>(a_p);
     const BuildNode* node = m_write.m_build;
 
+    // The K children's ranges [m_lo, m_hi) split their parent's in key order, so p lies in exactly one of them (an
+    // empty child is passed over), and the last child ends where its parent does.
     while (node->m_firstChild != NoChildren) {
       const BuildNode* child = m_write.m_build + node->m_firstChild;
 

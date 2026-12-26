@@ -75,8 +75,13 @@ namespace EBGeometry {
  * 5. The child-box rows (one per interior node, in depth-first order), and each leaf's groups of W
  *    points (in depth-first order), placed by two exclusive scans over the nodes in depth-first order.
  * 6. Every node written by its own thread: its children's depth-first indices, its row, its children's
- *    boxes into that row, its box slot; a leaf also packs its groups and writes, for each of its
- *    points, the position (by cloud index), the leaf tables and the point's place in the leaf order.
+ *    boxes into that row, its box slot. On the host, a leaf also packs its groups and writes, for each
+ *    of its points, the position (by cloud index), the leaf tables and the point's place in the leaf
+ *    order.
+ * 7. Through GPU::parallelFor(), those groups and tables are written in a launch of their own, one
+ *    thread per point in the sorted order: it finds its leaf by descending from the root through the
+ *    children's ranges, and the thread at the start of a group packs the group. One thread per leaf is
+ *    too few threads for a device.
  *
  * A cut that needs no median or sort of its range is what makes the tree the same on every side, and
  * cheap to build on a device. The alternatives: a top-down longest-axis midpoint build, the reference
