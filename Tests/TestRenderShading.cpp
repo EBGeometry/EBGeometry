@@ -620,6 +620,194 @@ TEMPLATE_TEST_CASE("Render: every look has its own name, and sets the backdrop a
   CHECK(std::unique(codes.begin(), codes.end()) == codes.end());
 }
 
+TEMPLATE_TEST_CASE("Render: every backdrop and floor style has its own name", "[Render]", EBGEOMETRY_TEST_PRECISIONS)
+{
+  std::vector<std::string> backdrops;
+  std::vector<std::string> floors;
+
+  for (uint8_t b = 0; b < Render::NumBackdrops; b++) {
+    backdrops.emplace_back(Render::backdropName(Render::Backdrop(b)));
+  }
+  for (uint8_t f = 0; f < Render::NumFloorStyles; f++) {
+    floors.emplace_back(Render::floorStyleName(Render::FloorStyle(f)));
+  }
+
+  CHECK(backdrops[0] == "sky");
+  CHECK(backdrops[4] == "clouds");
+  CHECK(backdrops[5] == "overcast");
+  CHECK(floors[0] == "checker");
+  CHECK(floors[4] == "mirror");
+
+  std::sort(backdrops.begin(), backdrops.end());
+  std::sort(floors.begin(), floors.end());
+
+  CHECK(std::unique(backdrops.begin(), backdrops.end()) == backdrops.end());
+  CHECK(std::unique(floors.begin(), floors.end()) == floors.end());
+}
+
+TEMPLATE_TEST_CASE("Render: the clouds lie on the sky, fixed to the scene, and none at no cover",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  // A small sphere far below the view: the image is all sky.
+  const SphereSDF<T> sphere(Vec3(T(0), T(-100), T(0)), T(0.1));
+
+  Render::Camera<T> camera;
+
+  camera.m_target   = Vec3::zeros();
+  camera.m_pitch    = T(-40);
+  camera.m_distance = T(4);
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  // The light from below, so that its glow is not on the sky looked at.
+  settings.m_lightFromCamera = false;
+  settings.m_light           = Vec3(T(0), T(-1), T(0));
+  settings.m_backdrop        = Render::Backdrop::Sky;
+
+  Render::Renderer<T> renderer(settings);
+  Render::Image       sky;
+  Render::Image       none;
+  Render::Image       cloudy;
+  Render::Image       turned;
+
+  (void)renderer.render(sphere, camera, sky);
+
+  renderer.settings().m_backdrop   = Render::Backdrop::Clouds;
+  renderer.settings().m_cloudCover = T(0);
+
+  (void)renderer.render(sphere, camera, none);
+
+  renderer.settings().m_cloudCover = T(0.6);
+
+  (void)renderer.render(sphere, camera, cloudy);
+
+  // With no cover, the clouds' sky is the sky.
+  CHECK(none.m_pixels == sky.m_pixels);
+
+  // With some, it is not: more shades, and lighter where the clouds are.
+  const auto shades = [](const Render::Image& a_image) {
+    std::vector<uint32_t> s(a_image.m_pixels.begin(), a_image.m_pixels.end());
+
+    std::sort(s.begin(), s.end());
+
+    return std::unique(s.begin(), s.end()) - s.begin();
+  };
+
+  CHECK(shades(cloudy) > shades(sky) + 20);
+
+  // The sky alone depends only on a direction's height, so turning the camera about the up axis keeps it; the clouds
+  // are fixed to the scene and turn out of the view.
+  camera.m_yaw += T(90);
+
+  (void)renderer.render(sphere, camera, turned);
+
+  CHECK(turned.m_pixels != cloudy.m_pixels);
+
+  renderer.settings().m_backdrop = Render::Backdrop::Sky;
+
+  Render::Image skyTurned;
+
+  (void)renderer.render(sphere, camera, skyTurned);
+
+  CHECK(skyTurned.m_pixels == sky.m_pixels);
+}
+
+TEMPLATE_TEST_CASE("Render: the overcast sky is an even gray, lighter above the horizon than below",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3(T(0), T(-100), T(0)), T(0.1));
+
+  Render::Camera<T> camera;
+
+  camera.m_target   = Vec3::zeros();
+  camera.m_pitch    = T(0);
+  camera.m_distance = T(4);
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  settings.m_backdrop = Render::Backdrop::Overcast;
+
+  const Render::Renderer<T> renderer(settings);
+  Render::Image             image;
+
+  (void)renderer.render(sphere, camera, image);
+
+  const Channels top    = channels(image.at(size / 2, 0));
+  const Channels bottom = channels(image.at(size / 2, size - 1));
+
+  CHECK(top.r > bottom.r);
+  CHECK(std::abs(top.r - top.b) <= 6);
+  CHECK(std::abs(top.r - top.g) <= 6);
+}
+
+TEMPLATE_TEST_CASE("Render: a mirror floor under the clouds shows them", "[Render]", EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(0.2));
+
+  Render::Camera<T> camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  camera.m_pitch    = T(25);
+  camera.m_distance = T(3);
+
+  constexpr uint32_t size = 64;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  settings.m_floor            = true;
+  settings.m_floorStyle       = Render::FloorStyle::Mirror;
+  settings.m_floorColor       = Vec3(T(0.02), T(0.02), T(0.02));
+  settings.m_floorReflectance = T(1);
+  settings.m_floorFade        = T(50);
+  settings.m_shadows          = false;
+  settings.m_occlusion        = false;
+  settings.m_lightFromCamera  = false;
+  settings.m_light            = Vec3(T(0), T(-1), T(0));
+  settings.m_backdrop         = Render::Backdrop::Overcast;
+
+  Render::Renderer<T> renderer(settings);
+  Render::Image       overcast;
+  Render::Image       cloudy;
+
+  (void)renderer.render(sphere, camera, overcast);
+
+  renderer.settings().m_backdrop   = Render::Backdrop::Clouds;
+  renderer.settings().m_cloudCover = T(0.7);
+
+  (void)renderer.render(sphere, camera, cloudy);
+
+  // The floor fills the lower half: under the even overcast sky it is nearly one shade, under the clouds many.
+  const auto shades = [&](const Render::Image& a_image) {
+    std::vector<uint32_t> s;
+
+    for (uint32_t row = size - size / 4; row < size; row++) {
+      for (uint32_t column = 0; column < size; column++) {
+        s.push_back(a_image.at(column, row));
+      }
+    }
+
+    std::sort(s.begin(), s.end());
+
+    return std::unique(s.begin(), s.end()) - s.begin();
+  };
+
+  CHECK(shades(cloudy) > 2 * shades(overcast));
+}
+
 TEMPLATE_TEST_CASE("Render: on every look, the section plane's lines of equal distance stand out from the plane",
                    "[Render]",
                    EBGEOMETRY_TEST_PRECISIONS)

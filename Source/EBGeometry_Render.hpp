@@ -133,8 +133,26 @@ enum class Backdrop : uint8_t
   Sky,      ///< Settings::m_skyHorizon to Settings::m_skyZenith by the ray's elevation above the horizon.
   Plain,    ///< Settings::m_background.
   Gradient, ///< Settings::m_gradientFrom at the top of the view to Settings::m_gradientTo at its bottom.
-  Vignette  ///< Settings::m_gradientFrom at the center of the view to Settings::m_gradientTo at its corners.
+  Vignette, ///< Settings::m_gradientFrom at the center of the view to Settings::m_gradientTo at its corners.
+  Clouds,   ///< Backdrop::Sky with clouds on it (Settings::m_cloudCover, Settings::m_cloudScale) and a glow around the
+            ///< light, by the ray's direction.
+  Overcast  ///< A bright, even gray sky, a little lighter straight up, by the ray's direction.
 };
+
+/**
+ * @brief How many backdrops there are (Backdrop's values are 0 to NumBackdrops - 1).
+ */
+inline constexpr uint8_t NumBackdrops = 6;
+
+/**
+ * @brief A backdrop's name, as the .ebg view block writes it: "sky", "plain", "gradient", "vignette", "clouds" or
+ * "overcast".
+ * @param[in] a_backdrop The backdrop.
+ * @return Its name.
+ */
+EBGEOMETRY_HOST
+inline const char*
+backdropName(Backdrop a_backdrop) noexcept;
 
 /**
  * @brief How the floor under the shape is drawn, when there is one (Settings::m_floor, Settings::m_floorStyle).
@@ -147,8 +165,24 @@ enum class FloorStyle : uint8_t
   Plain,      ///< Settings::m_floorColor.
   ShadowOnly, ///< The backdrop, darkened where the shape shadows it: no floor is seen, only the shape's shadow.
   Mirror      ///< Settings::m_floorColor, reflecting the shape by Settings::m_floorReflectance: one more trace per
-              ///< pixel of the floor.
+              ///< pixel of the floor. Under a backdrop that goes by direction (Backdrop::Sky, Clouds, Overcast) it
+              ///< reflects the backdrop too; under one that goes by the screen, it shows the backdrop behind it.
 };
+
+/**
+ * @brief How many floor styles there are (FloorStyle's values are 0 to NumFloorStyles - 1).
+ */
+inline constexpr uint8_t NumFloorStyles = 5;
+
+/**
+ * @brief A floor style's name, as the .ebg view block writes it: "checker", "grid", "plain", "shadow_only" or
+ * "mirror".
+ * @param[in] a_style The floor style.
+ * @return Its name.
+ */
+EBGEOMETRY_HOST
+inline const char*
+floorStyleName(FloorStyle a_style) noexcept;
 
 /**
  * @brief Named combinations of the backdrop and the floor (see setLook()).
@@ -569,6 +603,16 @@ struct Settings
   Vec3T<T> m_skyZenith = Vec3T<T>(T(0.32), T(0.45), T(0.66));
 
   /**
+   * @brief How much of the sky clouds cover (Backdrop::Clouds), from 0 (none) to 1 (all of it).
+   */
+  T m_cloudCover = T(0.5);
+
+  /**
+   * @brief The clouds' size (Backdrop::Clouds), greater than 0: larger, fewer and larger clouds.
+   */
+  T m_cloudScale = T(1);
+
+  /**
    * @brief The background of Backdrop::Plain.
    */
   Vec3T<T> m_background = Vec3T<T>(T(0.16), T(0.17), T(0.19));
@@ -850,10 +894,10 @@ sectionAxes(const Vec3T<T>& a_normal, Vec3T<T>& a_u, Vec3T<T>& a_v) noexcept;
 
 /**
  * @brief Set the backdrop and the floor to a named look.
- * @details Sets m_backdrop, its colors (m_skyHorizon, m_skyZenith, m_background, m_gradientFrom, m_gradientTo),
- * m_floor, m_floorStyle, the floor's colors and lines, m_floorFade, m_floorReflectance and m_lightSize; leaves the
- * rest (the shape's colors, the light's direction, the section) as it is. Change any of these afterwards to adjust a
- * look.
+ * @details Sets m_backdrop, its colors (m_skyHorizon, m_skyZenith, m_background, m_gradientFrom, m_gradientTo), the
+ * clouds (m_cloudCover, m_cloudScale), m_floor, m_floorStyle, the floor's colors and lines, m_floorFade,
+ * m_floorReflectance and m_lightSize; leaves the rest (the shape's colors, the light's direction, the section) as it
+ * is. Change any of these afterwards to adjust a look.
  * @tparam T Floating-point precision.
  * @param[in,out] a_settings Settings.
  * @param[in]     a_look     The look.

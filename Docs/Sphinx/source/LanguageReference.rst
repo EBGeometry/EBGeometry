@@ -124,9 +124,16 @@ The view block
      - the vertical field of view in degrees; ``orthographic = true`` for parallel rays
    * - ``look = "NAME"``
      - the look of the backdrop and the floor: ``sky`` (the default), ``dark``, ``gradient``, ``shadow_only``,
-       ``light_grid``, ``studio``, ``mirror``, ``dark_grid``, ``blueprint`` or ``light_mirror``, as the viewer's B key steps through them
+       ``light_grid``, ``studio``, ``mirror``, ``dark_grid``, ``blueprint`` or ``light_mirror``, as the viewer's B key steps through them;
+       ``backdrop``, ``background`` and ``floor_style`` change what it sets
+   * - ``backdrop = "NAME"``
+     - the sky, over the look's: ``sky``, ``plain``, ``gradient``, ``vignette``, ``clouds`` or ``overcast``
+   * - ``cloud_cover = 0.6``
+     - how much of the sky the clouds cover, from 0 to 1 (``backdrop = "clouds"``)
    * - ``background = (r, g, b)``
      - a plain background of that color, each component from 0 to 1, instead of the look's backdrop (its floor kept)
+   * - ``floor_style = "NAME"``
+     - the floor's style, over the look's: ``checker``, ``grid``, ``plain``, ``shadow_only`` or ``mirror``
    * - ``floor = false``
      - no floor under the object
    * - ``units = "mm"``

@@ -5098,7 +5098,10 @@ private:
                                                "orthographic",
                                                "look",
                                                "background",
+                                               "backdrop",
+                                               "cloud_cover",
                                                "floor",
+                                               "floor_style",
                                                "units"};
 
     const ExprIndex<T>& index = *m_model.m_index;
