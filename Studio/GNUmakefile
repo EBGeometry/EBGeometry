@@ -153,15 +153,15 @@ _deps/imgui-%.o: $(IMGUI_DIR)/imgui.h GNUmakefile
 # The fonts: fetched once and checked, then turned into C arrays by ImGui's own tool (made extern: a const array at
 # namespace scope is local to its file in C++).
 _deps/fonts/sans.ttf:
-	mkdir -p _deps/fonts && curl -fsSL -o $@.part $(FONT_SANS_URL)
+	mkdir -p _deps/fonts && curl -fsSL --retry 3 --retry-delay 10 -o $@.part $(FONT_SANS_URL)
 	echo "$(FONT_SANS_SHA)  $@.part" | sha256sum -c --quiet - && mv $@.part $@
 
 _deps/fonts/mono.ttf:
-	mkdir -p _deps/fonts && curl -fsSL -o $@.part $(FONT_MONO_URL)
+	mkdir -p _deps/fonts && curl -fsSL --retry 3 --retry-delay 10 -o $@.part $(FONT_MONO_URL)
 	echo "$(FONT_MONO_SHA)  $@.part" | sha256sum -c --quiet - && mv $@.part $@
 
 _deps/pfd/portable-file-dialogs.h:
-	mkdir -p _deps/pfd && curl -fsSL -o $@.part $(PFD_URL)
+	mkdir -p _deps/pfd && curl -fsSL --retry 3 --retry-delay 10 -o $@.part $(PFD_URL)
 	echo "$(PFD_SHA)  $@.part" | sha256sum -c --quiet - && mv $@.part $@
 
 _deps/binary_to_compressed_c: $(IMGUI_DIR)/imgui.h

@@ -208,6 +208,39 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
   # Another project's code: its warnings are its own (a build with -Werror in CMAKE_CXX_FLAGS still builds it).
   target_compile_options(ebgstudio_imgui PRIVATE ${_studio_quiet})
 
+  # Downloads a file into place unless it is there already, and checks it, with a few tries and a pause between them:
+  # the host turns a request away now and then. The checksum is compared here rather than by file(DOWNLOAD)'s
+  # EXPECTED_HASH, which makes any failed try an error of the configure even when a later one succeeds.
+  function(ebgstudio_download a_url a_file a_sha a_what)
+    if(EXISTS "${a_file}")
+      return()
+    endif()
+
+    foreach(_try 1 2 3)
+      file(DOWNLOAD "${a_url}" "${a_file}" STATUS _status)
+      list(GET _status 0 _code)
+
+      if(_code EQUAL 0)
+        file(SHA256 "${a_file}" _got)
+
+        if(_got STREQUAL a_sha)
+          return()
+        endif()
+
+        set(_status "checksum ${_got}, expected ${a_sha}")
+      endif()
+
+      file(REMOVE "${a_file}")
+
+      if(_try LESS 3)
+        message(STATUS "ebgstudio: download of ${a_what} failed (${_status}), trying again")
+        execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 10)
+      endif()
+    endforeach()
+
+    message(FATAL_ERROR "ebgstudio: could not download ${a_what}: ${_status}")
+  endfunction()
+
   # The fonts, checked, and ImGui's tool that writes a font as a compressed C array.
   set(_fonts "${CMAKE_CURRENT_BINARY_DIR}/fonts")
 
@@ -219,15 +252,7 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
     list(GET _font 1 _url)
     list(GET _font 2 _sha)
 
-    if(NOT EXISTS "${_fonts}/${_name}.ttf")
-      file(DOWNLOAD "${_url}" "${_fonts}/${_name}.ttf" EXPECTED_HASH SHA256=${_sha} STATUS _status)
-      list(GET _status 0 _code)
-
-      if(NOT _code EQUAL 0)
-        file(REMOVE "${_fonts}/${_name}.ttf")
-        message(FATAL_ERROR "ebgstudio: could not download its font ${_url}: ${_status}")
-      endif()
-    endif()
+    ebgstudio_download("${_url}" "${_fonts}/${_name}.ttf" ${_sha} "its font ${_url}")
   endforeach()
 
   add_executable(ebgstudio_binary_to_compressed_c "${_imgui}/misc/fonts/binary_to_compressed_c.cpp")
@@ -252,19 +277,9 @@ if(EBGEOMETRY_VIEWER STREQUAL "SDL2")
   # GNUmakefile does.
   set(_pfd "${CMAKE_CURRENT_BINARY_DIR}/pfd/portable-file-dialogs.h")
 
-  if(NOT EXISTS "${_pfd}")
-    file(DOWNLOAD
-         "https://raw.githubusercontent.com/samhocevar/portable-file-dialogs/c12ea8c9a727f5320a2b4570aee863bbede2a204/portable-file-dialogs.h"
-         "${_pfd}"
-         EXPECTED_HASH SHA256=5cb1e6e63af588a274c676519be4cd763ce77904632c58a5b1393b438d1c7c6a
-         STATUS _status)
-    list(GET _status 0 _code)
-
-    if(NOT _code EQUAL 0)
-      file(REMOVE "${_pfd}")
-      message(FATAL_ERROR "ebgstudio: could not download portable-file-dialogs: ${_status}")
-    endif()
-  endif()
+  ebgstudio_download(
+    "https://raw.githubusercontent.com/samhocevar/portable-file-dialogs/c12ea8c9a727f5320a2b4570aee863bbede2a204/portable-file-dialogs.h"
+    "${_pfd}" 5cb1e6e63af588a274c676519be4cd763ce77904632c58a5b1393b438d1c7c6a "portable-file-dialogs")
 
   target_include_directories(ebgstudio SYSTEM PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/pfd")
 
