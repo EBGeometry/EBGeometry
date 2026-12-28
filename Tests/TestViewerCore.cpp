@@ -258,7 +258,8 @@ TEMPLATE_TEST_CASE("Viewer: M steps through the views, the depth view after the 
 
   shift.m_shift = true;
 
-  const Render::ViewMode forward[] = {Render::ViewMode::XRay,
+  const Render::ViewMode forward[] = {Render::ViewMode::Physical,
+                                      Render::ViewMode::XRay,
                                       Render::ViewMode::CostHit,
                                       Render::ViewMode::CostCrossing,
                                       Render::ViewMode::Depth,

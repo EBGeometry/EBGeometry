@@ -803,7 +803,7 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
   int view = static_cast<int>(settings.m_viewMode);
 
   if (PanelsDetail::combo(
-        "View", view, {"Shaded", "Depth", "X-ray", "Cost of firstHit()", "Cost of firstCrossing()"})) {
+        "View", view, {"Shaded", "Depth", "X-ray", "Cost of firstHit()", "Cost of firstCrossing()", "Physical"})) {
     settings.m_viewMode = static_cast<Render::ViewMode>(view);
     changed             = true;
   }

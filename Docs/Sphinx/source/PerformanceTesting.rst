@@ -60,6 +60,7 @@ What is in Performance/
      Render/main.cpp          one frame of the renderer
      RenderSection/main.cpp   one frame of a view of regions cut by the section plane
      RenderSkies/main.cpp     one frame under the cloudy sky over a mirror floor
+     RenderPhysical/main.cpp  one frame in the physical view, in a metal and in a clear finish
      MeshCSG/main.cpp         a mesh in plain and smooth unions: rays and frames
      MeshBuild/main.cpp       TriMeshSDF::build(), the Morton build where the pool is
      MeshClosestPoint/main.cpp  a mesh's closestPoint() and gradient()
@@ -976,6 +977,20 @@ Family                                Build  Measures
                                              ``Renderer::render()``
 ``csg/frame-clouds-mirror``           GPU    a 512 x 512 frame's pixels as a host/device pair,
                                              through ``Render::PixelQuery``, in row order
+====================================  =====  =====================================================
+
+**RenderPhysical** (``Performance/RenderPhysical``): the frame of RenderSkies in the physical view
+(``ViewMode::Physical``), with 2 x 2 rays per pixel and up to six reflections and refractions per ray, once with the
+solid in the ``metal`` finish, whose rays are reflected from surface to surface, and once in the ``clear`` finish,
+whose rays are refracted through the solid. The physical view's own kernel is what these frames measure.
+
+====================================  =====  =====================================================
+Family                                Build  Measures
+====================================  =====  =====================================================
+``csg/frame-metal``,                  host   a 192 x 192 frame on one thread, through
+``csg/frame-clear``                          ``Renderer::render()``
+``csg/frame-metal``,                  GPU    a 512 x 512 frame's pixels as a host/device pair,
+``csg/frame-clear``                          through the physical view's pixel functor, in row order
 ====================================  =====  =====================================================
 
 **RenderSection** (``Performance/RenderSection``): one whole frame of the renderer of an assembly of 48 regions

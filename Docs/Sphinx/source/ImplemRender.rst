@@ -75,8 +75,12 @@ default.
      - The image size in pixels (960 x 960); rays per pixel along each axis (2, so 2 x 2; from 1 to 15); host
        threads (0: one per hardware thread).
    * - ``m_viewMode``, ``m_xrayOpacity``
-     - What is drawn: ``ViewMode::Shaded`` (the default), ``Depth``, ``XRay``, ``CostHit`` or ``CostCrossing``
-       (see :ref:`Chap:Rendering`); how opaque each surface is in an x-ray.
+     - What is drawn: ``ViewMode::Shaded`` (the default), ``Physical``, ``Depth``, ``XRay``, ``CostHit`` or
+       ``CostCrossing`` (see :ref:`Chap:Rendering`); how opaque each surface is in an x-ray.
+   * - ``m_finish``, ``m_finishes``, ``m_hasFinish``, ``m_bounces``
+     - In the physical view: the finish of every surface, the finishes of the first ``Settings::PrimitiveColors``
+       keys that have their own (colored by primitive), and how many reflections and refractions a ray is followed
+       through (6). See `The physical view`_.
    * - ``m_colorBy``, ``m_color``, ``m_primitiveColors``
      - How surfaces are colored: ``ColorBy::Normal`` (the default), ``Uniform`` (in ``m_color``) or
        ``Primitive``, by ``HitT::m_primitive`` (a tape's leaf, a mesh's face); ``m_primitiveColors`` gives the
@@ -178,6 +182,73 @@ region, material, surface label, surface, part, interface or surface group), a k
 surfaces, regions and surface groups seen through, a domain's surface groups (``m_surfaceGroups``, from
 ``Domain::surfaceGroups()``), and what is highlighted. Regions are hidden and seen through by bits, so only
 the first 64 can be; later ones are always shown.
+
+The physical view
+-----------------
+
+``ViewMode::Physical`` lights each surface by its finish, a
+`Finish <doxygen/html/structEBGeometry_1_1Render_1_1Finish.html>`__: how metallic and how rough it is, how much light
+it lets through and with what index of refraction, how worn or brushed it looks, and how much it disperses light. A
+metal reflects what is around it in its own color, a clear solid refracts it and is tinted by its color with depth,
+and a rough surface blurs both over a pixel's rays, so the physical view wants several rays per pixel
+(``m_supersampling``). The color of a surface is the one it has in the other views; the finish adds only how it
+takes the light. The physical view has a kernel of its own, so the other views run the same code with or without
+it; each reflection or refraction it follows costs about another trace of the scene.
+
+Thirteen named finishes cover the usual surfaces, each in the surface's own color: ``polished_metal``, ``metal``,
+``brushed_metal``, ``worn_metal``, ``rough_metal``, ``glossy``, ``satin``, ``matte``, ``rubber``, ``weathered``,
+``clear``, ``frosted`` and ``liquid``. ``finishByName()`` gives one by its name and ``finishName()`` the name of each
+of the ``NumFinishes``; a finish is a plain value, so a named one can be changed afterwards:
+
+.. code-block:: c++
+
+   Render::Settings<T> settings;
+
+   settings.m_viewMode      = Render::ViewMode::Physical;
+   settings.m_colorBy       = Render::ColorBy::Primitive;
+   settings.m_supersampling = 4;
+
+   Render::finishByName("metal", settings.m_finish);           // every key without a finish of its own
+
+   Render::finishByName("clear", settings.m_finishes[2]);      // key 2: a lens of fused silica
+   settings.m_finishes[2].m_ior = T(1.46);
+   settings.m_hasFinish[2]      = true;
+
+A key without a finish of its own takes ``m_finish``, by default a dielectric of medium roughness. ``clear`` and
+``frosted`` start at the index of glass, 1.5, and ``liquid`` at water's, 1.33. Some common indices:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 40 20
+
+   * - Material
+     - Index
+   * - Ice
+     - 1.31
+   * - Water
+     - 1.33
+   * - Fused silica (quartz glass)
+     - 1.46
+   * - Oil
+     - 1.47
+   * - Acrylic
+     - 1.49
+   * - Window glass
+     - 1.52
+   * - Sapphire
+     - 1.77
+   * - Diamond
+     - 2.42
+
+``m_abbe`` sets how much a clear solid disperses light, by its Abbe number (crown glass about 58, flint glass about
+30; 0, the default, for none). Each of a pixel's rays then follows one of red, green and blue through the solid, so
+the colors separate only with several rays per pixel; with one, as a viewer draws while the camera moves, nothing
+disperses.
+
+The section plane cuts the physical view as it cuts the shaded one: the cut face is opaque, in the cut color, with its
+key's finish, and the plane's contour, sheet and lines are drawn over it. Hidden primitives are seen through; the ghost
+of the removed side and the see-through surfaces are not drawn. Light is not bent on its way to a surface: a clear
+solid casts a lighter shadow, not a focused one.
 
 The cost views
 --------------

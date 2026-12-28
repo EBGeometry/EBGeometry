@@ -157,6 +157,8 @@ namespace EBGeometry {
   /* -- Renderer ----------------------------------------------------------*/ \
   template struct Render::Camera<PREC>;                                      \
   template struct Render::Settings<PREC>;                                    \
+  template struct Render::Finish<PREC>;                                      \
+  template bool Render::finishByName<PREC>(std::string_view, Render::Finish<PREC>&) noexcept; \
   template struct Render::PixelQuery<PREC, Tape<PREC>>;                      \
   template class Render::Renderer<PREC>;                                     \
   template class Language::Model<PREC>;                                      \

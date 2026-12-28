@@ -41,6 +41,7 @@ folder measures it. The full description is the *Performance testing* page of th
 | `Render/`     | One frame of the renderer (shadows, ambient occlusion) of the CSG solid through a tape (also with an orthographic camera) and of the armadillo as a `TriMeshSDF` |
 | `RenderSection/` | One frame of the renderer of an assembly of 48 regions as a view of regions, cut by the section plane (contours, fill, shadows, ambient occlusion) |
 | `RenderSkies/` | One frame of the renderer under the cloudy sky, over a mirror floor that reflects it (shadows, ambient occlusion) |
+| `RenderPhysical/` | The same frame in the physical view, the solid in a metal and in a clear finish (reflections and refractions followed) |
 | `MeshCSG/`    | A mesh standing on a table, joined by a plain union through a tape and by a smooth union through a tape and fused: rays and renderer frames |
 | `RayCrossing/` | `firstCrossing()`, the first crossing without its normal, against `firstHit()`: a mesh, a CSG tape, and tapes holding a mesh (drilled, traced; smoothly joined to a ball, marched) |
 | `MeshBuild/` | `TriMeshSDF::build()`, the Morton build where the pool is: on the host and in device memory, and the signed distances on its tree |

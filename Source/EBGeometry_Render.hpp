@@ -27,6 +27,7 @@
 #include <atomic>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 
 // Our includes
@@ -103,14 +104,18 @@ enum class ColorBy : uint8_t
  */
 enum class ViewMode : uint8_t
 {
-  Shaded,      ///< Lit surfaces, colored by Settings::m_colorBy.
-  Depth,       ///< How far from the eye the first surface is, near (bright) to far (dark) across the shape's box;
-               ///< the shape alone, cut by the section plane, without the floor or the plane's contour and sheet.
-  XRay,        ///< On black, every surface a ray crosses glows faintly (more seen edge-on), with modest highlights.
-  CostHit,     ///< What each pixel's firstHit() cost, one ray through its center (Settings::m_supersampling
-               ///< ignored): nanoseconds on the host, clock cycles on a device (see CostUnit), on a log scale over
-               ///< the frame (see Stats::m_costLow, costPlace(), costColor()).
-  CostCrossing ///< What each pixel's firstCrossing() cost, as CostHit.
+  Shaded,       ///< Lit surfaces, colored by Settings::m_colorBy.
+  Depth,        ///< How far from the eye the first surface is, near (bright) to far (dark) across the shape's box;
+                ///< the shape alone, cut by the section plane, without the floor or the plane's contour and sheet.
+  XRay,         ///< On black, every surface a ray crosses glows faintly (more seen edge-on), with modest highlights.
+  CostHit,      ///< What each pixel's firstHit() cost, one ray through its center (Settings::m_supersampling
+                ///< ignored): nanoseconds on the host, clock cycles on a device (see CostUnit), on a log scale over
+                ///< the frame (see Stats::m_costLow, costPlace(), costColor()).
+  CostCrossing, ///< What each pixel's firstCrossing() cost, as CostHit.
+  Physical      ///< Surfaces lit by their finishes (Finish; Settings::m_finish, Settings::m_finishes): metals reflect
+                ///< what is around them, clear solids refract it, followed for up to Settings::m_bounces reflections
+                ///< and refractions per ray. The section plane cuts it as it cuts the shaded view; hidden primitives
+                ///< are seen through, but the ghost and the seen-through layers are not drawn. A kernel of its own.
 };
 
 /**
@@ -184,6 +189,82 @@ inline constexpr uint8_t NumFloorStyles = 5;
 EBGEOMETRY_HOST
 inline const char*
 floorStyleName(FloorStyle a_style) noexcept;
+
+/**
+ * @brief How a surface reflects and transmits light in ViewMode::Physical (a metallic-roughness model); its color is
+ * the one it has in the other views.
+ * @tparam T Floating-point precision.
+ */
+template <class T>
+struct Finish
+{
+  /**
+   * @brief From 0, a dielectric (paint, plastic, glass), to 1, a metal, reflecting in its color.
+   */
+  T m_metallic = T(0);
+
+  /**
+   * @brief From 0, a mirror, to 1, fully rough. A rougher surface blurs what it reflects, or refracts, over a pixel's
+   * rays (Settings::m_supersampling).
+   */
+  T m_roughness = T(0.5);
+
+  /**
+   * @brief From 0, opaque, to 1, clear (a dielectric only): the solid is tinted by its color with the depth light
+   * travels through it.
+   */
+  T m_transmission = T(0);
+
+  /**
+   * @brief The index of refraction of a transmissive solid (water 1.33, glass about 1.5).
+   */
+  T m_ior = T(1.5);
+
+  /**
+   * @brief From 0, new, to 1, worn: patches rougher and darker, a fine grain and small dents (opaque surfaces).
+   */
+  T m_wear = T(0);
+
+  /**
+   * @brief From 0 to 1, brushed: fine streaks along the scene's up axis (opaque surfaces).
+   */
+  T m_brush = T(0);
+
+  /**
+   * @brief The Abbe number of a transmissive solid's dispersion (crown glass about 58, flint glass about 30), or 0 for
+   * none. A dispersive solid refracts red, green and blue by slightly different indices around m_ior; each of a pixel's
+   * rays follows one of them, so the colors separate only with Settings::m_supersampling above 1.
+   */
+  T m_abbe = T(0);
+};
+
+/**
+ * @brief How many named finishes there are (see finishName(), finishByName()).
+ */
+inline constexpr uint32_t NumFinishes = 13;
+
+/**
+ * @brief A named finish's name, as the .ebg view block writes it: "polished_metal", "metal", "brushed_metal",
+ * "worn_metal", "rough_metal", "glossy", "satin", "matte", "rubber", "weathered", "clear", "frosted" or "liquid". Each
+ * takes the surface's color, so one finish serves many materials (a metal in gold or in steel gray).
+ * @param[in] a_finish The finish's number, from 0 to NumFinishes - 1.
+ * @return Its name, or an empty string past the last.
+ */
+EBGEOMETRY_HOST
+inline const char*
+finishName(uint32_t a_finish) noexcept;
+
+/**
+ * @brief The named finish of a name (see finishName()).
+ * @tparam T Floating-point precision.
+ * @param[in]  a_name   The name.
+ * @param[out] a_finish The finish, if the name is one; unchanged otherwise.
+ * @return True if the name is a finish's.
+ */
+template <class T>
+EBGEOMETRY_HOST
+inline bool
+finishByName(std::string_view a_name, Finish<T>& a_finish) noexcept;
 
 /**
  * @brief Named combinations of the backdrop and the floor (see setLook()).
@@ -844,6 +925,29 @@ struct Settings
    * @brief The fill's opacity where the part is thickest along a ray, from 0 to 1.
    */
   T m_volumeOpacity = T(0.7);
+
+  /**
+   * @brief In ViewMode::Physical, the finish of every surface whose key has none of its own (see m_hasFinish): by
+   * default a dielectric of medium roughness.
+   */
+  Finish<T> m_finish;
+
+  /**
+   * @brief In ViewMode::Physical, colored by primitive (ColorBy::Primitive), the finish of key i, where m_hasFinish[i]
+   * is set.
+   */
+  Array<Finish<T>, PrimitiveColors> m_finishes = {};
+
+  /**
+   * @brief Which keys have a finish of their own in m_finishes; the others take m_finish.
+   */
+  Array<bool, PrimitiveColors> m_hasFinish = {};
+
+  /**
+   * @brief In ViewMode::Physical, how many reflections and refractions a camera ray is followed through at most; past
+   * that it sees the backdrop.
+   */
+  uint32_t m_bounces = 6;
 
   /**
    * @brief Every entry of m_primitiveColors unset.

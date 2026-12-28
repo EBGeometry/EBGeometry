@@ -516,7 +516,7 @@ keys(const bool a_device, const bool a_regions = false)
       {"Shift + Left, Right", "Broader or tighter highlights"}}},
     {"Rendering",
      "Rendering",
-     {{"M, Shift + M", "Next or previous view: shaded, x-ray, costs, depth"},
+     {{"M, Shift + M", "Next or previous view: shaded, physical, x-ray, costs, depth"},
       {"P", "Next coloring: by normal, one color, by object"},
       {"S", "Shadows on or off"},
       {"A", "Ambient occlusion on or off"},
@@ -2071,10 +2071,14 @@ public:
       break;
     }
     case Key::M: {
-      // M steps forward through the views, Shift and M back: shaded, x-ray, the two costs, then the depth.
-      constexpr ViewMode cycle[] = {
-        ViewMode::Shaded, ViewMode::XRay, ViewMode::CostHit, ViewMode::CostCrossing, ViewMode::Depth};
-      constexpr int count = 5;
+      // M steps forward through the views, Shift and M back: shaded, physical, x-ray, the two costs, then the depth.
+      constexpr ViewMode cycle[] = {ViewMode::Shaded,
+                                    ViewMode::Physical,
+                                    ViewMode::XRay,
+                                    ViewMode::CostHit,
+                                    ViewMode::CostCrossing,
+                                    ViewMode::Depth};
+      constexpr int      count   = 6;
 
       int at = 0;
 
@@ -3717,8 +3721,12 @@ private:
   /**
    * @brief The views, in the order of ViewMode, for the overlay and the title.
    */
-  static constexpr const char* viewNames[] = {
-    "Shaded view", "Depth view", "X-ray view", "Cost of firstHit() per pixel", "Cost of firstCrossing() per pixel"};
+  static constexpr const char* viewNames[] = {"Shaded view",
+                                              "Depth view",
+                                              "X-ray view",
+                                              "Cost of firstHit() per pixel",
+                                              "Cost of firstCrossing() per pixel",
+                                              "Physical view"};
 
   /**
    * @brief The section plane's modes, for the overlay.
