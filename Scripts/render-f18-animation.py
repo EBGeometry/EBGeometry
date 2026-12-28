@@ -5,12 +5,12 @@
 """The F18 animation on the documentation's landing page (f18_assembly.mp4, an asset of the media release), rendered
 frame by frame by `ebgstudio render` from generated .ebg files, and joined by ffmpeg (on the path, as are numpy).
 
-The story, each change of view a cross-fade: the CAD assembly, its parts coming together (shaded); a see-through
-cross section along the fuselage with lines of equal distance, held; back to the shaded view, the camera closing in
-until the jet fills the frame with some room at its edges and turning past the nose from the port side to the
-starboard side; the physical view (PBR), held; the X-ray view, held; what a ray's first hit (firstCrossing()) cost at
-each pixel, timed on one host thread, of the parts in one BVH union, held; and a fade to black. A label along the top
-names each part.
+The story, each change of view a cross-fade, each part labeled in the top left corner: the CAD assembly in the
+shaded view, colored by the surfaces' normals, its parts coming together and the camera closing in until the jet fills
+the frame with some room at its edges; the physical view (physically based reflections), held; a see-through cross
+section along the fuselage with lines of equal distance (the signed distance field), held; the X-ray view, the camera
+turning past the nose from the port side to the starboard side; what a ray's first hit (firstCrossing()) cost at each
+pixel, timed on one host thread, of the parts in one BVH union, held; and a fade to black.
 
 Usage: Scripts/render-f18-animation.py PARTS_DIR STUDIO OUT [--size W H] [--fps N] [--supersample N] [--cost-runs N]
 PARTS_DIR holds the jet's part*.STL (part.STL, the dorsal spine, included; part-61 to part-66, the side number, left
@@ -73,49 +73,48 @@ MIDDLE = (5.3, 1.2, 4.0)  # what the parts move away from
 def smooth(t): t = min(max(t, 0.0), 1.0); return t * t * (3 - 2 * t)
 def mix(x, y, s): return tuple(x[k] + (y[k] - x[k]) * s for k in range(len(x)))
 
-# The moving part, in seconds: exploded, put together, closer, turned to the port side; all in the shaded view.
+# In seconds: the assembly (exploded, put together, closer), the turn, each change of view, each view held, the fade.
 T_HOLD, T_ASM, T_ZOOM, T_TURN = 1.0, 4.0, 2.5, 4.0
-DIST_FAR, DIST_NEAR = 19.0, 13.5
-T_MOVE = T_HOLD + T_ASM + T_ZOOM + T_TURN
-# Then the views: each change a cross-fade, each view held, and a fade to black.
 T_FADE, T_STAY, T_BLACK = 1.0, 4.0, 2.0
+DIST_FAR, DIST_NEAR = 19.0, 13.5
 
-def camera(t):
+# Looking down at 20 degrees, from 45 degrees off the nose on the port side (+z; the nose is -x); the turn goes past
+# the nose to 45 degrees off it on the starboard side.
+def camera(t, turn=0.0):
     e = 1.0 - smooth((t - T_HOLD) / T_ASM)
     z = smooth((t - T_HOLD - T_ASM) / T_ZOOM)
-    r = smooth((t - T_HOLD - T_ASM - T_ZOOM) / T_TURN)
     dist = DIST_FAR + (DIST_NEAR - DIST_FAR) * z
     target = mix(MIDDLE, (5.85, 1.45, 4.0), z)
-    # Looking down at 20 degrees, from 45 degrees off the nose on the port side (+z; the nose is -x), turned past the
-    # nose to 45 degrees off it on the starboard side.
-    yaw = 45.0 + 90.0 * r
-    pitch = 20.0
-    return e, dist, target, yaw, pitch
+    return e, dist, target, 45.0 + 90.0 * smooth(turn), 20.0
 
-def model(e, dist, target, yaw, pitch, mode, union=False):
+def model(e, dist, target, yaw, pitch, mode, style):
     y = math.radians(yaw); p = math.radians(pitch)
     eye = (target[0] - dist * math.cos(p) * math.sin(y), target[1] + dist * math.sin(p),
            target[2] + dist * math.cos(p) * math.cos(y))
-    # The regions of an overlay, colored by material; for the cost view, the parts in one BVH union with no weld, what
-    # a program queries (an overlay's crossings ask every region's solid in turn).
+    # The regions of an overlay: each part a material of its own, colored from the viewer's palette ("parts"), or of its
+    # kind, with a color and a finish ("kinds"); for the cost view, the parts in one BVH union with no weld ("union"),
+    # what a program queries (an overlay's crossings ask every region's solid in turn).
     L = ["ebg 1", ""]
     meshes = []
     for n, c in parts:
         off = tuple(0.9 * e * (c[k] - MIDDLE[k]) for k in range(3))
         name = "part.STL" if n < 0 else f"part-{n}.STL"
         meshes.append((n, f'mesh("F18/{name}").translate(({off[0]:.5f}, {off[1]:.5f}, {off[2]:.5f}))'))
-    if union:
+    def own(n):
+        return "spine" if n < 0 else f"p{n}"
+    if style == "union":
         L.append("object bvh_union(" + ", ".join(m for _, m in meshes) + ")")
     else:
         L.append("object overlay {")
-        L += [f'  region p{"spine" if n < 0 else n} = {m} material {kind.get(n, "paint")}' for n, m in meshes]
+        L += [f"  region r_{own(n)} = {m} material {own(n) if style == 'parts' else kind.get(n, 'paint')}"
+              for n, m in meshes]
         L.append("}")
-    L += [f"material {m}" for m in MATERIALS]
+    L += [f"material {own(n)}" for n, _ in meshes] if style == "parts" else [f"material {m}" for m in MATERIALS]
     L.append("view {")
     L.append(f'  look = "light_mirror", mode = "{mode}",')
     L.append(f"  camera = ({eye[0]:.4f}, {eye[1]:.4f}, {eye[2]:.4f}), "
              f"target = ({target[0]:.4f}, {target[1]:.4f}, {target[2]:.4f}),")
-    for m, (c, f, x) in MATERIALS.items():
+    for m, (c, f, x) in MATERIALS.items() if style == "kinds" else []:
         L.append(f'  color.{m} = ({c[0]}, {c[1]}, {c[2]}), finish.{m} = "{f}",')
         L += [f"  finish.{m}.{k} = {v}," for k, v in x.items()]
     L[-1] = L[-1].rstrip(",")
@@ -135,14 +134,14 @@ def readPPM(path):
     w, h = int(m.group(1)), int(m.group(2))
     return np.frombuffer(d[m.end(): m.end() + w * h * 3], np.uint8).reshape(h, w, 3)
 
-def render(name, state, mode, extra=(), env=None, union=False):
+def render(name, state, mode, extra=(), style="kinds"):
     out = os.path.join(a.out, name + ".ppm")
     if not os.path.exists(out):
         path = os.path.join(a.out, name + ".ebg")
-        open(path, "w").write(model(*state, mode, union))
+        open(path, "w").write(model(*state, mode, style))
         s = a.supersample
         r = subprocess.run([a.studio, "render", path, "-o", out, "--size", str(W * s), str(H * s), *extra],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
         if r.returncode:
             sys.exit(f"{name}: {r.stderr[-2000:]}")
     img = readPPM(out)
@@ -178,42 +177,47 @@ def label(name):
         labels[-1][2] = clock
     labels.append([name, clock, None])
 
-def moving(first, last):
-    img = None
-    for i in range(int(round(first * a.fps)), int(round(last * a.fps))):
-        img = render(f"m{i:04d}", camera(i / a.fps), "shaded")
-        emit(img)
-    return img
-
-# The CAD assembly, put together.
+# The CAD assembly: the parts put together, the camera closing in.
 label("CAD assembly")
-assembled = moving(0.0, T_HOLD + T_ASM)
+assembled = None
+for i in range(int(round((T_HOLD + T_ASM + T_ZOOM) * a.fps))):
+    assembled = render(f"a{i:04d}", camera(i / a.fps), "shaded", ["--normals"])
+    emit(assembled)
 
-# A cross section along the fuselage, the half towards the camera taken away, with lines of equal distance.
-cut = render("section", camera(T_HOLD + T_ASM), "shaded",
+near = camera(T_HOLD + T_ASM + T_ZOOM)
+
+# The physical view, then a see-through cross section along the fuselage, the half towards the camera taken away, with
+# lines of equal distance.
+physical = render("physical", near, "physical")
+cut = render("section", near, "shaded",
              ["--section", "5.3", "1.2", "4.115", "0", "0", "1", "--contours", "0.05", "--see-through"])
-fade(assembled, cut, T_FADE, "Signed distance field")
+
+fade(assembled, physical, T_FADE, "Physically based reflections")
+hold(physical, T_STAY)
+fade(physical, cut, T_FADE, "Signed distance field")
 hold(cut, T_STAY)
-fade(cut, assembled, T_FADE, "Shaded view")
 
-# Closer, and turned.
-last = moving(T_HOLD + T_ASM, T_MOVE)
-end = camera(T_MOVE)
+# The X-ray view, turning, the cross section fading out over its first second.
+frames = int(round(T_TURN * a.fps))
+fading = int(round(T_FADE * a.fps))
+xray = None
+for i in range(frames):
+    xray = render(f"x{i:04d}", camera(T_HOLD + T_ASM + T_ZOOM, i / (frames - 1)), "xray")
+    if i == fading // 2:
+        label("X-ray render")
+    s_ = smooth((i + 1) / fading) if i < fading else 1.0
+    emit(((1 - s_) * cut.astype(np.float32) + s_ * xray.astype(np.float32)).astype(np.uint8))
 
-physical = render("physical", end, "physical")
-xray = render("xray", end, "xray")
+end = camera(T_HOLD + T_ASM + T_ZOOM, 1.0)
 
 # The cost of each pixel's first hit, timed on one host thread (a device times a warp's lanes together, and threads
 # side by side slow each other's rows); each pixel's median over several renders takes out the rest of the noise.
-runs = [render(f"cost{k}", end, "shaded", ["--mode", "cost_crossing", "--threads", "1"], union=True)
+runs = [render(f"cost{k}", end, "shaded", ["--mode", "cost_crossing", "--threads", "1"], style="union")
         for k in range(a.cost_runs)]
 cost = np.median(np.stack(runs), axis=0).astype(np.uint8)
 
-for name, img, previous in (("Physically based reflections", physical, last), ("X-ray render", xray, physical),
-                            ("Ray tracer cost", cost, xray)):
-    fade(previous, img, T_FADE, name)
-    hold(img, T_STAY)
-
+fade(xray, cost, T_FADE, "Ray tracer cost")
+hold(cost, T_STAY)
 fade(cost, np.zeros_like(cost), T_BLACK)
 labels[-1][2] = clock - 0.5 * T_BLACK
 enc.stdin.close(); enc.wait()
@@ -222,7 +226,7 @@ size = max(12, H // 18)
 filters = []
 for name, t0, t1 in labels:
     alpha = f"min(1,min((t-{t0:.3f})/0.3,({t1:.3f}-t)/0.3))"
-    filters.append(f"drawtext=text='{name}':x=(w-text_w)/2:y={size}:fontsize={size}:fontcolor=white:"
+    filters.append(f"drawtext=text='{name}':x={size}:y={size}:fontsize={size}:fontcolor=white:"
                    f"box=1:boxcolor=black@0.45:boxborderw={size // 3}:alpha='{alpha}':"
                    f"enable='between(t,{t0:.3f},{t1:.3f})'")
 subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", os.path.join(a.out, "plain.mp4"), "-vf",

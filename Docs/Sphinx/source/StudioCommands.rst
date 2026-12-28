@@ -10,7 +10,7 @@ Commands
    ebgstudio print  MODEL [-o FILE] [--flatten]
    ebgstudio params MODEL [--json]
    ebgstudio render MODEL -o FILE [--size W H] [--mode VIEW] [--threads N]
-                    [--section X Y Z NX NY NZ] [--contours D] [--see-through]
+                    [--section X Y Z NX NY NZ] [--contours D] [--see-through] [--normals]
    ebgstudio view   MODEL [--explode F]
    ebgstudio [MODEL] --demo SCRIPT [--record FILE]
 
@@ -144,6 +144,7 @@ block, regions colored by material. ``--size W H`` sets its size in pixels. The 
 * ``--section X Y Z NX NY NZ``: cut the object with the plane through ``(X, Y, Z)`` with normal ``(NX, NY, NZ)``,
   taking away the side the normal points to, the cut outlined.
 * ``--contours D``: lines of equal distance on the cut, ``D`` apart (with ``--section``).
+* ``--normals``: the surfaces colored by their normals, as the window's coloring by normal.
 * ``--see-through``: the cut face and the plane see-through, the surfaces behind them showing, as Shift + X makes them
   in the window (with ``--section``).
 

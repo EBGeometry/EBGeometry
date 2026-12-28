@@ -97,6 +97,7 @@ commands:
           [--mode VIEW] [--threads N]              the GPU in a GPU build); --mode shows it in another view:
           [--section X Y Z NX NY NZ]               shaded, physical, xray, depth, cost_hit or cost_crossing
           [--contours SPACING] [--see-through]     (what firstHit() or firstCrossing() of the object cost);
+          [--normals]                              --normals colors the surfaces by their normals;
                                                    --threads renders on the host, on N threads, also in a GPU
                                                    build (0: all; a cost view on 1 times each pixel alone);
                                                    --section cuts the object with a plane through X Y Z,
@@ -137,6 +138,7 @@ struct Options
   double                   m_contours   = 0.0;
   bool                     m_seeThrough = false;
   bool                     m_host       = false;
+  bool                     m_normals    = false;
   std::string              m_demo;
   std::string              m_record;
 };
@@ -288,6 +290,9 @@ parseArguments(const int a_argc, char** a_argv)
 
       options.m_contours = d;
     }
+    else if (arg == "--normals") {
+      options.m_normals = true;
+    }
     else if (arg == "--see-through") {
       options.m_seeThrough = true;
     }
@@ -343,10 +348,10 @@ parseArguments(const int a_argc, char** a_argv)
   }
 
   if ((!options.m_mode.empty() || options.m_host || options.m_section || options.m_contours > 0.0 ||
-       options.m_seeThrough) &&
+       options.m_seeThrough || options.m_normals) &&
       options.m_command != "render") {
-    fail("--mode, --threads, --section, --contours and --see-through set what a render shows: they need the render "
-         "command");
+    fail("--mode, --threads, --section, --contours, --see-through and --normals set what a render shows: they need the "
+         "render command");
   }
   if ((options.m_contours > 0.0 || options.m_seeThrough) && !options.m_section) {
     fail("--contours and --see-through draw on the section plane: they need --section");
@@ -1130,6 +1135,10 @@ render(const Options& a_options, Pool& a_pool)
   }
 
   settings.m_threads = a_options.m_threads;
+
+  if (a_options.m_normals) {
+    settings.m_colorBy = Render::ColorBy::Normal;
+  }
 
   // The section plane, and the lines of equal distance on the cut.
   if (a_options.m_section) {
