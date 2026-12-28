@@ -136,7 +136,8 @@ enum class Backdrop : uint8_t
   Vignette, ///< Settings::m_gradientFrom at the center of the view to Settings::m_gradientTo at its corners.
   Clouds,   ///< Backdrop::Sky with clouds on it (Settings::m_cloudCover, Settings::m_cloudScale) and a glow around the
             ///< light, by the ray's direction.
-  Overcast  ///< A bright, even gray sky, a little lighter straight up, by the ray's direction.
+  Overcast ///< A bright, even gray sky, a little lighter straight up, by the ray's direction; its brightness is that of
+           ///< Settings::m_skyHorizon.
 };
 
 /**

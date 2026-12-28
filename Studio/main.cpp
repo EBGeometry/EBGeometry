@@ -928,7 +928,7 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
       if (a_settings.m_backdrop != Render::Backdrop::Plain && a_settings.m_backdrop != lookSky) {
         text += ", backdrop = \"" + std::string(Render::backdropName(a_settings.m_backdrop)) + "\"";
       }
-      if (a_settings.m_floorStyle != lookFloor) {
+      if (a_settings.m_floor && a_settings.m_floorStyle != lookFloor) {
         text += ", floor_style = \"" + std::string(Render::floorStyleName(a_settings.m_floorStyle)) + "\"";
       }
 
