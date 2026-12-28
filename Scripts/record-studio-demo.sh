@@ -48,13 +48,11 @@ done
   { echo "record-studio-demo: the mesh is missing (git submodule update --init)" >&2; exit 1; }
 
 # The session, from a folder laid out as the repository's root (the script's paths are from there) holding what it
-# reads: the meshes, linked, and a copy of the model it opens. The backups of the models it leaves unsaved are written
-# there, not beside the repository's files, where the next take would be asked to restore them. The studio's settings
-# are in a folder of their own too.
+# reads, the meshes, linked. The backups of the models it leaves unsaved are written there, not beside the repository's
+# files, where the next take would be asked to restore them. The studio's settings are in a folder of their own too.
 RUN="${WORK}/run"
-mkdir -p "${RUN}/Studio/Models"
+mkdir -p "${RUN}"
 ln -s "${ROOT}/common-3d-test-models" "${RUN}/common-3d-test-models"
-cp -R "${ROOT}/Studio/Models/nozzle" "${RUN}/Studio/Models/nozzle"
 cd "${RUN}"
 XDG_CONFIG_HOME="${WORK}/config" SDL_VIDEODRIVER=offscreen \
   "${STUDIO}" --demo "${ROOT}/Scripts/studio-demo.txt" --record "${WORK}/studio_demo.mp4"
