@@ -247,8 +247,11 @@ disperses.
 
 The section plane cuts the physical view as it cuts the shaded one: the cut face is opaque, in the cut color, with its
 key's finish, and the plane's contour, sheet and lines are drawn over it. Hidden primitives are seen through; the ghost
-of the removed side and the see-through surfaces are not drawn. Light is not bent on its way to a surface: a clear
-solid casts a lighter shadow, not a focused one.
+of the removed side and the see-through surfaces are not drawn. Each ray follows one path: at a clear solid it goes
+through, and what the solid's surface reflects is taken from the backdrop alone, not from the floor or other objects
+beside it. Light is not bent on its way to a surface: a clear solid casts a lighter shadow, not a focused one. The
+finishes by key apply when colored by primitive; with another coloring, every surface takes ``m_finish``.
+``m_bounces`` is followed up to ``Settings::MaxBounces`` (64).
 
 The cost views
 --------------

@@ -1327,3 +1327,32 @@ TEMPLATE_TEST_CASE("Render: finishes change only the physical view, and the phys
 
   CHECK(c.r > c.b + 40);
 }
+
+TEMPLATE_TEST_CASE("Render: toCode() writes the physical view's finishes and bounces that differ from their defaults",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Render::Settings<T> settings;
+
+  settings.m_viewMode           = Render::ViewMode::Physical;
+  settings.m_finish.m_metallic  = T(1);
+  settings.m_finishes[2].m_ior  = T(1.25);
+  settings.m_finishes[2].m_abbe = T(30);
+  settings.m_hasFinish[2]       = true;
+  settings.m_bounces            = 3;
+
+  const std::string code = Render::toCode(Render::Camera<T>(), settings);
+
+  CHECK(code.find("settings.m_viewMode = EBGeometry::Render::ViewMode::Physical;\n") != std::string::npos);
+  CHECK(code.find("settings.m_finish.m_metallic = T(1);\n") != std::string::npos);
+  CHECK(code.find("settings.m_hasFinish[2] = true;\n") != std::string::npos);
+  CHECK(code.find("settings.m_finishes[2].m_ior = T(1.25);\n") != std::string::npos);
+  CHECK(code.find("settings.m_finishes[2].m_abbe = T(") != std::string::npos);
+  CHECK(code.find("settings.m_bounces = 3;\n") != std::string::npos);
+
+  // Only those: no other key's finish, and no field of a finish left at its default.
+  CHECK(code.find("m_finishes[0]") == std::string::npos);
+  CHECK(code.find("m_finish.m_roughness") == std::string::npos);
+}

@@ -256,6 +256,7 @@ finishName(uint32_t a_finish) noexcept;
 
 /**
  * @brief The named finish of a name (see finishName()).
+ * @details Sets every field of a_finish; none of the named finishes disperses (m_abbe 0).
  * @tparam T Floating-point precision.
  * @param[in]  a_name   The name.
  * @param[out] a_finish The finish, if the name is one; unchanged otherwise.
@@ -886,6 +887,11 @@ struct Settings
   static constexpr uint32_t HiddenPrimitives = 8;
 
   /**
+   * @brief The most reflections and refractions ViewMode::Physical follows a camera ray through, whatever m_bounces.
+   */
+  static constexpr uint32_t MaxBounces = 64;
+
+  /**
    * @brief Primitives to see through (see HitT::m_primitive): a camera ray that meets one goes on as if it were
    * not there, and the surface behind it is shaded as one seen from outside; it casts no shadow and no ambient
    * occlusion either. The solid's inside is the whole shape's. NoPrimitive marks an unused entry.
@@ -944,8 +950,8 @@ struct Settings
   Array<bool, PrimitiveColors> m_hasFinish = {};
 
   /**
-   * @brief In ViewMode::Physical, how many reflections and refractions a camera ray is followed through at most; past
-   * that it sees the backdrop.
+   * @brief In ViewMode::Physical, how many reflections and refractions a camera ray is followed through at most, up to
+   * MaxBounces; past that it sees the backdrop.
    */
   uint32_t m_bounces = 6;
 

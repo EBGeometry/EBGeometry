@@ -2897,7 +2897,9 @@ private:
    * the refracted one through a transmissive solid (whose reflection then sees the backdrop only) and the reflected one
    * otherwise, carrying the weight of what it will see. A rough surface tilts what it reflects or refracts by where the
    * ray is in its pixel, so that a pixel's rays blur it. Leaving a transmissive solid tints the ray by its color over
-   * the distance travelled inside, a fifth of the scene's scale giving the color itself. A cut face (the section plane)
+   * the distance travelled inside, a fifth of the scene's scale giving the color itself: the length of the segment
+   * that ends there, which is the length inside when the segment began at the solid's surface (the eye inside the
+   * solid, or a hidden surface skipped on the way in, makes it longer). A cut face (the section plane)
    * is opaque, in the cut color, with its key's finish. Called only by PhysicalQuery's kernel, and out of line on a
    * device, so that the other views' kernels hold none of it.
    * @param[in]  a_ray       The camera ray.
@@ -2929,12 +2931,15 @@ private:
 
     a_dispersed = false;
 
-    for (uint32_t bounce = 0; bounce <= m_settings.m_bounces; bounce++) {
+    // At most MaxBounces, so that a scene of mirrors facing each other ends.
+    const uint32_t bounces = Math::min(m_settings.m_bounces, Settings<T>::MaxBounces);
+
+    for (uint32_t bounce = 0; bounce <= bounces; bounce++) {
       const Vec3T<T> dir    = ray.m_direction;
       const T        down   = dot(dir, m_up);
       const T        tFloor = (m_hasFloor && down < T(0)) ? (m_floorLevel - dot(ray.m_origin, m_up)) / down : T(-1);
       const bool     floor  = tFloor > near && (!hit.hit() || tFloor < hit.m_t);
-      const bool     last   = bounce == m_settings.m_bounces;
+      const bool     last   = bounce == bounces;
 
       if (!hit.hit() && !floor) {
         color += weight * this->background(dir);
@@ -3090,13 +3095,13 @@ private:
           color += weight * (lit * this->clearHighlight(nf, v, alpha, ior));
         }
 
-        if (last) {
-          color += weight * this->background(total ? mirror : dir);
-
-          break;
-        }
-
         if (total) {
+          if (last) {
+            color += weight * this->background(mirror);
+
+            break;
+          }
+
           ray = RayT<T>{p + T(4) * m_eps * nf, mirror};
         }
         else {
@@ -3113,8 +3118,16 @@ private:
 
           const Vec3T<T> through = unit(eta * dir + (eta * cosI - cosT) * nf);
           const Vec3T<T> blurred = tilted(through, rough * rough, a_dx, a_dy);
+          const Vec3T<T> onward  = (dot(blurred, nf) < T(0)) ? blurred : through;
 
-          ray = RayT<T>{p - T(4) * m_eps * nf, (dot(blurred, nf) < T(0)) ? blurred : through};
+          // The last bounce: what goes through sees the backdrop beyond.
+          if (last) {
+            color += weight * this->background(onward);
+
+            break;
+          }
+
+          ray = RayT<T>{p - T(4) * m_eps * nf, onward};
         }
       }
       else {
@@ -4742,7 +4755,8 @@ struct PhysicalQuery
         camera.m_orthographic ? view.m_forward : unit(view.m_forward + x * view.m_right + y * view.m_up);
       const T nearClip = camera.m_orthographic ? shader.nearAlong(camera.m_nearClip) : camera.m_nearClip;
 
-      const uint32_t channel   = (n > 1U) ? s % 3U : 3U;
+      // The channels by diagonals of the pixel's grid of rays, so that each takes rays across the whole pixel.
+      const uint32_t channel   = (n > 1U) ? (s % n + s / n) % 3U : 3U;
       bool           dispersed = false;
 
       const Vec3T<T> color = shader.shadePhysical(origin, direction, nearClip, dx, dy, channel, result, dispersed);
