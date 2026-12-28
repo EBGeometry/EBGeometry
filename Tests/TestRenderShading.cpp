@@ -808,6 +808,49 @@ TEMPLATE_TEST_CASE("Render: a mirror floor under the clouds shows them", "[Rende
   CHECK(shades(cloudy) > 2 * shades(overcast));
 }
 
+TEMPLATE_TEST_CASE("Render: a mirror floor under the plain sky reflects the sky",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(0.2));
+
+  Render::Camera<T> camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  camera.m_pitch    = T(25);
+  camera.m_distance = T(3);
+
+  constexpr uint32_t size = 32;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  settings.m_floor            = true;
+  settings.m_floorStyle       = Render::FloorStyle::Mirror;
+  settings.m_floorColor       = Vec3(T(0.02), T(0.02), T(0.02));
+  settings.m_floorReflectance = T(1);
+  settings.m_floorFade        = T(50);
+  settings.m_shadows          = false;
+  settings.m_occlusion        = false;
+  settings.m_backdrop         = Render::Backdrop::Sky;
+  settings.m_skyHorizon       = Vec3(T(0), T(0), T(1));
+  settings.m_skyZenith        = Vec3(T(0), T(0), T(1));
+
+  Render::Renderer<T> renderer(settings);
+  Render::Image       image;
+
+  (void)renderer.render(sphere, camera, image);
+
+  // A pure blue sky: the floor's bottom row, away from the sphere's reflection, is blue, not the dark floor.
+  const uint32_t pixel = image.at(1, size - 1);
+  const uint32_t red   = (pixel >> 24U) & 255U;
+  const uint32_t blue  = (pixel >> 8U) & 255U;
+
+  CHECK(blue > 128U);
+  CHECK(red < 64U);
+}
+
 TEMPLATE_TEST_CASE("Render: on every look, the section plane's lines of equal distance stand out from the plane",
                    "[Render]",
                    EBGEOMETRY_TEST_PRECISIONS)

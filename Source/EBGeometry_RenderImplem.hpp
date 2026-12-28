@@ -2483,7 +2483,8 @@ private:
     const T g2   = g * g;
     const T g4   = g2 * g2;
     const T g16  = g4 * g4 * g4 * g4;
-    const T glow = T(0.25) * g16 + T(2.5) * std::pow(g, T(900));
+    const T sun  = (g > T(0.99)) ? std::pow(g, T(900)) : T(0); // Below, the bright glow is too faint to show.
+    const T glow = T(0.25) * g16 + T(2.5) * sun;
 
     return sky + glow * Vec3T<T>(T(1), T(0.93), T(0.82));
   }

@@ -129,7 +129,8 @@ The view block
    * - ``backdrop = "NAME"``
      - the sky, over the look's: ``sky``, ``plain``, ``gradient``, ``vignette``, ``clouds`` or ``overcast``
    * - ``cloud_cover = 0.6``
-     - how much of the sky the clouds cover, from 0 to 1 (``backdrop = "clouds"``)
+     - how much of the sky the clouds cover, from 0 to 1 (``backdrop = "clouds"``); the size of the clouds has no
+       key and is set from C++ (``Settings::m_cloudScale``)
    * - ``background = (r, g, b)``
      - a plain background of that color, each component from 0 to 1, instead of the look's backdrop (its floor kept)
    * - ``floor_style = "NAME"``

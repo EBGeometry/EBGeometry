@@ -935,6 +935,7 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
       break;
     }
   }
+  // The cover is written only under clouds, the one sky it changes; read back under another sky it does nothing.
   if (a_settings.m_backdrop == Render::Backdrop::Clouds && a_settings.m_cloudCover != settings.m_cloudCover) {
     text += ", cloud_cover = " + number(double(a_settings.m_cloudCover));
   }
