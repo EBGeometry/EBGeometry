@@ -809,6 +809,14 @@ viewOf(const Language::Model<T>&        a_model,
   }
 
   a_settings.m_floor = view.flag("floor", a_settings.m_floor);
+
+  // The view the model opens in, among those that show it rather than what tracing it costs.
+  if (view.has("mode")) {
+    const Render::ViewMode modes[] = {
+      Render::ViewMode::Shaded, Render::ViewMode::Physical, Render::ViewMode::XRay, Render::ViewMode::Depth};
+
+    a_settings.m_viewMode = modes[view.code("mode", {"shaded", "physical", "xray", "depth"})];
+  }
 }
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
@@ -945,7 +953,29 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   if (!a_settings.m_floor) {
     text += ", floor = false";
   }
+  // The view shown, when it is one a model opens in (see viewOf()) other than the shaded one.
+  switch (a_settings.m_viewMode) {
+  case Render::ViewMode::Physical: {
+    text += ", mode = \"physical\"";
 
+    break;
+  }
+  case Render::ViewMode::XRay: {
+    text += ", mode = \"xray\"";
+
+    break;
+  }
+  case Render::ViewMode::Depth: {
+    text += ", mode = \"depth\"";
+
+    break;
+  }
+  default: {
+    break;
+  }
+  }
+
+  // The model's colors and finishes, as its view block gives them.
   const Language::Properties& view = a_model.view();
 
   for (const std::string& key : view.keys()) {
@@ -953,6 +983,12 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
 
     if (key.rfind("color.", 0) == 0 && value->m_type == Language::Properties::Type::Vector) {
       text += ", " + key + " = " + vector(value->m_vector);
+    }
+    if (key.rfind("finish.", 0) == 0 && value->m_type == Language::Properties::Type::String) {
+      text += ", " + key + " = \"" + value->m_string + "\"";
+    }
+    if (key.rfind("finish.", 0) == 0 && value->m_type == Language::Properties::Type::Number) {
+      text += ", " + key + " = " + number(value->m_number);
     }
   }
 
@@ -980,7 +1016,7 @@ render(const Options& a_options, Pool& a_pool)
   settings.m_width  = a_options.m_width;
   settings.m_height = a_options.m_height;
 
-  // The names' colors, as the viewer gives them.
+  // The names' colors and finishes, as the viewer gives them.
   const RegionNames names = model.names();
 
   for (uint32_t i = 0; i < Render::Settings<T>::PrimitiveColors; i++) {
@@ -991,6 +1027,19 @@ render(const Options& a_options, Pool& a_pool)
     }
     if (names.colorOf(RegionColoring::Material, i, color)) {
       settings.m_materialColors[i] = Vec3T<T>(T(color[0]), T(color[1]), T(color[2]));
+    }
+
+    Render::Finish<double> finish;
+
+    if (names.finishOf(settings.m_regions.m_coloring, i, finish)) {
+      settings.m_finishes[i]  = Render::Finish<T>{T(finish.m_metallic),
+                                                  T(finish.m_roughness),
+                                                  T(finish.m_transmission),
+                                                  T(finish.m_ior),
+                                                  T(finish.m_wear),
+                                                  T(finish.m_brush),
+                                                  T(finish.m_abbe)};
+      settings.m_hasFinish[i] = true;
     }
   }
 
@@ -2546,6 +2595,9 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
   auto viewBackground = backgroundOf(settings);
 
+  // The view the view block opened in last (mode): a reload switches to the block's only when it changed.
+  Render::ViewMode viewMode = settings.m_viewMode;
+
   std::cout << "ebgstudio: opening the viewer (it finds the model's pieces of surface first)" << std::endl;
 
   // The window keeps the user's choices of how to render (by default one ray per pixel, with shadows and ambient
@@ -2791,6 +2843,16 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       }
 
       copyBackdrop(fresh, shown);
+      viewer.setSettings(shown);
+    }
+
+    // The view block's view (mode), when it changed in the file, or another file's model gives one.
+    if (viewRead && (fresh.m_viewMode != viewMode || (another && current->m_model->view().has("mode")))) {
+      Render::Settings<T> shown = viewer.settings();
+
+      viewMode         = fresh.m_viewMode;
+      shown.m_viewMode = fresh.m_viewMode;
+
       viewer.setSettings(shown);
     }
   }

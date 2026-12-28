@@ -24,6 +24,7 @@
 #include "EBGeometry_Expr.hpp"
 #include "EBGeometry_Macros.hpp"
 #include "EBGeometry_RegionSettings.hpp"
+#include "EBGeometry_RenderFinish.hpp"
 #include "EBGeometry_SurfacePieces.hpp"
 #include "EBGeometry_Vec.hpp"
 
@@ -33,7 +34,8 @@ namespace EBGeometry {
  * @brief The names of an object's regions, materials, surfaces and surface labels, from its expression's index, and
  * of surface groups: what a viewer shows a piece of surface or a group by (Render::view()).
  * @details Host only. Anything without a name, or beyond the lists, is named by its kind and number ("region 3",
- * "surface group 1"). Names can also be given colors (setColor()), which a viewer colors the surfaces by.
+ * "surface group 1"). Names can also be given colors (setColor()), which a viewer colors the surfaces by, and
+ * finishes (setFinish()), which the physical view lights them by.
  */
 class RegionNames
 {
@@ -268,44 +270,8 @@ public:
   bool
   colorOf(const RegionColoring a_coloring, const uint32_t a_key, Vec3T<double>& a_color) const
   {
-    const std::string* name = nullptr;
-
-    const auto from = [&name, a_key](const std::vector<std::string>& a_names) {
-      name = (a_key < a_names.size()) ? &a_names[a_key] : nullptr;
-    };
-
-    switch (a_coloring) {
-    case RegionColoring::Region: {
-      from(m_regionNames);
-
-      break;
-    }
-    case RegionColoring::Material: {
-      from(m_materials);
-
-      break;
-    }
-    case RegionColoring::SurfaceLabel: {
-      from(m_surfaceLabels);
-
-      break;
-    }
-    case RegionColoring::Surface: {
-      from(m_surfaces);
-
-      break;
-    }
-    case RegionColoring::SurfaceGroup: {
-      from(this->groupNames());
-
-      break;
-    }
-    default: {
-      break;
-    }
-    }
-
-    const auto color = (name == nullptr || name->empty()) ? m_colors.end() : m_colors.find(*name);
+    const std::string* name  = this->nameOfKey(a_coloring, a_key);
+    const auto         color = (name == nullptr || name->empty()) ? m_colors.end() : m_colors.find(*name);
 
     if (color != m_colors.end()) {
       a_color = color->second;
@@ -316,6 +282,48 @@ public:
     // A region without a color of its own: its material's.
     if (a_coloring == RegionColoring::Region && this->materialOf(a_key) != None) {
       return this->colorOf(RegionColoring::Material, this->materialOf(a_key), a_color);
+    }
+
+    return false;
+  }
+
+  /**
+   * @brief Give a name a finish, how its surfaces look in the physical view (Render::ViewMode::Physical): a region's,
+   * a material's, a surface label's or a surface group's, as setColor().
+   * @param[in] a_name   The name.
+   * @param[in] a_finish Its finish.
+   */
+  EBGEOMETRY_HOST
+  void
+  setFinish(std::string a_name, const Render::Finish<double>& a_finish)
+  {
+    m_finishes[std::move(a_name)] = a_finish;
+  }
+
+  /**
+   * @brief The finish a key has, colored by a kind of key, as colorOf(): colored by region, a region without a finish
+   * of its own takes its material's.
+   * @param[in]  a_coloring The kind of key.
+   * @param[in]  a_key      The key.
+   * @param[out] a_finish   Its finish, if it has one.
+   * @return Whether it has one; a key without one is shown in Render::Settings::m_finish.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  bool
+  finishOf(const RegionColoring a_coloring, const uint32_t a_key, Render::Finish<double>& a_finish) const
+  {
+    const std::string* name   = this->nameOfKey(a_coloring, a_key);
+    const auto         finish = (name == nullptr || name->empty()) ? m_finishes.end() : m_finishes.find(*name);
+
+    if (finish != m_finishes.end()) {
+      a_finish = finish->second;
+
+      return true;
+    }
+
+    // A region without a finish of its own: its material's.
+    if (a_coloring == RegionColoring::Region && this->materialOf(a_key) != None) {
+      return this->finishOf(RegionColoring::Material, this->materialOf(a_key), a_finish);
     }
 
     return false;
@@ -506,6 +514,41 @@ public:
 
 protected:
   /**
+   * @brief The name of a key, colored by a kind of key (see colorOf()).
+   * @param[in] a_coloring The kind of key.
+   * @param[in] a_key      The key.
+   * @return Its name, or null for a key past the names of its kind or a kind without names.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST
+  const std::string*
+  nameOfKey(const RegionColoring a_coloring, const uint32_t a_key) const
+  {
+    const auto from = [a_key](const std::vector<std::string>& a_names) {
+      return (a_key < a_names.size()) ? &a_names[a_key] : nullptr;
+    };
+
+    switch (a_coloring) {
+    case RegionColoring::Region: {
+      return from(m_regionNames);
+    }
+    case RegionColoring::Material: {
+      return from(m_materials);
+    }
+    case RegionColoring::SurfaceLabel: {
+      return from(m_surfaceLabels);
+    }
+    case RegionColoring::Surface: {
+      return from(m_surfaces);
+    }
+    case RegionColoring::SurfaceGroup: {
+      return from(this->groupNames());
+    }
+    default: {
+      return nullptr;
+    }
+    }
+  }
+  /**
    * @brief The surfaces, from the index.
    */
   SurfaceInventory m_inventory;
@@ -569,6 +612,11 @@ protected:
    * @brief The colors given to names.
    */
   std::map<std::string, Vec3T<double>> m_colors;
+
+  /**
+   * @brief The finishes given to names.
+   */
+  std::map<std::string, Render::Finish<double>> m_finishes;
 
   /**
    * @brief The materials' names.
