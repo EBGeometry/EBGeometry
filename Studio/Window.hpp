@@ -3919,12 +3919,25 @@ private:
     {
       using T = ShapePrecision<S>;
 
+      // The views in the menu's order (the two lit views first), and their names.
+      static const Render::ViewMode modes[] = {Render::ViewMode::Shaded,
+                                               Render::ViewMode::Physical,
+                                               Render::ViewMode::Depth,
+                                               Render::ViewMode::XRay,
+                                               Render::ViewMode::CostHit,
+                                               Render::ViewMode::CostCrossing};
+
       static const char* const views[] = {
-        "Shaded view", "Depth view", "X-ray view", "Cost of firstHit()", "Cost of firstCrossing()", "Physical view"};
+        "Shaded view", "Physical view", "Depth view", "X-ray view", "Cost of firstHit()", "Cost of firstCrossing()"};
 
       Render::Settings<T> settings = a_viewer.settings();
 
-      const int   current = static_cast<int>(settings.m_viewMode);
+      int current = 0;
+
+      for (int k = 0; k < 6; k++) {
+        current = (modes[k] == settings.m_viewMode) ? k : current;
+      }
+
       const float spacing = ImGui::GetStyle().ItemSpacing.x;
 
       float wide = 0.0F;
@@ -3951,10 +3964,10 @@ private:
       ImGui::SetCursorPos(ImVec2(left, row));
       ImGui::SetNextItemWidth(wide);
 
-      if (ImGui::BeginCombo("##view", views[current >= 0 && current < 6 ? current : 0])) {
+      if (ImGui::BeginCombo("##view", views[current])) {
         for (int k = 0; k < 6; k++) {
           if (ImGui::Selectable(views[k], k == current)) {
-            settings.m_viewMode = static_cast<Render::ViewMode>(k);
+            settings.m_viewMode = modes[k];
             a_viewer.setSettings(settings);
           }
         }

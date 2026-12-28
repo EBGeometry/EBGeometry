@@ -122,28 +122,3 @@ click "Normal"
 wait 1.5
 drag frame 0.45 0.85 to frame 0.38 0.83 1.6
 wait 2.0
-
-# Another model, the nozzle, colored by material again and in the physical view: each material lit by the finish its
-# view block gives (brushed steel, polished brass), and the steel made clear, as glass, from its color's popup in
-# Regions. Opened with Ctrl + O: after the steps above, a click on File > Open... does not reach the menu item.
-caption "Ctrl + O: another model, in the physical view, each material with its finish" 6
-file "Studio/Models/nozzle/model.ebg"
-key o ctrl
-wait 1.5
-click "##color by"
-click "Material"
-wait 0.6
-click "##view"
-click "Physical view"
-wait 2.0
-click "3/mode"
-caption "A region's swatch: its color, and its finish" 6
-click "##color"#1
-wait 0.8
-click "Finish"
-wait 0.6
-click "clear"
-wait 2.0
-key escape
-drag frame 0.45 0.85 to frame 0.40 0.83 1.6
-wait 2.5

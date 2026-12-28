@@ -941,12 +941,23 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 
   bool changed = false;
 
-  // The views, in ViewMode's order.
-  int view = static_cast<int>(settings.m_viewMode);
+  // The views, in the menu's order: the two lit views first, then the others.
+  static const Render::ViewMode views[] = {Render::ViewMode::Shaded,
+                                           Render::ViewMode::Physical,
+                                           Render::ViewMode::Depth,
+                                           Render::ViewMode::XRay,
+                                           Render::ViewMode::CostHit,
+                                           Render::ViewMode::CostCrossing};
+
+  int view = 0;
+
+  for (int k = 0; k < 6; k++) {
+    view = (views[k] == settings.m_viewMode) ? k : view;
+  }
 
   if (PanelsDetail::combo(
-        "View", view, {"Shaded", "Depth", "X-ray", "Cost of firstHit()", "Cost of firstCrossing()", "Physical"})) {
-    settings.m_viewMode = static_cast<Render::ViewMode>(view);
+        "View", view, {"Shaded", "Physical", "Depth", "X-ray", "Cost of firstHit()", "Cost of firstCrossing()"})) {
+    settings.m_viewMode = views[view];
     changed             = true;
   }
 
