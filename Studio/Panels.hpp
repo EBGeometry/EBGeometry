@@ -663,6 +663,26 @@ colorEditor(float a_color[3])
   return changed;
 }
 
+// The name a region is given in the model, as the view block's keys take it (color.NAME, finish.NAME): its name as the
+// viewer shows it, without its material; "" for a region without one, shown as "region N" (no name of the language
+// holds a space).
+inline std::string
+regionKey(const EBGeometry::RegionNames& a_names, const uint32_t a_region)
+{
+  std::string    shown    = a_names.region(a_region, false);
+  const uint32_t material = a_names.materialOf(a_region);
+
+  if (material != EBGeometry::RegionNames::None) {
+    const std::string suffix = " (" + a_names.material(material, false) + ")";
+
+    if (shown.size() >= suffix.size() && shown.compare(shown.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      shown.erase(shown.size() - suffix.size());
+    }
+  }
+
+  return shown.find(' ') == std::string::npos ? shown : std::string();
+}
+
 // What the finish editor did: nothing, a field adjusted (shown live, written when done), a named finish chosen, or the
 // finish of its own taken out (both written at once).
 enum class FinishChange
@@ -714,7 +734,8 @@ finishEditor(EBGeometry::Render::Finish<double>& a_finish, const bool a_has, con
 
   FinishChange change = FinishChange::None;
 
-  if (ImGui::BeginCombo("Finish", shown.c_str())) {
+  // Tall enough for every finish at once.
+  if (ImGui::BeginCombo("Finish", shown.c_str(), ImGuiComboFlags_HeightLargest)) {
     if (ImGui::Selectable(a_none, !a_has)) {
       change = FinishChange::Cleared;
     }
@@ -1548,7 +1569,7 @@ regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
       const bool     ofRegion = material == RegionNames::None ||
                             (names.colorOf(RegionColoring::Region, k, own) &&
                              !(names.colorOf(RegionColoring::Material, material, ofMaterial) && own == ofMaterial));
-      const std::string name = ofRegion ? names.region(k) : names.material(material, false);
+      const std::string name = ofRegion ? PanelsDetail::regionKey(names, k) : names.material(material, false);
       const auto        live = a_session.m_liveColors.find(name);
 
       float swatch[3];
@@ -1569,100 +1590,109 @@ regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
       if (ImGui::BeginPopup("color")) {
         editing = key;
 
-        ImGui::Text("%s %s", ofRegion ? "Region" : "Material", name.c_str());
+        ImGui::Text(
+          "%s %s", ofRegion ? "Region" : "Material", ofRegion ? names.region(k, false).c_str() : name.c_str());
 
-        if (PanelsDetail::colorEditor(swatch)) {
-          a_session.m_liveColors[name] = {double(swatch[0]), double(swatch[1]), double(swatch[2])};
-          a_session.m_live++;
+        // A region without a name of its own has no key to give a color or a finish in the view block.
+        if (name.empty()) {
+          ImGui::TextWrapped(
+            "Name the region in the model (region NAME = ...) to give it a color or a finish of its own.");
         }
+        else {
 
-        // A color the view block gives it, taken out: the region falls back to its material's, a material to the
-        // palette's.
-        Vec3T<double> given;
+          if (PanelsDetail::colorEditor(swatch)) {
+            a_session.m_liveColors[name] = {double(swatch[0]), double(swatch[1]), double(swatch[2])};
+            a_session.m_live++;
+          }
 
-        const bool written = ofRegion ? names.colorOf(RegionColoring::Region, k, given)
-                                      : names.colorOf(RegionColoring::Material, material, given);
+          // A color the view block gives it, taken out: the region falls back to its material's, a material to the
+          // palette's.
+          Vec3T<double> given;
 
-        if (written && ImGui::Button(ofRegion ? "Back to its material's color" : "Back to the palette's color")) {
-          const std::string error = a_session.m_clearColor ? a_session.m_clearColor(name) : std::string();
+          const bool written = ofRegion ? names.colorOf(RegionColoring::Region, k, given)
+                                        : names.colorOf(RegionColoring::Material, material, given);
 
-          a_session.m_liveColors.erase(name);
-          a_session.m_live++;
-          editing.clear();
+          if (written && ImGui::Button(ofRegion ? "Back to its material's color" : "Back to the palette's color")) {
+            const std::string error = a_session.m_clearColor ? a_session.m_clearColor(name) : std::string();
+
+            a_session.m_liveColors.erase(name);
+            a_session.m_live++;
+            editing.clear();
+
+            if (!error.empty()) {
+              a_note = error;
+            }
+
+            ImGui::CloseCurrentPopup();
+          }
+
+          // Its finish in the physical view: a named one written at once, its fields shown live while dragged and
+          // written when the popup closes; a region without one of its own takes its material's.
+          ImGui::SeparatorText("Finish, in the physical view");
+
+          // A region has a finish of its own only where it differs from its material's, as its color.
+          Render::Finish<double> finish;
+          Render::Finish<double> materialFinish;
+
+          const bool takesMaterial = ofRegion && material != RegionNames::None;
+          const bool materialHas =
+            material != RegionNames::None && names.finishOf(RegionColoring::Material, material, materialFinish);
+
+          bool ownFinish = false;
+
+          if (ofRegion) {
+            ownFinish = names.finishOf(RegionColoring::Region, k, finish) &&
+                        !(materialHas && PanelsDetail::sameFinish(materialFinish, finish));
+          }
+          else {
+            ownFinish = materialHas;
+            finish    = materialFinish;
+          }
+
+          const auto liveFinish = a_session.m_liveFinishes.find(name);
+
+          if (liveFinish != a_session.m_liveFinishes.end()) {
+            finish = liveFinish->second;
+          }
+
+          const PanelsDetail::FinishChange change =
+            PanelsDetail::finishEditor(finish,
+                                       ownFinish || liveFinish != a_session.m_liveFinishes.end(),
+                                       takesMaterial ? "its material's" : "default");
+
+          std::string error;
+
+          switch (change) {
+          case PanelsDetail::FinishChange::Adjusted: {
+            a_session.m_liveFinishes[name] = finish;
+            a_session.m_live++;
+
+            break;
+          }
+          case PanelsDetail::FinishChange::Named: {
+            error = a_session.m_writeFinish ? a_session.m_writeFinish(name, finish) : std::string();
+
+            a_session.m_liveFinishes.erase(name);
+            a_session.m_live++;
+
+            break;
+          }
+          case PanelsDetail::FinishChange::Cleared: {
+            error = (ownFinish && a_session.m_clearFinish) ? a_session.m_clearFinish(name) : std::string();
+
+            a_session.m_liveFinishes.erase(name);
+            a_session.m_live++;
+
+            break;
+          }
+          default: {
+            break;
+          }
+          }
 
           if (!error.empty()) {
             a_note = error;
           }
-
-          ImGui::CloseCurrentPopup();
-        }
-
-        // Its finish in the physical view: a named one written at once, its fields shown live while dragged and
-        // written when the popup closes; a region without one of its own takes its material's.
-        ImGui::SeparatorText("Finish, in the physical view");
-
-        // A region has a finish of its own only where it differs from its material's, as its color.
-        Render::Finish<double> finish;
-        Render::Finish<double> ofMaterial;
-
-        const bool takesMaterial = ofRegion && material != RegionNames::None;
-        const bool materialHas =
-          material != RegionNames::None && names.finishOf(RegionColoring::Material, material, ofMaterial);
-
-        bool ownFinish = false;
-
-        if (ofRegion) {
-          ownFinish = names.finishOf(RegionColoring::Region, k, finish) &&
-                      !(materialHas && PanelsDetail::sameFinish(ofMaterial, finish));
-        }
-        else {
-          ownFinish = materialHas;
-          finish    = ofMaterial;
-        }
-
-        const auto liveFinish = a_session.m_liveFinishes.find(name);
-
-        if (liveFinish != a_session.m_liveFinishes.end()) {
-          finish = liveFinish->second;
-        }
-
-        const PanelsDetail::FinishChange change =
-          PanelsDetail::finishEditor(finish,
-                                     ownFinish || liveFinish != a_session.m_liveFinishes.end(),
-                                     takesMaterial ? "its material's" : "default");
-
-        std::string error;
-
-        switch (change) {
-        case PanelsDetail::FinishChange::Adjusted: {
-          a_session.m_liveFinishes[name] = finish;
-          a_session.m_live++;
-
-          break;
-        }
-        case PanelsDetail::FinishChange::Named: {
-          error = a_session.m_writeFinish ? a_session.m_writeFinish(name, finish) : std::string();
-
-          a_session.m_liveFinishes.erase(name);
-          a_session.m_live++;
-
-          break;
-        }
-        case PanelsDetail::FinishChange::Cleared: {
-          error = (ownFinish && a_session.m_clearFinish) ? a_session.m_clearFinish(name) : std::string();
-
-          a_session.m_liveFinishes.erase(name);
-          a_session.m_live++;
-
-          break;
-        }
-        default: {
-          break;
-        }
-        }
-
-        if (!error.empty()) {
-          a_note = error;
         }
 
         ImGui::EndPopup();
