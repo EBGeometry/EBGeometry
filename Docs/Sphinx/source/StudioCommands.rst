@@ -9,7 +9,8 @@ Commands
    ebgstudio check  MODEL [--domain NAME]... [--all-domains] [--inventory] [--components H]
    ebgstudio print  MODEL [-o FILE] [--flatten]
    ebgstudio params MODEL [--json]
-   ebgstudio render MODEL -o FILE [--size W H] [--mode VIEW] [--threads N] [--section X Y Z NX NY NZ] [--contours D]
+   ebgstudio render MODEL -o FILE [--size W H] [--mode VIEW] [--threads N]
+                    [--section X Y Z NX NY NZ] [--contours D] [--see-through]
    ebgstudio view   MODEL [--explode F]
    ebgstudio [MODEL] --demo SCRIPT [--record FILE]
 
@@ -138,11 +139,13 @@ block, regions colored by material. ``--size W H`` sets its size in pixels. The 
 * ``--mode VIEW``: another view than the ``view`` block's ``mode``: ``shaded``, ``physical``, ``xray``, ``depth``,
   ``cost_hit`` or ``cost_crossing``, the last two what ``firstHit()`` and ``firstCrossing()`` of the object cost at each
   pixel (see :ref:`Chap:StudioViewer`).
-* ``--threads N``: on the host, render on ``N`` threads (``0``, the default, uses them all). A cost view on one thread
-  times each pixel alone, with no other thread slowing it.
+* ``--threads N``: render on the host, also in a GPU build, on ``N`` threads (``0`` uses them all). A cost view on one
+  thread times each pixel alone, with no other thread slowing it.
 * ``--section X Y Z NX NY NZ``: cut the object with the plane through ``(X, Y, Z)`` with normal ``(NX, NY, NZ)``,
   taking away the side the normal points to, the cut outlined.
 * ``--contours D``: lines of equal distance on the cut, ``D`` apart (with ``--section``).
+* ``--see-through``: the cut face and the plane see-through, the surfaces behind them showing, as Shift + X makes them
+  in the window (with ``--section``).
 
 The animation of a jet on this guide's front page is made of such frames, by ``Scripts/render-f18-animation.py`` from
 the jet's parts (which are not in the repository), and kept as an asset of the repository's ``media`` release.

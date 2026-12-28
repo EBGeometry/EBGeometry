@@ -5,17 +5,19 @@
 """The F18 animation on the documentation's landing page (f18_assembly.mp4, an asset of the media release), rendered
 frame by frame by `ebgstudio render` from generated .ebg files, and joined by ffmpeg (on the path, as are numpy).
 
-The story, each change of view a cross-fade: the CAD assembly, its parts coming together (shaded); a cross section
-along the fuselage with lines of equal distance, held; back to the shaded view, the camera closing in until the jet
-fills the frame with some room at its edges and turning past the nose from the port side to the starboard side; the
-X-ray view, held; what a ray's first hit (firstCrossing()) cost at each pixel, timed on one host thread, held; and a
-fade to black. A label along the top names each part.
+The story, each change of view a cross-fade: the CAD assembly, its parts coming together (shaded); a see-through
+cross section along the fuselage with lines of equal distance, held; back to the shaded view, the camera closing in
+until the jet fills the frame with some room at its edges and turning past the nose from the port side to the
+starboard side; the physical view (PBR), held; the X-ray view, held; what a ray's first hit (firstCrossing()) cost at
+each pixel, timed on one host thread, of the parts in one BVH union, held; and a fade to black. A label along the top
+names each part.
 
 Usage: Scripts/render-f18-animation.py PARTS_DIR STUDIO OUT [--size W H] [--fps N] [--supersample N] [--cost-runs N]
 PARTS_DIR holds the jet's part*.STL (part.STL, the dorsal spine, included; part-61 to part-66, the side number, left
 out), STUDIO is ebgstudio (a GPU build renders the frames on the device; the cost view is always timed on the host),
 and OUT a folder for the frames and the video, OUT/f18.mp4. The landing page's take is
-`--size 1920 1080 --fps 30 --supersample 2`; the defaults make a quick draft."""
+`--size 1920 1080 --fps 30 --supersample 2`; the defaults make a quick draft. A frame already in OUT is
+used again, whatever it was rendered with: clear OUT after changing the size, the supersampling or the script."""
 import argparse, glob, math, os, re, struct, subprocess, sys
 
 import numpy as np
@@ -36,10 +38,19 @@ KINDS = {
     "pylon": [24, 25, 27, 33, 34, 39, 40, 41, 42, 43, 44],
 }
 LEFT_OUT = {61, 62, 63, 64, 65, 66}
-MATERIALS = {  # colors: three grays of the airframe, the canopy, the frame, the tires, the gear and the stores
-    "paint": (0.36, 0.40, 0.44), "wing": (0.44, 0.47, 0.50), "nacelle": (0.26, 0.28, 0.31), "pylon": (0.50, 0.52, 0.54),
-    "glass": (0.80, 0.85, 0.90), "frame": (0.16, 0.17, 0.19), "rubber": (0.04, 0.04, 0.04), "hub": (0.70, 0.70, 0.72),
-    "gear": (0.88, 0.89, 0.90), "missile": (0.90, 0.90, 0.88), "rail": (0.32, 0.33, 0.35), "light": (0.85, 0.12, 0.08),
+MATERIALS = {  # color, finish, finish fields: three grays of metallic paint, a frosted canopy (a solid, not a shell)
+    "paint": ((0.36, 0.40, 0.44), "satin", {"metallic": 0.8}),
+    "wing": ((0.44, 0.47, 0.50), "satin", {"metallic": 0.8}),
+    "nacelle": ((0.26, 0.28, 0.31), "satin", {"metallic": 0.8}),
+    "pylon": ((0.50, 0.52, 0.54), "satin", {"metallic": 0.6}),
+    "glass": ((0.80, 0.85, 0.90), "frosted", {"transmission": 0.3}),
+    "frame": ((0.16, 0.17, 0.19), "satin", {}),
+    "rubber": ((0.04, 0.04, 0.04), "rubber", {}),
+    "hub": ((0.70, 0.70, 0.72), "metal", {}),
+    "gear": ((0.88, 0.89, 0.90), "glossy", {}),
+    "missile": ((0.90, 0.90, 0.88), "glossy", {}),
+    "rail": ((0.32, 0.33, 0.35), "worn_metal", {}),
+    "light": ((0.85, 0.12, 0.08), "glossy", {}),
 }
 kind = {p: k for k, ps in KINDS.items() for p in ps}
 
@@ -81,24 +92,32 @@ def camera(t):
     pitch = 20.0
     return e, dist, target, yaw, pitch
 
-def model(e, dist, target, yaw, pitch, mode):
+def model(e, dist, target, yaw, pitch, mode, union=False):
     y = math.radians(yaw); p = math.radians(pitch)
     eye = (target[0] - dist * math.cos(p) * math.sin(y), target[1] + dist * math.sin(p),
            target[2] + dist * math.cos(p) * math.cos(y))
-    L = ["ebg 1", "", "object overlay {"]
+    # The regions of an overlay, colored by material; for the cost view, the parts in one BVH union with no weld, what
+    # a program queries (an overlay's crossings ask every region's solid in turn).
+    L = ["ebg 1", ""]
+    meshes = []
     for n, c in parts:
         off = tuple(0.9 * e * (c[k] - MIDDLE[k]) for k in range(3))
         name = "part.STL" if n < 0 else f"part-{n}.STL"
-        L.append(f'  region p{"spine" if n < 0 else n} = mesh("F18/{name}")'
-                 f'.translate(({off[0]:.5f}, {off[1]:.5f}, {off[2]:.5f})) material {kind.get(n, "paint")}')
-    L.append("}")
+        meshes.append((n, f'mesh("F18/{name}").translate(({off[0]:.5f}, {off[1]:.5f}, {off[2]:.5f}))'))
+    if union:
+        L.append("object bvh_union(" + ", ".join(m for _, m in meshes) + ")")
+    else:
+        L.append("object overlay {")
+        L += [f'  region p{"spine" if n < 0 else n} = {m} material {kind.get(n, "paint")}' for n, m in meshes]
+        L.append("}")
     L += [f"material {m}" for m in MATERIALS]
     L.append("view {")
     L.append(f'  look = "light_mirror", mode = "{mode}",')
     L.append(f"  camera = ({eye[0]:.4f}, {eye[1]:.4f}, {eye[2]:.4f}), "
              f"target = ({target[0]:.4f}, {target[1]:.4f}, {target[2]:.4f}),")
-    for m, c in MATERIALS.items():
-        L.append(f"  color.{m} = ({c[0]}, {c[1]}, {c[2]}),")
+    for m, (c, f, x) in MATERIALS.items():
+        L.append(f'  color.{m} = ({c[0]}, {c[1]}, {c[2]}), finish.{m} = "{f}",')
+        L += [f"  finish.{m}.{k} = {v}," for k, v in x.items()]
     L[-1] = L[-1].rstrip(",")
     L.append("}")
     return "\n".join(L) + "\n"
@@ -111,14 +130,16 @@ if not os.path.exists(os.path.join(a.out, "F18")):
 def readPPM(path):
     d = open(path, "rb").read()
     m = re.match(rb"P6\s+(\d+)\s+(\d+)\s+\d+\s", d)  # one whitespace byte after the maximum, then the pixels
+    if m is None:
+        sys.exit(f"{path}: not a PPM image")
     w, h = int(m.group(1)), int(m.group(2))
     return np.frombuffer(d[m.end(): m.end() + w * h * 3], np.uint8).reshape(h, w, 3)
 
-def render(name, state, mode, extra=(), env=None):
+def render(name, state, mode, extra=(), env=None, union=False):
     out = os.path.join(a.out, name + ".ppm")
     if not os.path.exists(out):
         path = os.path.join(a.out, name + ".ebg")
-        open(path, "w").write(model(*state, mode))
+        open(path, "w").write(model(*state, mode, union))
         s = a.supersample
         r = subprocess.run([a.studio, "render", path, "-o", out, "--size", str(W * s), str(H * s), *extra],
                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env)
@@ -170,7 +191,7 @@ assembled = moving(0.0, T_HOLD + T_ASM)
 
 # A cross section along the fuselage, the half towards the camera taken away, with lines of equal distance.
 cut = render("section", camera(T_HOLD + T_ASM), "shaded",
-             ["--section", "5.3", "1.2", "4.115", "0", "0", "1", "--contours", "0.05"])
+             ["--section", "5.3", "1.2", "4.115", "0", "0", "1", "--contours", "0.05", "--see-through"])
 fade(assembled, cut, T_FADE, "Cross section")
 hold(cut, T_STAY)
 fade(cut, assembled, T_FADE, "Shaded view")
@@ -179,16 +200,16 @@ fade(cut, assembled, T_FADE, "Shaded view")
 last = moving(T_HOLD + T_ASM, T_MOVE)
 end = camera(T_MOVE)
 
+physical = render("physical", end, "physical")
 xray = render("xray", end, "xray")
 
 # The cost of each pixel's first hit, timed on one host thread (a device times a warp's lanes together, and threads
 # side by side slow each other's rows); each pixel's median over several renders takes out the rest of the noise.
-host = dict(os.environ, CUDA_VISIBLE_DEVICES="", HIP_VISIBLE_DEVICES="")
-runs = [render(f"cost{k}", end, "shaded", ["--mode", "cost_crossing", "--threads", "1"], host)
+runs = [render(f"cost{k}", end, "shaded", ["--mode", "cost_crossing", "--threads", "1"], union=True)
         for k in range(a.cost_runs)]
 cost = np.median(np.stack(runs), axis=0).astype(np.uint8)
 
-for name, img, previous in (("X-ray", xray, last), ("Ray hit cost", cost, xray)):
+for name, img, previous in (("PBR", physical, last), ("X-ray", xray, physical), ("Ray hit cost", cost, xray)):
     fade(previous, img, T_FADE, name)
     hold(img, T_STAY)
 

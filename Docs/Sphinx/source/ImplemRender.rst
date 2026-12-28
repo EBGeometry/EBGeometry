@@ -7,9 +7,9 @@ The renderer is in `EBGeometry_Render.hpp <doxygen/html/EBGeometry__Render_8hpp.
 window in `EBGeometry_ViewerCore.hpp <doxygen/html/EBGeometry__ViewerCore_8hpp.html>`__ and the window in
 `EBGeometry_Viewer.hpp <doxygen/html/EBGeometry__Viewer_8hpp.html>`__; ``EBGeometry.hpp`` includes all three. The
 finishes of the physical view are in `EBGeometry_RenderFinish.hpp <doxygen/html/EBGeometry__RenderFinish_8hpp.html>`__,
-which the renderer includes. It draws any shape through the shape's own ray queries (see :ref:`Chap:ImplemRays`): the shaded
-view and the cost of finding hits use ``firstHit()``, the depth view and the cost of finding crossings
-``firstCrossing()``. :ref:`Chap:Rendering` describes what it draws, and :ref:`Chap:Viewer` the window.
+which the renderer includes. It draws any shape through the shape's own ray queries (see
+:ref:`Chap:ImplemRays`): the shaded view and the cost of finding hits use ``firstHit()``, the depth view and the cost
+of finding crossings ``firstCrossing()``. :ref:`Chap:Rendering` describes what it draws, and :ref:`Chap:Viewer` the window.
 
 .. contents:: On this page
    :local:

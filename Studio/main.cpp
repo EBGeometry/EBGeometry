@@ -96,12 +96,14 @@ commands:
   render  MODEL -o FILE [--size W H]               one frame, as the viewer opens, written as a PPM image (on
           [--mode VIEW] [--threads N]              the GPU in a GPU build); --mode shows it in another view:
           [--section X Y Z NX NY NZ]               shaded, physical, xray, depth, cost_hit or cost_crossing
-          [--contours SPACING]                     (what firstHit() or firstCrossing() of the object cost);
-                                                   --threads renders on the host on N threads (0: all; a cost
-                                                   view on 1 times each pixel alone); --section cuts the object
-                                                   with a plane through X Y Z, removing the side its normal NX
-                                                   NY NZ points to; --contours draws lines of equal distance
-                                                   on the cut, SPACING apart
+          [--contours SPACING] [--see-through]     (what firstHit() or firstCrossing() of the object cost);
+                                                   --threads renders on the host, on N threads, also in a GPU
+                                                   build (0: all; a cost view on 1 times each pixel alone);
+                                                   --section cuts the object with a plane through X Y Z,
+                                                   removing the side its normal NX NY NZ points to; --contours
+                                                   draws lines of equal distance on the cut, SPACING apart;
+                                                   --see-through shows the surfaces behind the cut through it
+                                                   (Shift + X in the window)
   view    MODEL [--explode F]                      the viewer (as ebgstudio MODEL); --explode opens it with
                                                    the regions moved apart by F (Ctrl + E in the window)
           [MODEL] --demo SCRIPT [--record FILE]    the window playing a scripted session (see Demo.hpp), recorded
@@ -129,10 +131,12 @@ struct Options
   uint32_t                 m_height     = 960;
   double                   m_explode    = 0.0;
   std::string              m_mode;
-  uint32_t                 m_threads  = 0;
-  bool                     m_section  = false;
-  double                   m_plane[6] = {0, 0, 0, 0, 0, 1};
-  double                   m_contours = 0.0;
+  uint32_t                 m_threads    = 0;
+  bool                     m_section    = false;
+  double                   m_plane[6]   = {0, 0, 0, 0, 0, 1};
+  double                   m_contours   = 0.0;
+  bool                     m_seeThrough = false;
+  bool                     m_host       = false;
   std::string              m_demo;
   std::string              m_record;
 };
@@ -150,6 +154,18 @@ Options
 parseArguments(const int a_argc, char** a_argv)
 {
   Options options;
+
+  // A number written whole, or -1 for anything else.
+  const auto numberOf = [](const std::string& a_text) {
+    try {
+      std::size_t  used = 0;
+      const double n    = std::stod(a_text, &used);
+
+      return (used == a_text.size()) ? n : -1.0;
+    } catch (const std::exception&) {
+      return -1.0;
+    }
+  };
 
   // No model: the window, on a new one.
   if (a_argc < 2) {
@@ -251,33 +267,29 @@ parseArguments(const int a_argc, char** a_argv)
         fail("--mode takes shaded, physical, xray, depth, cost_hit or cost_crossing; got '" + options.m_mode + "'");
       }
     }
-    else if (arg == "--threads" || arg == "--contours") {
+    else if (arg == "--threads") {
       const std::string text = value();
+      const double      n    = numberOf(text);
 
-      double number = -1.0;
-
-      try {
-        std::size_t used = 0;
-
-        number = std::stod(text, &used);
-        number = (used == text.size()) ? number : -1.0;
-      } catch (const std::exception&) {
+      if (!(n >= 0.0 && n <= 4096.0 && n == std::floor(n))) {
+        fail("--threads takes a number of threads, 0 (all) to 4096; got '" + text + "'");
       }
 
-      if (arg == "--threads") {
-        if (!(number >= 0.0 && number <= 4096.0 && number == std::floor(number))) {
-          fail("--threads takes a number of threads, 0 (all) to 4096; got '" + text + "'");
-        }
+      options.m_threads = static_cast<uint32_t>(n);
+      options.m_host    = true;
+    }
+    else if (arg == "--contours") {
+      const std::string text = value();
+      const double      d    = numberOf(text);
 
-        options.m_threads = static_cast<uint32_t>(number);
+      if (!(d > 0.0 && std::isfinite(d))) {
+        fail("--contours takes a positive spacing; got '" + text + "'");
       }
-      else {
-        if (!(number > 0.0 && std::isfinite(number))) {
-          fail("--contours takes a positive spacing; got '" + text + "'");
-        }
 
-        options.m_contours = number;
-      }
+      options.m_contours = d;
+    }
+    else if (arg == "--see-through") {
+      options.m_seeThrough = true;
     }
     else if (arg == "--section") {
       for (double& x : options.m_plane) {
@@ -330,12 +342,14 @@ parseArguments(const int a_argc, char** a_argv)
     }
   }
 
-  if ((!options.m_mode.empty() || options.m_threads > 0 || options.m_section || options.m_contours > 0.0) &&
+  if ((!options.m_mode.empty() || options.m_host || options.m_section || options.m_contours > 0.0 ||
+       options.m_seeThrough) &&
       options.m_command != "render") {
-    fail("--mode, --threads, --section and --contours set what a render shows: they need the render command");
+    fail("--mode, --threads, --section, --contours and --see-through set what a render shows: they need the render "
+         "command");
   }
-  if (options.m_contours > 0.0 && !options.m_section) {
-    fail("--contours draws on the section plane: it needs --section");
+  if ((options.m_contours > 0.0 || options.m_seeThrough) && !options.m_section) {
+    fail("--contours and --see-through draw on the section plane: they need --section");
   }
   if (!options.m_record.empty() && options.m_demo.empty()) {
     fail("--record records a demo: it needs --demo");
@@ -1037,7 +1051,8 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   if (!a_settings.m_floor) {
     text += ", floor = false";
   }
-  // The view shown, when it is one a model opens in (see viewOf()) other than the shaded one.
+  // The view shown, when it is one a model opens in (see viewOf()) other than the shaded one: a cost view, which no
+  // model opens in, is left out.
   switch (a_settings.m_viewMode) {
   case Render::ViewMode::Physical: {
     text += ", mode = \"physical\"";
@@ -1125,6 +1140,12 @@ render(const Options& a_options, Pool& a_pool)
     settings.m_sectionNormal = Vec3T<T>(T(plane[3]), T(plane[4]), T(plane[5]));
     settings.m_sectionNormal = settings.m_sectionNormal / settings.m_sectionNormal.length();
     settings.m_isoSpacing    = T(a_options.m_contours);
+
+    // See-through, as Shift + X makes them in the window: the cut face and the plane's fill at half opacity.
+    if (a_options.m_seeThrough) {
+      settings.m_cutOpacity  = T(0.5);
+      settings.m_sectionFill = Math::min(settings.m_sectionFill, T(0.5));
+    }
   }
 
   // A cost view times the queries a program calls on the object, its tape's own, as the viewer's does: not the view's
@@ -1161,8 +1182,9 @@ render(const Options& a_options, Pool& a_pool)
 
   Render::Image image;
 
-  // On the device in a GPU build with a GPU: the pool mirrored, the regions viewed there.
-  if (GPU::enabled && GPU::deviceAvailable()) {
+  // On the device in a GPU build with a GPU, unless --threads asked for the host: the pool mirrored, viewed there. The
+  // device is not even asked for then, since starting it (its driver's threads) disturbs a cost view timed on the host.
+  if (GPU::enabled && !a_options.m_host && GPU::deviceAvailable()) {
     a_pool.freeze();
 
     const Pool device = Pool::mirror(a_pool, GPU::memoryResource());
