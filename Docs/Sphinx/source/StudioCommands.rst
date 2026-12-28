@@ -144,6 +144,9 @@ block, regions colored by material. ``--size W H`` sets its size in pixels. The 
   taking away the side the normal points to, the cut outlined.
 * ``--contours D``: lines of equal distance on the cut, ``D`` apart (with ``--section``).
 
+The animation of a jet on this guide's front page is made of such frames, by ``Scripts/render-f18-animation.py`` from
+the jet's parts (which are not in the repository), and kept as an asset of the repository's ``media`` release.
+
 ``--demo``, a scripted session
 ------------------------------
 

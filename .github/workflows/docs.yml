@@ -43,8 +43,8 @@ jobs:
           Scripts/build-doc-figures.sh
 
       # The animations on the pages (the F18 on the landing page, the studio's in TryTheStudio) are assets of the
-      # media release, not files in the repository (see Scripts/record-studio-demo.sh); they are served from the site
-      # itself, as videos.
+      # media release, not files in the repository (see Scripts/render-f18-animation.py and
+      # Scripts/record-studio-demo.sh); they are served from the site itself, as videos.
       - name: Download the animations
         working-directory: ${{ github.workspace }}/Docs/Sphinx/source/_static
         run: |
