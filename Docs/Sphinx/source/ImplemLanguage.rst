@@ -69,7 +69,7 @@ What a model holds
   written, how many places of the object use it), so that a program can write a level of the object as
   ``surfaces(name)``.
 * ``names()``: the names a viewer shows (``RegionNames``: the regions, materials and labels, each surface by
-  the shape call it comes from, the domains and their groups, and the view's colors).
+  the shape call it comes from, the domains and their groups, and the view's colors and finishes).
 
 Domains and their properties
 ----------------------------

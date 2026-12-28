@@ -23,7 +23,9 @@ The panes stand side by side around the frame:
   * *Tree*: the CSG tree, where a node is selected and edited: its arguments are in the details.
   * *Regions*, the bulk: the active domain, and each region shown, hidden or translucent, with its color (click the
     swatch for a color wheel, with fields for RGB, HSV, hex and CMYK; the color is written into the ``view`` block,
-    and *Back to its material's color* takes it out again) and its material, chosen in its row from the model's
+    and *Back to its material's color* takes it out again; under the wheel, its finish in the physical view, one of
+    the named finishes or its fields adjusted, with common indices of refraction to pick for a solid that lets
+    light through, written into the ``view`` block too) and its material, chosen in its row from the model's
     materials or made new; under them, each material with its name and properties, changed, taken out or added, and
     *+ New material*. An object with no regions offers *Make regions* first. The CSG tree is under it all.
   * *Domain*: the active domain, chosen in the combo at the top (a stub, *domain1 (not written yet)*, while the model
@@ -66,7 +68,8 @@ The panes stand side by side around the frame:
 * **The frame**, in the middle, with buttons for the front, side and top views, the camera's reset and the slice view,
   *Section* (lit while the section plane cuts), which drops down the section plane's controls over the frame,
   *Explode* (for a model with regions, lit while exploded), which drops down the exploded view's, and in its upper
-  right corner the view shown (Shaded, Depth, X-ray, the cost views), a click away from the others, and beside it what
+  right corner the view shown (Shaded, Physical, Depth, X-ray, the cost views; a model's ``view`` block can open it in
+  another, ``mode``), a click away from the others, and beside it what
   the shaded view is colored by (on a row below when the frame is narrow). A right click in the frame opens its menu,
   in every mode: *Pick the part of the surface*, *Pick the surface* or *Pick the region* there (with Ctrl held, added
   to what is picked), which picks that way until another mode is chosen, and *Probe here*; in Create and Tree, it
