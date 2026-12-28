@@ -400,7 +400,8 @@ outlineOf(const S&                                                              
   const auto pickAt = [&](const Settings<T>& a_frame, const T a_column, const T a_row) -> HitT<T> {
     if constexpr (hasRegionVisibility<S>) {
       if (a_explode > T(0) && a_boxes != nullptr) {
-        const ExplodedView<S> drawn(a_shape.withSettings(a_frame.m_regions), *a_boxes, a_explode);
+        Pool                  moved(hostMemoryResource());
+        const ExplodedView<S> drawn(moved, a_shape.withSettings(a_frame.m_regions), *a_boxes, a_explode);
 
         return Renderer<T>(a_frame).pick(drawn, a_camera, a_column, a_row);
       }
@@ -1392,8 +1393,9 @@ public:
 
           if constexpr (hasRegionVisibility<S>) {
             if (exploding()) {
+              Pool                                moved(hostMemoryResource());
               const ViewerDetail::ExplodedView<S> drawn(
-                m_shape.withSettings(frame.m_regions), *m_explodeBoxes, m_explode);
+                moved, m_shape.withSettings(frame.m_regions), *m_explodeBoxes, m_explode);
 
               m_depthHits = Renderer<T>(frame).pickAll(drawn, m_camera, column, row);
               stepped     = true;
@@ -5635,14 +5637,20 @@ private:
       return renderer.render(a_hostShape, a_view, a_image);
     };
 
-    // Exploded, the view of regions as shown, its regions moved apart: its own shape, marched, with its own kernels. It
+    // Exploded, the view of regions as shown, its regions moved apart: its own shape, traced, with its own kernels. It
     // is built from the host's view (the device's pool cannot be read on the host) and given the device's.
     if constexpr (hasRegionVisibility<S>) {
       if (a_explode > T(0) && a_boxes != nullptr) {
-        const ViewerDetail::ExplodedView<S> host(a_host.withSettings(a_frame.m_regions), *a_boxes, a_explode);
+        Pool                                moved(hostMemoryResource());
+        const ViewerDetail::ExplodedView<S> host(moved, a_host.withSettings(a_frame.m_regions), *a_boxes, a_explode);
 
+        // On a device, the moved regions are mirrored there with the view's pool.
         if (a_onDevice) {
-          return draw(host, host.withView(a_device.withSettings(frame.m_regions)), frame);
+          moved.freeze();
+
+          const Pool device = Pool::mirror(moved, GPU::memoryResource());
+
+          return draw(host, host.withView(a_device.withSettings(frame.m_regions), device), frame);
         }
 
         return draw(host, host, frame);
@@ -5758,7 +5766,9 @@ private:
   {
     if constexpr (hasRegionVisibility<S>) {
       if (exploding()) {
-        const ViewerDetail::ExplodedView<S> drawn(m_shape.withSettings(a_frame.m_regions), *m_explodeBoxes, m_explode);
+        Pool                                moved(hostMemoryResource());
+        const ViewerDetail::ExplodedView<S> drawn(
+          moved, m_shape.withSettings(a_frame.m_regions), *m_explodeBoxes, m_explode);
 
         return Renderer<T>(a_frame).pick(drawn, m_camera, a_column, a_row);
       }
@@ -5772,7 +5782,9 @@ private:
   {
     if constexpr (hasRegionVisibility<S>) {
       if (exploding() && a_hit.hit()) {
-        const ViewerDetail::ExplodedView<S> drawn(m_shape.withSettings(a_frame.m_regions), *m_explodeBoxes, m_explode);
+        Pool                                moved(hostMemoryResource());
+        const ViewerDetail::ExplodedView<S> drawn(
+          moved, m_shape.withSettings(a_frame.m_regions), *m_explodeBoxes, m_explode);
 
         Vec3T<T> back;
 

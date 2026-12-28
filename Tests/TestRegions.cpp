@@ -1289,6 +1289,99 @@ TEMPLATE_TEST_CASE("Tape: firstRegionChange() tracks a particle through the regi
   }
 }
 
+TEMPLATE_TEST_CASE("Tape: a region with only some later regions counted, its function and its surface along a ray",
+                   "[Overlay][Tape][Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  // The cable: the jacket (radius 1, region 1) around the core (radius 0.5, region 2).
+  Pool pool(hostMemoryResource());
+
+  const Tape<T> tape(pool, cable<T>());
+
+  const uint32_t core[] = {2U};
+
+  // The jacket counted without the core is its sphere, with it the shell; the core has no later region.
+  for (int i = 0; i < 40; i++) {
+    const Vec3 p(T(0.07) * T(i) - T(1.4), T(0.031) * T(i % 7), T(0.2) - T(0.013) * T(i));
+
+    INFO("point " << p);
+
+    CHECK_THAT(tape.signedDistance(p, 1U, nullptr, 0U), withinAbsT<T>(p.length() - T(1), tightMargin<T>()));
+    CHECK_THAT(tape.signedDistance(p, 1U, core, 1U),
+               withinAbsT<T>(std::max(p.length() - T(1), T(0.5) - p.length()), tightMargin<T>()));
+    CHECK_THAT(tape.signedDistance(p, 1U, core, 1U), withinAbsT<T>(tape.signedDistance(p, 1U), tightMargin<T>()));
+    CHECK_THAT(tape.signedDistance(p, 2U, nullptr, 0U), withinAbsT<T>(p.length() - T(0.5), tightMargin<T>()));
+  }
+
+  // Along x at z = 0.4: the shell's four crossings, seen from the jacket.
+  const RayT<T> ray{Vec3(T(-2), T(0), T(0.4)), Vec3(T(1), T(0), T(0))};
+
+  const T jacket = std::sqrt(T(1) - T(0.16));
+  const T inner  = std::sqrt(T(0.25) - T(0.16));
+
+  {
+    const T        ts[]        = {T(2) - jacket, T(2) - inner, T(2) + inner, T(2) + jacket};
+    const bool     entering[]  = {true, false, true, false};
+    const uint32_t neighbors[] = {0U, 2U, 2U, 0U};
+
+    T t = T(0);
+
+    for (int i = 0; i < 4; i++) {
+      INFO("crossing " << i);
+
+      const SurfaceHitT<T> hit = tape.firstRegionSurface(ray, t, T(5), 1U, core, 1U);
+
+      REQUIRE(hit.m_hit.hit());
+      CHECK_THAT(hit.m_hit.m_t, withinAbsT<T>(ts[i], looseMargin<T>()));
+      CHECK(hit.m_hit.m_entering == entering[i]);
+      CHECK(hit.m_surface.m_ownerRegion == 1U);
+      CHECK(hit.m_surface.m_neighborRegion == neighbors[i]);
+
+      // The normal points out of the jacket: against the ray where it enters, along it where it leaves.
+      CHECK((dot(hit.m_hit.m_normal, ray.m_direction) < T(0)) == entering[i]);
+
+      t = hit.m_hit.m_t;
+    }
+
+    CHECK(!tape.firstRegionSurface(ray, t, T(5), 1U, core, 1U).m_hit.hit());
+  }
+
+  // The jacket without the core: its sphere, the core passed over.
+  {
+    const SurfaceHitT<T> in  = tape.firstRegionSurface(ray, T(0), T(5), 1U, nullptr, 0U);
+    const SurfaceHitT<T> out = tape.firstRegionSurface(ray, in.m_hit.m_t, T(5), 1U, nullptr, 0U);
+
+    CHECK_THAT(in.m_hit.m_t, withinAbsT<T>(T(2) - jacket, looseMargin<T>()));
+    CHECK_THAT(out.m_hit.m_t, withinAbsT<T>(T(2) + jacket, looseMargin<T>()));
+    CHECK(in.m_hit.m_entering);
+    CHECK(!out.m_hit.m_entering);
+    CHECK(out.m_surface.m_neighborRegion == 0U);
+  }
+
+  // The core alone, and an object with no Overlay (one region).
+  {
+    const SurfaceHitT<T> hit = tape.firstRegionSurface(ray, T(0), T(5), 2U, nullptr, 0U);
+
+    CHECK_THAT(hit.m_hit.m_t, withinAbsT<T>(T(2) - inner, looseMargin<T>()));
+    CHECK(hit.m_surface.m_ownerRegion == 2U);
+    CHECK(hit.m_surface.m_neighborRegion == 0U);
+
+    const Tape<T> ball(pool, Expr<T>(SphereSDF<T>(Vec3::zeros(), T(1))));
+
+    const SurfaceHitT<T> enter = ball.firstRegionSurface(ray, T(0), T(5), 1U, nullptr, 0U);
+
+    REQUIRE(enter.m_hit.hit());
+    CHECK_THAT(enter.m_hit.m_t, withinAbsT<T>(T(2) - jacket, looseMargin<T>()));
+    CHECK(enter.m_hit.m_entering);
+    CHECK(dot(enter.m_hit.m_normal, ray.m_direction) < T(0));
+    CHECK(enter.m_surface.m_ownerRegion == 1U);
+    CHECK(enter.m_surface.m_neighborRegion == 0U);
+  }
+}
+
 TEMPLATE_TEST_CASE("ExprIndex: the pairs of regions each surface may separate, the interfaces",
                    "[Overlay][SurfaceGroups]",
                    EBGEOMETRY_TEST_PRECISIONS)

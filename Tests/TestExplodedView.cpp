@@ -4,7 +4,8 @@
 
 // The viewer's exploded view of regions (Render::ViewerDetail::ExplodedView): its value against the closed form of the
 // moved balls, the region and the point moved back, a bore left where a nested region moved out, hidden regions, the
-// boxes, and a device render against the host's.
+// boxes, more regions than a kernel's parameters could hold, rays against the moved balls' crossings, and a device
+// render against the host's.
 
 #include "EBGeometry.hpp"
 #include "TestFloatingPointUtils.hpp"
@@ -50,6 +51,9 @@ TEMPLATE_TEST_CASE("ExplodedView: moves each region away from the middle by the 
 
   const auto boxes = Render::ViewerDetail::regionBoxes(expr);
 
+  // The moved regions' own pool.
+  Pool moved(hostMemoryResource());
+
   // The background has no box; each ball's is its own.
   REQUIRE(boxes.size() == 3U);
   CHECK_FALSE(boxes[0].m_some);
@@ -57,7 +61,7 @@ TEMPLATE_TEST_CASE("ExplodedView: moves each region away from the middle by the 
   CHECK_THAT(boxes[2].m_hi[0], withinAbsT<T>(T(1.5), 1e-6));
 
   // Factor 1: the centers at -1 and 1 move away from the middle (0) by their distance from it, to -2 and 2.
-  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> exploded(view, boxes, T(1));
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> exploded(moved, view, boxes, T(1));
 
   const auto ball = [](const Vec3& a_point, const T a_x) {
     return (a_point - Vec3(a_x, T(0), T(0))).length() - T(0.5);
@@ -91,7 +95,7 @@ TEMPLATE_TEST_CASE("ExplodedView: moves each region away from the middle by the 
   CHECK(exploded.sectionKey(Vec3(T(2), T(0), T(0))) == tape.getMaterialOf(2U).value());
 
   // Factor 0 moves nothing: the regions' surfaces where they are.
-  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> still(view, boxes, T(0));
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> still(moved, view, boxes, T(0));
 
   CHECK_THAT(still.signedDistance(Vec3(T(1), T(0), T(0))), withinAbsT<T>(T(-0.5), 1e-4));
   CHECK_THAT(still.signedDistance(Vec3(T(0), T(0), T(0))), withinAbsT<T>(T(0.5), 1e-4));
@@ -115,10 +119,13 @@ TEMPLATE_TEST_CASE("ExplodedView: a region moved out of another leaves its bore,
 
   const auto boxes = Render::ViewerDetail::regionBoxes(expr);
 
+  // The moved regions' own pool.
+  Pool moved(hostMemoryResource());
+
   // The core moved 3 along x, the jacket left where it is.
   const std::vector<Vec3> offsets{Vec3::zeros(), Vec3::zeros(), Vec3(T(3), T(0), T(0))};
 
-  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> exploded(view, boxes, offsets);
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> exploded(moved, view, boxes, offsets);
 
   // At the center the jacket's bore: 0.4 from its wall; inside the jacket's wall, negative; the core at x = 3.
   CHECK_THAT(exploded.signedDistance(Vec3::zeros()), withinAbsT<T>(T(0.4), 1e-4));
@@ -126,9 +133,141 @@ TEMPLATE_TEST_CASE("ExplodedView: a region moved out of another leaves its bore,
   CHECK_THAT(exploded.signedDistance(Vec3(T(3), T(0), T(0))), withinAbsT<T>(T(-0.4), 1e-4));
 
   // With the core hidden, it is not drawn where it moved to: the jacket's outside is all there is.
-  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> jacketOnly(view.withVisible(2U, false), boxes, offsets);
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> jacketOnly(
+    moved, view.withVisible(2U, false), boxes, offsets);
 
   CHECK_THAT(jacketOnly.signedDistance(Vec3(T(3), T(0), T(0))), withinAbsT<T>(T(2), 1e-4));
+}
+
+TEMPLATE_TEST_CASE("ExplodedView: any number of regions, each moved, its value and its ray crossings exact",
+                   "[ExplodedView][Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using Tape = Tape<T>;
+
+  // A row of 80 balls of radius 0.3, one apart along x, each a region of its own.
+  constexpr int Balls = 80;
+
+  std::vector<Expr<T>> balls;
+
+  for (int i = 0; i < Balls; i++) {
+    balls.push_back(MaterialLabel(SphereSDF<T>(Vec3(T(i), T(0), T(0)), T(0.3)), "steel"));
+  }
+
+  Pool pool(hostMemoryResource());
+
+  const Expr<T>          expr = Overlay(balls);
+  const Tape             tape(pool, expr);
+  const RegionView<Tape> view(tape);
+
+  const auto boxes = Render::ViewerDetail::regionBoxes(expr);
+
+  REQUIRE(boxes.size() == std::size_t(Balls) + 1U);
+
+  // Ball i moved by (0, 0.5 i, 0): a diagonal row.
+  std::vector<Vec3> offsets(boxes.size(), Vec3::zeros());
+
+  for (int i = 0; i < Balls; i++) {
+    offsets[std::size_t(i) + 1U] = Vec3(T(0), T(0.5) * T(i), T(0));
+  }
+
+  Pool moved(hostMemoryResource());
+
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> exploded(moved, view, boxes, offsets);
+
+  CHECK(exploded.getNumMoved() == uint32_t(Balls));
+
+  const auto nearest = [&](const Vec3& a_point) {
+    T best = Math::Limits<T>::max();
+
+    for (int i = 0; i < Balls; i++) {
+      best = Math::min(best, (a_point - Vec3(T(i), T(0.5) * T(i), T(0))).length() - T(0.3));
+    }
+
+    return best;
+  };
+
+  for (int k = 0; k < 50; k++) {
+    const Vec3 p(T(1.7) * T(k) - T(3), T(0.9) * T(k) - T(1), T(0.2) * T(k % 5) - T(0.4));
+
+    INFO("point " << p);
+
+    CHECK_THAT(exploded.signedDistance(p), withinAbsT<T>(nearest(p), looseMargin<T>()));
+  }
+
+  // Rays along +x at the height of ball i (y = 0.5 i, z = 0.1): the first crossing is ball i's, entering, at its
+  // front, its normal against the ray; the key is the region's (colored by region).
+  const RayOptions<T> options;
+
+  for (const int i : {0, 7, 63, 64, 79}) {
+    INFO("ball " << i);
+
+    const RayT<T> ray{Vec3(T(-5), T(0.5) * T(i), T(0.1)), Vec3(T(1), T(0), T(0))};
+
+    const HitT<T> hit = exploded.firstHit(ray, T(0), T(200), options);
+
+    const T front = T(i) - std::sqrt(T(0.09) - T(0.01)) + T(5);
+
+    REQUIRE(hit.hit());
+    CHECK_THAT(hit.m_t, withinAbsT<T>(front, looseMargin<T>()));
+    CHECK(hit.m_entering);
+    CHECK(dot(hit.m_normal, ray.m_direction) < T(0));
+    CHECK(hit.m_primitive == uint32_t(i) + 1U);
+  }
+
+  // A ray between the rows meets nothing.
+  CHECK(!exploded.firstHit(RayT<T>{Vec3(T(-5), T(0.25), T(5)), Vec3(T(1), T(0), T(0))}, T(0), T(200), options).hit());
+}
+
+TEMPLATE_TEST_CASE("ExplodedView: a ray through a jacket whose core moved out crosses its bore",
+                   "[ExplodedView][Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using Tape = Tape<T>;
+
+  // A jacket (region 1, radius 1) around a core (region 2, radius 0.4); the core moved 3 along x.
+  Pool pool(hostMemoryResource());
+
+  const Expr<T>          expr = Overlay(MaterialLabel(SphereSDF<T>(Vec3::zeros(), T(1)), "PTFE"),
+                               MaterialLabel(SphereSDF<T>(Vec3::zeros(), T(0.4)), "copper"));
+  const Tape             tape(pool, expr);
+  const RegionView<Tape> view(tape);
+
+  const auto boxes = Render::ViewerDetail::regionBoxes(expr);
+
+  const std::vector<Vec3> offsets{Vec3::zeros(), Vec3::zeros(), Vec3(T(3), T(0), T(0))};
+
+  Pool moved(hostMemoryResource());
+
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> exploded(moved, view, boxes, offsets);
+
+  // Along +x through the centers: into the jacket at -1, into its bore at -0.4, out of it at 0.4, out of the jacket
+  // at 1, into the core at 2.6 and out of it at 3.4.
+  const RayT<T>       ray{Vec3(T(-5), T(0), T(0)), Vec3(T(1), T(0), T(0))};
+  const RayOptions<T> options;
+
+  const T    ts[]       = {T(4), T(4.6), T(5.4), T(6), T(7.6), T(8.4)};
+  const bool entering[] = {true, false, true, false, true, false};
+
+  T t = T(0);
+
+  for (int i = 0; i < 6; i++) {
+    INFO("crossing " << i);
+
+    const HitT<T> hit = exploded.firstHit(ray, t, T(20), options);
+
+    REQUIRE(hit.hit());
+    CHECK_THAT(hit.m_t, withinAbsT<T>(ts[i], looseMargin<T>()));
+    CHECK(hit.m_entering == entering[i]);
+
+    t = hit.m_t;
+  }
+
+  CHECK(!exploded.firstHit(ray, t, T(20), options).hit());
 }
 
 TEMPLATE_TEST_CASE("ExplodedView: renders, and a device render matches the host's",
@@ -148,7 +287,10 @@ TEMPLATE_TEST_CASE("ExplodedView: renders, and a device render matches the host'
 
   const auto boxes = Render::ViewerDetail::regionBoxes(expr);
 
-  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> exploded(view, boxes, T(1));
+  // The moved regions' own pool.
+  Pool moved(hostMemoryResource());
+
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> exploded(moved, view, boxes, T(1));
 
   Render::Settings<T> settings;
 
@@ -175,7 +317,12 @@ TEMPLATE_TEST_CASE("ExplodedView: renders, and a device render matches the host'
   const Pool devicePool = Pool::mirror(pool, deviceTestResource());
 
   // Built on the host, then given the view on the mirror (whose memory the host cannot read).
-  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> onDevice = exploded.withView(view.rebasedView(devicePool));
+  moved.freeze();
+
+  const Pool movedDevice = Pool::mirror(moved, deviceTestResource());
+
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> onDevice =
+    exploded.withView(view.rebasedView(devicePool), movedDevice);
 
   Render::Image       device;
   const Render::Stats deviceStats = renderer.renderOnDevice(onDevice, camera, device);

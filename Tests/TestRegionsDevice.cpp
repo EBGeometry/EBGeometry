@@ -106,6 +106,46 @@ struct RegionQuery
   }
 };
 
+// What the device answers at a point for the jacket counted with or without the core: its functions, and its first
+// surface along +x with the region on the other side.
+template <class T>
+struct ListedAnswer
+{
+  T        m_shell;
+  T        m_sphere;
+  T        m_t;
+  uint32_t m_neighbor;
+  bool     m_entering;
+};
+
+// Device functor: a region's queries with only some later regions counted (Tape::signedDistance(p, region, later),
+// Tape::firstRegionSurface()), the list held in the functor, which the kernel reads where the functor is.
+template <class T, class TapeType>
+struct ListedQuery
+{
+  TapeType m_tape;
+  uint32_t m_later[1] = {2U};
+
+  EBGEOMETRY_HOST_DEVICE
+  ListedAnswer<T>
+  operator()(const Vec3T<T>& a_point) const noexcept
+  {
+    ListedAnswer<T> answer;
+
+    answer.m_shell  = m_tape.signedDistance(a_point, 1U, m_later, 1U);
+    answer.m_sphere = m_tape.signedDistance(a_point, 1U, nullptr, 0U);
+
+    const SurfaceHitT<T> hit =
+      m_tape.firstRegionSurface(RayT<T>{a_point, Vec3T<T>(T(1), T(0), T(0))}, T(0), T(4), 1U, m_later, 1U);
+
+    answer.m_t        = hit.m_hit.hit() ? hit.m_hit.m_t : T(-1);
+    answer.m_neighbor = hit.m_surface.m_neighborRegion;
+    answer.m_entering = hit.m_hit.hit() && hit.m_hit.m_entering;
+
+    return answer;
+  }
+};
+
 // Device functor: the surface group of a surface between a region and the outside, from surface groups taken whole,
 // from a view rebuilt from their layout and location, and from default-constructed (empty) ones. A CUDA build compiles
 // each with warnings as errors.
@@ -449,5 +489,52 @@ TEMPLATE_TEST_CASE(
     // From the channel (the second region), the cap's surface, with the outside across, not the block beneath it.
     CHECK(onDevice[i].m_leaf[1] == 1U);
     CHECK(onDevice[i].m_across[1] == 0U);
+  }
+}
+
+TEMPLATE_TEST_CASE("Tape: a region with only some later regions counted, on a device as on the host",
+                   "[Overlay][Tape][gpu]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using Tape = Tape<T>;
+
+  using namespace EBGeometryTestGPU;
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  Pool pool(hostMemoryResource());
+
+  const Tape tape(pool, cable<T>());
+
+  pool.freeze();
+
+  const Pool device = Pool::mirror(pool, deviceTestResource());
+
+  std::vector<Vec3> points;
+
+  for (int i = 0; i < 24; i++) {
+    for (int j = 0; j < 6; j++) {
+      points.emplace_back(T(0.1) * T(i) - T(1.2) + T(0.013), T(0.007), T(0.15) * T(j) - T(0.4));
+    }
+  }
+
+  const auto onDevice = evaluateOnDevice<ListedAnswer<T>>(ListedQuery<T, Tape>{tape.rebasedView(device)}, points);
+  const auto onHost   = evaluateOnHost<ListedAnswer<T>>(ListedQuery<T, Tape>{tape}, points);
+
+  for (size_t i = 0; i < points.size(); i++) {
+    INFO("point " << points[i]);
+
+    const ListedAnswer<T>& d = onDevice[i];
+    const ListedAnswer<T>& h = onHost[i];
+
+    CHECK_THAT(d.m_shell, withinAbsT<T>(h.m_shell, looseMargin<T>()));
+    CHECK_THAT(d.m_sphere, withinAbsT<T>(h.m_sphere, looseMargin<T>()));
+    CHECK_THAT(d.m_t, withinAbsT<T>(h.m_t, looseMargin<T>()));
+    CHECK(d.m_neighbor == h.m_neighbor);
+    CHECK(d.m_entering == h.m_entering);
   }
 }
