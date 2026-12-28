@@ -2931,8 +2931,10 @@ private:
 
     a_dispersed = false;
 
-    // At most MaxBounces, so that a scene of mirrors facing each other ends.
-    const uint32_t bounces = Math::min(m_settings.m_bounces, Settings<T>::MaxBounces);
+    // At most MaxBounces, so that a scene of mirrors facing each other ends. Compared by value: a static member bound to
+    // a reference (Math::min) is undefined in device code.
+    constexpr uint32_t most    = Settings<T>::MaxBounces;
+    const uint32_t     bounces = (m_settings.m_bounces < most) ? m_settings.m_bounces : most;
 
     for (uint32_t bounce = 0; bounce <= bounces; bounce++) {
       const Vec3T<T> dir    = ray.m_direction;
