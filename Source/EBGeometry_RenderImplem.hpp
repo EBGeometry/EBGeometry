@@ -838,6 +838,62 @@ public:
   }
 
   /**
+   * @brief The color seen along one camera ray in ViewMode::Physical, counting what it hit: the surfaces lit by their
+   * finishes, with what they reflect and refract (see physical()), and the section plane's lines and sheet over them.
+   * @param[in]     a_origin    Where the ray starts: the eye, or a point on the plane through it for an
+   * orthographic camera.
+   * @param[in]     a_direction Unit direction.
+   * @param[in]     a_near      How far along the ray it starts to see (the camera's near clip).
+   * @param[in]     a_dx        Where the ray is in its pixel, across (0 to 1): a rough surface tilts what it reflects
+   * and refracts by it.
+   * @param[in]     a_dy        Where the ray is in its pixel, down (0 to 1).
+   * @param[in]     a_channel   The color channel (0 red, 1 green, 2 blue) the ray follows through a dispersive solid,
+   * or 3 to refract every channel alike.
+   * @param[in,out] a_result    Counts.
+   * @param[out]    a_dispersed Whether the ray went through a dispersive solid: then only a_channel of the color holds.
+   * @return Linear RGB.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  shadePhysical(const Vec3T<T>& a_origin,
+                const Vec3T<T>& a_direction,
+                const T         a_near,
+                const T         a_dx,
+                const T         a_dy,
+                const uint32_t  a_channel,
+                PixelResult&    a_result,
+                bool&           a_dispersed) const noexcept
+  {
+    const RayT<T> ray{a_origin, a_direction};
+    const HitT<T> hit = this->shown(ray, a_near);
+
+    const T    down    = dot(a_direction, m_up);
+    const T    tFloor  = (m_hasFloor && down < T(0)) ? (m_floorLevel - dot(a_origin, m_up)) / down : T(-1);
+    const bool onFloor = tFloor > a_near && (!hit.hit() || tFloor < hit.m_t);
+
+    if (hit.m_status == HitStatus::Unresolved) {
+      a_result.m_unresolved++;
+    }
+
+    if (hit.hit() && !onFloor) {
+      a_result.m_hits++;
+
+      if (a_result.m_primitive == 0xFFFFFFFFU) {
+        a_result.m_primitive = hit.m_primitive;
+      }
+
+      if (!hit.m_entering) {
+        a_result.m_insideHits++;
+      }
+    }
+
+    const Vec3T<T> color = this->physical(ray, a_near, hit, a_dx, a_dy, a_channel, a_dispersed);
+    const T        front = onFloor ? tFloor : (hit.hit() ? hit.m_t : m_far);
+
+    return m_onPlane ? this->drawOnPlane(ray, a_near, front, color) : color;
+  }
+
+  /**
    * @brief What one camera ray shows in the views other than the plain shaded one (see ViewMode), with hidden
    * primitives seen through and a part's inside filled; counts what it hit.
    * @param[in]     a_origin    Where the ray starts: the eye, or a point on the plane through it for an
@@ -2490,6 +2546,636 @@ private:
   }
 
   /**
+   * @brief The first crossing along a ray that is not on a hidden primitive (Settings::m_hidden), for
+   * ViewMode::Physical: a hidden surface is seen through.
+   * @param[in] a_ray  Ray, with a unit direction.
+   * @param[in] a_tMin Where along it to start looking.
+   * @return The crossing, or a miss.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline HitT<T>
+  shown(const RayT<T>& a_ray, const T a_tMin) const noexcept
+  {
+    HitT<T> hit = this->trace(a_ray, a_tMin, m_far);
+
+    for (uint32_t k = 1; k < Renderer<T>::MaxCrossings && hit.hit() && m_settings.hides(hit.m_primitive); k++) {
+      hit = this->trace(a_ray, this->past(hit), m_far);
+    }
+
+    return (hit.hit() && m_settings.hides(hit.m_primitive)) ? HitT<T>{} : hit;
+  }
+
+  /**
+   * @brief The finish of a key (ViewMode::Physical): its own (Settings::m_finishes), when colored by primitive and it
+   * has one, else Settings::m_finish.
+   * @param[in] a_key The key.
+   * @return The finish.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Finish<T>
+  finishOf(const uint32_t a_key) const noexcept
+  {
+    const bool own = m_settings.m_colorBy == ColorBy::Primitive && a_key < Settings<T>::PrimitiveColors &&
+                     m_settings.m_hasFinish[a_key];
+
+    return own ? m_settings.m_finishes[a_key] : m_settings.m_finish;
+  }
+
+  /**
+   * @brief How much of the light reaches a point along a ray towards it (ViewMode::Physical): a transmissive solid lets
+   * some through, an opaque one none, a hidden one all.
+   * @details Up to eight surfaces along the ray, each by its finish's transmission and a loss at its surfaces; the
+   * light is not bent (no caustics). Out of line on a device.
+   * @param[in] a_point  Point.
+   * @param[in] a_normal Unit normal there, on the side the light is to reach.
+   * @return The fraction of light, from 0 to 1.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline T
+  physicalShadow(const Vec3T<T>& a_point, const Vec3T<T>& a_normal) const noexcept
+  {
+    const RayT<T> ray{a_point + T(4) * m_eps * a_normal, m_light};
+
+    T lit = T(1);
+    T t   = T(0);
+
+    for (int k = 0; k < 8 && lit > T(1e-3); k++) {
+      const HitT<T> hit = this->trace(ray, t, T(2) * m_scale);
+
+      if (!hit.hit()) {
+        break;
+      }
+
+      if (!m_settings.hides(hit.m_primitive)) {
+        const Finish<T> f = this->finishOf(hit.m_primitive);
+
+        lit *= T(0.92) * Math::clamp(f.m_transmission, T(0), T(1)) * (T(1) - Math::clamp(f.m_metallic, T(0), T(1)));
+      }
+
+      t = this->past(hit);
+    }
+
+    return lit;
+  }
+
+  /**
+   * @brief Schlick's approximation of the Fresnel reflectance.
+   * @param[in] a_f0  Reflectance looking straight at the surface.
+   * @param[in] a_cos Cosine of the angle to the normal.
+   * @return The reflectance.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline Vec3T<T>
+  schlick(const Vec3T<T>& a_f0, const T a_cos) noexcept
+  {
+    const T m  = Math::clamp(T(1) - a_cos, T(0), T(1));
+    const T m5 = m * m * m * m * m;
+
+    return a_f0 + m5 * (Vec3T<T>::ones() - a_f0);
+  }
+
+  /**
+   * @brief The light's microfacet highlight (the GGX distribution with Smith's height-correlated visibility), as the
+   * light a surface reflects towards the eye, on the scale of the shaded view's diffuse term.
+   * @param[in] a_n     Unit normal, towards the eye.
+   * @param[in] a_v     Unit direction towards the eye.
+   * @param[in] a_alpha Roughness squared.
+   * @param[in] a_f0    Reflectance looking straight at the surface.
+   * @return Linear RGB, before shadowing.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  highlight(const Vec3T<T>& a_n, const Vec3T<T>& a_v, const T a_alpha, const Vec3T<T>& a_f0) const noexcept
+  {
+    T hv = T(0);
+
+    const T m = this->microfacet(a_n, a_v, a_alpha, hv);
+
+    return (m > T(0)) ? m * schlick(a_f0, hv) : Vec3T<T>::zeros();
+  }
+
+  /**
+   * @brief The light's highlight on a transmissive dielectric (see highlight()), by the exact Fresnel reflectance.
+   * @param[in] a_n     Unit normal, towards the eye.
+   * @param[in] a_v     Unit direction towards the eye.
+   * @param[in] a_alpha Roughness squared.
+   * @param[in] a_ior   The solid's index of refraction, the eye being outside it.
+   * @return Linear RGB, before shadowing.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  clearHighlight(const Vec3T<T>& a_n, const Vec3T<T>& a_v, const T a_alpha, const T a_ior) const noexcept
+  {
+    T hv = T(0);
+
+    const T m = this->microfacet(a_n, a_v, a_alpha, hv);
+
+    return (m > T(0)) ? (m * fresnel(T(1), a_ior, Math::clamp(hv, T(0), T(1)))) * Vec3T<T>::ones() : Vec3T<T>::zeros();
+  }
+
+  /**
+   * @brief The exact Fresnel reflectance of unpolarized light at a surface between two indices of refraction, the mean
+   * of its two polarizations; 1 past the critical angle.
+   * @param[in] a_n1  The index on the side the light comes from.
+   * @param[in] a_n2  The index on the other side.
+   * @param[in] a_cos Cosine of the angle of incidence.
+   * @return The reflectance.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  fresnel(const T a_n1, const T a_n2, const T a_cos) noexcept
+  {
+    const T eta   = a_n1 / a_n2;
+    const T sin2T = eta * eta * (T(1) - a_cos * a_cos);
+
+    if (sin2T >= T(1)) {
+      return T(1);
+    }
+
+    const T cosT = std::sqrt(T(1) - sin2T);
+    const T rs   = (a_n1 * a_cos - a_n2 * cosT) / Math::max(a_n1 * a_cos + a_n2 * cosT, T(1e-12));
+    const T rp   = (a_n1 * cosT - a_n2 * a_cos) / Math::max(a_n1 * cosT + a_n2 * a_cos, T(1e-12));
+
+    return T(0.5) * (rs * rs + rp * rp);
+  }
+
+  /**
+   * @brief The light's microfacet highlight before its Fresnel term (the GGX distribution with Smith's
+   * height-correlated visibility), on the scale of the shaded view's diffuse term.
+   * @param[in]  a_n     Unit normal, towards the eye.
+   * @param[in]  a_v     Unit direction towards the eye.
+   * @param[in]  a_alpha Roughness squared.
+   * @param[out] a_hv    The cosine between the half vector and a_v, at which the Fresnel term is taken.
+   * @return The highlight's strength, 0 where the light is behind the surface.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline T
+  microfacet(const Vec3T<T>& a_n, const Vec3T<T>& a_v, const T a_alpha, T& a_hv) const noexcept
+  {
+    const T nl = dot(a_n, m_light);
+    const T nv = Math::max(dot(a_n, a_v), T(1e-4));
+
+    if (nl <= T(0)) {
+      return T(0);
+    }
+
+    const Vec3T<T> h   = unit(m_light + a_v);
+    const T        nh  = Math::max(dot(a_n, h), T(0));
+    const T        a2  = a_alpha * a_alpha;
+    const T        dd  = nh * nh * (a2 - T(1)) + T(1);
+    const T        d   = a2 / (pi<T> * dd * dd);
+    const T        gv  = nl * std::sqrt(nv * nv * (T(1) - a2) + a2);
+    const T        gl  = nv * std::sqrt(nl * nl * (T(1) - a2) + a2);
+    const T        vis = T(0.5) / Math::max(gv + gl, T(1e-6));
+
+    a_hv = dot(h, a_v);
+
+    // The diffuse term is albedo times intensity times the cosine: the light's irradiance is pi times its intensity.
+    return pi<T> * m_settings.m_lightIntensity * d * vis * nl;
+  }
+
+  /**
+   * @brief A direction tilted by a surface's roughness, by where the ray is in its pixel, so that a pixel's rays spread
+   * over a cone around it: how a rough surface blurs what it reflects or refracts.
+   * @param[in] a_direction Unit direction.
+   * @param[in] a_alpha     Roughness squared.
+   * @param[in] a_dx        Where the ray is in its pixel, across (0 to 1).
+   * @param[in] a_dy        Where the ray is in its pixel, down (0 to 1).
+   * @return Unit direction.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline Vec3T<T>
+  tilted(const Vec3T<T>& a_direction, const T a_alpha, const T a_dx, const T a_dy) noexcept
+  {
+    const Vec3T<T> t1 = unit(cross(
+      (std::abs(a_direction[0]) < T(0.9)) ? Vec3T<T>(T(1), T(0), T(0)) : Vec3T<T>(T(0), T(1), T(0)), a_direction));
+    const Vec3T<T> t2 = cross(a_direction, t1);
+
+    return unit(a_direction + (T(1.5) * a_alpha) * ((a_dx - T(0.5)) * t1 + (a_dy - T(0.5)) * t2));
+  }
+
+  /**
+   * @brief The index of refraction of one color channel of a dispersive solid, from its index and Abbe number (Cauchy's
+   * two-term formula through the Fraunhofer d, F and C lines).
+   * @param[in] a_ior     The index (at the d line).
+   * @param[in] a_abbe    The Abbe number, above 0.
+   * @param[in] a_channel 0 red, 1 green, 2 blue.
+   * @return The channel's index.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  channelIndex(const T a_ior, const T a_abbe, const uint32_t a_channel) noexcept
+  {
+    // 1/lambda^2 in 1/um^2: the d line (587.6 nm), and red, green and blue at 610, 550 and 465 nm; F minus C is 1.9103.
+    const T d    = T(2.8962);
+    const T k    = (a_channel == 0U) ? T(2.6874) : ((a_channel == 1U) ? T(3.3058) : T(4.6248));
+    const T cauB = (a_ior - T(1)) / (a_abbe * T(1.9103));
+
+    return a_ior + cauB * (k - d);
+  }
+
+  /**
+   * @brief Smooth value noise in space, from 0 to 1.
+   * @param[in] a_q Point.
+   * @return The value.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  valueNoise3(const Vec3T<T>& a_q) noexcept
+  {
+    const T fx = std::floor(a_q[0]);
+    const T fy = std::floor(a_q[1]);
+    const T fz = std::floor(a_q[2]);
+
+    const int32_t i = static_cast<int32_t>(fx);
+    const int32_t j = static_cast<int32_t>(fy);
+    const int32_t k = static_cast<int32_t>(fz);
+
+    const T x = a_q[0] - fx;
+    const T y = a_q[1] - fy;
+    const T z = a_q[2] - fz;
+
+    const T sx = x * x * (T(3) - T(2) * x);
+    const T sy = y * y * (T(3) - T(2) * y);
+    const T sz = z * z * (T(3) - T(2) * z);
+
+    T layer[2];
+
+    for (int c = 0; c < 2; c++) {
+      // The third lattice coordinate folded into the second with a large odd step.
+      const int32_t kk = k + c;
+      const T       a  = latticeValue(i, j + 7919 * kk);
+      const T       b  = latticeValue(i + 1, j + 7919 * kk);
+      const T       d  = latticeValue(i, j + 1 + 7919 * kk);
+      const T       e  = latticeValue(i + 1, j + 1 + 7919 * kk);
+
+      const T low  = a + sx * (b - a);
+      const T high = d + sx * (e - d);
+
+      layer[c] = low + sy * (high - low);
+    }
+
+    return layer[0] + sz * (layer[1] - layer[0]);
+  }
+
+  /**
+   * @brief Four octaves of value noise in space, from 0 to 1.
+   * @param[in] a_q Point.
+   * @return The value.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  noise3(const Vec3T<T>& a_q) noexcept
+  {
+    T        sum       = T(0);
+    T        amplitude = T(0.5);
+    Vec3T<T> q         = a_q;
+
+    for (int k = 0; k < 4; k++) {
+      sum += amplitude * valueNoise3(q);
+      q = Vec3T<T>(T(1.6) * q[0] - T(1.2) * q[2] + T(5.1), T(2) * q[1] - T(3.7), T(1.2) * q[0] + T(1.6) * q[2]);
+      amplitude *= T(0.5);
+    }
+
+    return sum / T(0.9375);
+  }
+
+  /**
+   * @brief The floor's albedo at a point, in its style, for ViewMode::Physical (the shadow-only floor's is unused).
+   * @param[in] a_point Point on the floor.
+   * @param[in] a_t     Distance along the ray that met it.
+   * @return Linear RGB.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  floorAlbedo(const Vec3T<T>& a_point, const T a_t) const noexcept
+  {
+    const FloorStyle style = m_settings.m_floorStyle;
+    const T          cell  = this->floorCell();
+    const T          u     = dot(a_point, m_first) / cell;
+    const T          v     = dot(a_point, m_second) / cell;
+
+    if (style == FloorStyle::Grid) {
+      return this->gridColor(u, v, (m_footprint + m_footprintPerLength * a_t) / cell);
+    }
+
+    if (style == FloorStyle::Checker) {
+      const T check = (std::fmod(std::abs(std::floor(u) + std::floor(v)), T(2)) < T(0.5)) ? T(1) : T(0.9);
+
+      return check * m_settings.m_floorColor;
+    }
+
+    return m_settings.m_floorColor;
+  }
+
+  /**
+   * @brief The diffuse light a surface point receives (ViewMode::Physical): from the light, through transmissive solids
+   * (physicalShadow()), the sky and the fill light, times an albedo.
+   * @param[in] a_point  Point.
+   * @param[in] a_normal Unit normal, towards the eye.
+   * @param[in] a_albedo Albedo.
+   * @param[in] a_lit    The fraction of the light that reaches the point.
+   * @return Linear RGB.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  diffuse(const Vec3T<T>& a_point, const Vec3T<T>& a_normal, const Vec3T<T>& a_albedo, const T a_lit) const noexcept
+  {
+    const T diff = Math::max(T(0), dot(a_normal, m_light)) * a_lit;
+    const T sky  = T(0.5) + T(0.5) * dot(a_normal, m_up);
+    const T ao   = m_settings.m_occlusion ? this->occlusion(a_point, a_normal) : T(1);
+    const T fill = m_settings.m_fillIntensity * Math::max(T(0), dot(a_normal, m_fill));
+
+    return (m_settings.m_lightIntensity * diff + m_settings.m_ambient * sky * ao + fill) * a_albedo;
+  }
+
+  /**
+   * @brief The color seen along a camera ray in ViewMode::Physical: the surface it hits lit by the light, the sky and
+   * the fill light by its finish, and what it reflects and refracts, followed up to Settings::m_bounces times.
+   * @details A loop, not a recursion, since device code has none: at each surface the ray goes on along one direction,
+   * the refracted one through a transmissive solid (whose reflection then sees the backdrop only) and the reflected one
+   * otherwise, carrying the weight of what it will see. A rough surface tilts what it reflects or refracts by where the
+   * ray is in its pixel, so that a pixel's rays blur it. Leaving a transmissive solid tints the ray by its color over
+   * the distance travelled inside, a fifth of the scene's scale giving the color itself: the length of the segment
+   * that ends there, which is the length inside when the segment began at the solid's surface (the eye inside the
+   * solid, or a hidden surface skipped on the way in, makes it longer). A cut face (the section plane)
+   * is opaque, in the cut color, with its key's finish. Called only by PhysicalQuery's kernel, and out of line on a
+   * device, so that the other views' kernels hold none of it.
+   * @param[in]  a_ray       The camera ray.
+   * @param[in]  a_near      How far along it seeing starts.
+   * @param[in]  a_hit       What it hit.
+   * @param[in]  a_dx        Where the ray is in its pixel, across (0 to 1).
+   * @param[in]  a_dy        Where the ray is in its pixel, down (0 to 1).
+   * @param[in]  a_channel   The channel followed through a dispersive solid, or 3 for none.
+   * @param[out] a_dispersed Whether the ray went through a dispersive solid.
+   * @return Linear RGB, rolled off towards white (Settings::m_shoulder).
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline Vec3T<T>
+  physical(const RayT<T>& a_ray,
+           const T        a_near,
+           const HitT<T>& a_hit,
+           const T        a_dx,
+           const T        a_dy,
+           const uint32_t a_channel,
+           bool&          a_dispersed) const noexcept
+  {
+    RayT<T>  ray    = a_ray;
+    HitT<T>  hit    = a_hit;
+    T        seeing = a_near;
+    Vec3T<T> color  = Vec3T<T>::zeros();
+    Vec3T<T> weight = Vec3T<T>::ones();
+    T        before = T(0);
+
+    a_dispersed = false;
+
+    // At most MaxBounces, so that a scene of mirrors facing each other ends. Compared by value: a static member bound to
+    // a reference (Math::min) is undefined in device code.
+    constexpr uint32_t cap     = Settings<T>::MaxBounces;
+    const uint32_t     bounces = (m_settings.m_bounces < cap) ? m_settings.m_bounces : cap;
+
+    for (uint32_t bounce = 0; bounce <= bounces; bounce++) {
+      const Vec3T<T> dir    = ray.m_direction;
+      const T        down   = dot(dir, m_up);
+      const T        tFloor = (m_hasFloor && down < T(0)) ? (m_floorLevel - dot(ray.m_origin, m_up)) / down : T(-1);
+      const bool     floor  = tFloor > seeing && (!hit.hit() || tFloor < hit.m_t);
+      const bool     last   = bounce == bounces;
+
+      if (!hit.hit() && !floor) {
+        color += weight * this->background(dir);
+
+        break;
+      }
+
+      if (floor) {
+        // The floor fades, and its lines are drawn as wide, by the distance along the path from the eye.
+        const Vec3T<T> p     = ray.at(tFloor);
+        const Vec3T<T> under = this->background(dir);
+        const T        fade  = this->floorFade(before + tFloor);
+        const T        lit   = m_settings.m_shadows ? this->physicalShadow(p, m_up) : T(1);
+
+        if (m_settings.m_floorStyle == FloorStyle::ShadowOnly) {
+          const T ao   = m_settings.m_occlusion ? this->occlusion(p, m_up) : T(1);
+          const T dark = T(1) - (T(0.45) + T(0.55) * lit) * ao;
+
+          color += weight * ((T(1) - fade * dark) * under);
+
+          break;
+        }
+
+        const Vec3T<T> own = this->diffuse(p, m_up, this->floorAlbedo(p, before + tFloor), lit);
+
+        if (m_settings.m_floorStyle != FloorStyle::Mirror || last) {
+          color += weight * (fade * own + (T(1) - fade) * under);
+
+          break;
+        }
+
+        // The mirror floor: its own color, and what it reflects by Schlick's term, faded into the backdrop far away.
+        const T cosV = Math::clamp(-down, T(0), T(1));
+        const T r0   = m_settings.m_floorReflectance;
+        const T m    = T(1) - cosV;
+        const T k    = r0 + (T(1) - r0) * m * m * m * m * m;
+
+        color += weight * ((T(1) - fade) * under + (fade * (T(1) - k)) * own);
+        weight = (fade * k) * weight;
+        ray    = RayT<T>{p + T(4) * m_eps * m_up, dir + (T(2) * cosV) * m_up};
+        seeing = T(0);
+        hit    = this->shown(ray, T(0));
+        before += tFloor;
+
+        continue;
+      }
+
+      const Vec3T<T> p = hit.m_point;
+      const Vec3T<T> v = -dir;
+
+      Vec3T<T>  n      = (hit.m_normal.length2() > T(0)) ? hit.m_normal : this->normal(p);
+      Finish<T> finish = this->finishOf(hit.m_primitive);
+      Vec3T<T>  albedo = m_settings.m_color;
+
+      if (m_settings.m_colorBy == ColorBy::Primitive) {
+        albedo = this->keyColor(hit.m_primitive);
+      }
+      else if (m_settings.m_colorBy == ColorBy::Normal) {
+        albedo = T(0.5) * (n + Vec3T<T>::ones());
+      }
+
+      // A cut face (see shadeHit()): opaque, square to the plane, in the cut color.
+      if (m_object.m_on) {
+        const T d = m_object.plane(p);
+
+        if (std::abs(d) <= T(4) * m_eps && d >= m_object.shapeDistance(p)) {
+          n                     = m_object.m_normal;
+          finish.m_transmission = T(0);
+          albedo                = (m_settings.m_colorBy == ColorBy::Primitive) ? m_settings.m_cutColor
+                                  : (m_settings.m_colorBy == ColorBy::Normal)  ? T(0.5) * (n + Vec3T<T>::ones())
+                                                                               : albedo;
+        }
+      }
+
+      if (m_settings.isHighlighted(hit.m_primitive)) {
+        albedo = T(0.35) * albedo + T(0.65) * m_settings.m_highlightColor;
+      }
+
+      const bool entering = dot(n, dir) < T(0);
+      const T    metallic = Math::clamp(finish.m_metallic, T(0), T(1));
+      const T    trans    = Math::clamp(finish.m_transmission, T(0), T(1)) * (T(1) - metallic);
+
+      Vec3T<T> nf    = entering ? n : -n;
+      T        rough = Math::clamp(finish.m_roughness, T(0), T(1));
+
+      // Wear, on an opaque surface: a solid noise texture that roughens and darkens it in patches, with a fine grain,
+      // and dents its normal a little.
+      const T wear = Math::clamp(finish.m_wear, T(0), T(1));
+
+      if (wear > T(0) && trans <= T(0)) {
+        const Vec3T<T> q    = p / (T(0.01) * m_scale);
+        const T        w    = noise3(q);
+        const T        g    = valueNoise3(T(9) * q);
+        const T        dark = Math::clamp((w - T(0.55)) / T(0.25), T(0), T(1));
+
+        rough  = Math::clamp(rough + wear * (T(0.45) * (w - T(0.35)) + T(0.2) * (g - T(0.5))), T(0.02), T(1));
+        albedo = (T(1) - wear * T(0.45) * dark * dark) * albedo;
+
+        const T        e = T(0.35);
+        const Vec3T<T> slope(noise3(q + Vec3T<T>(e, T(0), T(0))) - w,
+                             noise3(q + Vec3T<T>(T(0), e, T(0))) - w,
+                             noise3(q + Vec3T<T>(T(0), T(0), e)) - w);
+
+        nf = unit(nf - (wear * T(0.12)) * (slope - dot(slope, nf) * nf));
+      }
+
+      // Brushing, on an opaque surface: fine streaks along the up axis, in the roughness and a little in the color.
+      const T brush = Math::clamp(finish.m_brush, T(0), T(1));
+
+      if (brush > T(0) && trans <= T(0)) {
+        const T        k = T(1) / (T(0.0015) * m_scale);
+        const Vec3T<T> q(k * dot(p, m_first), T(0.02) * k * dot(p, m_up), k * dot(p, m_second));
+        const T        streak = T(0.6) * valueNoise3(q) + T(0.4) * valueNoise3(T(3.1) * q);
+
+        rough  = Math::clamp(rough + brush * T(0.18) * (streak - T(0.5)), T(0.02), T(1));
+        albedo = (T(1) + brush * T(0.16) * (streak - T(0.5))) * albedo;
+      }
+
+      const T cosI  = Math::clamp(dot(nf, v), T(0), T(1));
+      const T alpha = Math::max(rough * rough, T(2e-3));
+
+      if (!entering && trans > T(0)) {
+        const T length = hit.m_t / (T(0.2) * m_scale);
+
+        for (int c = 0; c < 3; c++) {
+          weight[c] *= std::pow(Math::max(albedo[c], T(1e-3)), length);
+        }
+      }
+
+      if (trans > T(0)) {
+        // A dielectric that lets light through: refract, or reflect all of it past the critical angle.
+        T ior = Math::max(finish.m_ior, T(1));
+
+        if (finish.m_abbe > T(0) && a_channel < 3U) {
+          ior         = Math::max(channelIndex(ior, finish.m_abbe, a_channel), T(1));
+          a_dispersed = true;
+        }
+
+        const T    eta   = entering ? T(1) / ior : ior;
+        const T    sin2T = eta * eta * (T(1) - cosI * cosI);
+        const T    cosT  = std::sqrt(Math::max(T(1) - sin2T, T(0)));
+        const bool total = sin2T >= T(1);
+
+        // The exact Fresnel reflectance: Schlick's approximation reflects at grazing angles even between equal
+        // indices, where nothing is reflected.
+        const T fr = total ? T(1) : fresnel(entering ? T(1) : ior, entering ? ior : T(1), cosI);
+
+        const Vec3T<T> mirror = dir + (T(2) * cosI) * nf;
+
+        if (entering) {
+          const T lit = m_settings.m_shadows ? this->physicalShadow(p, nf) : T(1);
+
+          color += weight * (lit * this->clearHighlight(nf, v, alpha, ior));
+        }
+
+        if (total) {
+          if (last) {
+            color += weight * this->background(mirror);
+
+            break;
+          }
+
+          ray = RayT<T>{p + T(4) * m_eps * nf, mirror};
+        }
+        else {
+          color += weight * fr * this->background(mirror);
+
+          // What is not reflected: the opaque part lit as a diffuse surface, the rest goes through.
+          if (trans < T(1)) {
+            const T lit = m_settings.m_shadows ? this->physicalShadow(p, nf) : T(1);
+
+            color += weight * ((T(1) - fr) * (T(1) - trans)) * this->diffuse(p, nf, albedo, lit);
+          }
+
+          weight = ((T(1) - fr) * trans) * weight;
+
+          const Vec3T<T> through = unit(eta * dir + (eta * cosI - cosT) * nf);
+          const Vec3T<T> blurred = tilted(through, rough * rough, a_dx, a_dy);
+          const Vec3T<T> onward  = (dot(blurred, nf) < T(0)) ? blurred : through;
+
+          // The last bounce: what goes through sees the backdrop beyond.
+          if (last) {
+            color += weight * this->background(onward);
+
+            break;
+          }
+
+          ray = RayT<T>{p - T(4) * m_eps * nf, onward};
+        }
+      }
+      else {
+        // An opaque surface: diffuse (none for a metal), the light's highlight, and its reflection followed.
+        const Vec3T<T> f0  = (T(1) - metallic) * T(0.04) * Vec3T<T>::ones() + metallic * albedo;
+        const Vec3T<T> fr  = schlick(f0, cosI);
+        const T        lit = m_settings.m_shadows ? this->physicalShadow(p, nf) : T(1);
+
+        // Rough surfaces reflect less at grazing angles than Schlick's term gives for a mirror.
+        const Vec3T<T> kS   = (T(1) - T(0.7) * rough * rough) * fr;
+        const T        most = Math::max(fr[0], Math::max(fr[1], fr[2]));
+
+        if (metallic < T(1)) {
+          color += weight * (((T(1) - metallic) * (T(1) - most)) * this->diffuse(p, nf, albedo, lit));
+        }
+
+        color += weight * (lit * this->highlight(nf, v, alpha, f0));
+
+        // The reflection, tilted by roughness over the pixel's rays, kept above the surface.
+        const Vec3T<T> mirror = dir + (T(2) * cosI) * nf;
+        const Vec3T<T> bent   = tilted(mirror, rough * rough, a_dx, a_dy);
+        const Vec3T<T> out    = (dot(bent, nf) > T(0)) ? bent : mirror;
+
+        if (last) {
+          color += weight * kS * this->background(out);
+
+          break;
+        }
+
+        weight = weight * kS;
+        ray    = RayT<T>{p + T(4) * m_eps * nf, out};
+      }
+
+      if (Math::max(weight[0], Math::max(weight[1], weight[2])) < T(2e-3)) {
+        break;
+      }
+
+      before += hit.m_t;
+      seeing = T(0);
+      hit    = this->shown(ray, T(0));
+    }
+
+    return Vec3T<T>(this->shoulder(color[0]), this->shoulder(color[1]), this->shoulder(color[2]));
+  }
+
+  /**
    * @brief The backdrop along a ray that hits nothing (Settings::m_backdrop): by the ray's direction (the sky), or by
    * where it crosses the image (see aimAt()).
    * @details Out of line on a device, where its callers (a miss, the floor's fade, what the cut face shows through, the
@@ -3182,6 +3868,9 @@ literal(const ViewMode a_mode)
   case ViewMode::CostCrossing: {
     return "EBGeometry::Render::ViewMode::CostCrossing";
   }
+  case ViewMode::Physical: {
+    return "EBGeometry::Render::ViewMode::Physical";
+  }
   default: {
     return "EBGeometry::Render::ViewMode::Shaded";
   }
@@ -3384,7 +4073,131 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_volumeColor", a_settings.m_volumeColor, settings.m_volumeColor);
   field("settings", "m_volumeOpacity", a_settings.m_volumeOpacity, settings.m_volumeOpacity);
 
+  const auto finish = [&field](const std::string& a_name, const Finish<T>& a_value, const Finish<T>& a_default) {
+    field("settings", (a_name + ".m_metallic").c_str(), a_value.m_metallic, a_default.m_metallic);
+    field("settings", (a_name + ".m_roughness").c_str(), a_value.m_roughness, a_default.m_roughness);
+    field("settings", (a_name + ".m_transmission").c_str(), a_value.m_transmission, a_default.m_transmission);
+    field("settings", (a_name + ".m_ior").c_str(), a_value.m_ior, a_default.m_ior);
+    field("settings", (a_name + ".m_wear").c_str(), a_value.m_wear, a_default.m_wear);
+    field("settings", (a_name + ".m_brush").c_str(), a_value.m_brush, a_default.m_brush);
+    field("settings", (a_name + ".m_abbe").c_str(), a_value.m_abbe, a_default.m_abbe);
+  };
+
+  finish("m_finish", a_settings.m_finish, settings.m_finish);
+
+  for (uint32_t i = 0; i < Settings<T>::PrimitiveColors; i++) {
+    const std::string index = "[" + std::to_string(i) + "]";
+
+    field("settings", ("m_hasFinish" + index).c_str(), a_settings.m_hasFinish[i], settings.m_hasFinish[i]);
+    finish("m_finishes" + index, a_settings.m_finishes[i], settings.m_finishes[i]);
+  }
+
+  field("settings", "m_bounces", a_settings.m_bounces, settings.m_bounces);
+
   return code;
+}
+
+namespace RenderDetail {
+
+/**
+ * @brief The named finishes, in the order of their numbers (see finishName()).
+ * @details Internal helper; not part of the public API.
+ */
+struct NamedFinish
+{
+  /**
+   * @brief The name.
+   */
+  const char* m_name;
+
+  /**
+   * @brief Finish::m_metallic.
+   */
+  double m_metallic;
+
+  /**
+   * @brief Finish::m_roughness.
+   */
+  double m_roughness;
+
+  /**
+   * @brief Finish::m_transmission.
+   */
+  double m_transmission;
+
+  /**
+   * @brief Finish::m_ior.
+   */
+  double m_ior;
+
+  /**
+   * @brief Finish::m_wear.
+   */
+  double m_wear;
+
+  /**
+   * @brief Finish::m_brush.
+   */
+  double m_brush;
+};
+
+/**
+ * @brief The named finish of a number.
+ * @param[in] a_finish The number, below NumFinishes.
+ * @return The finish.
+ */
+EBGEOMETRY_HOST
+inline const NamedFinish&
+namedFinish(const uint32_t a_finish) noexcept
+{
+  static const NamedFinish finishes[NumFinishes] = {{"polished_metal", 1.0, 0.05, 0.0, 1.5, 0.0, 0.0},
+                                                    {"metal", 1.0, 0.25, 0.0, 1.5, 0.0, 0.0},
+                                                    {"brushed_metal", 1.0, 0.35, 0.0, 1.5, 0.0, 1.0},
+                                                    {"worn_metal", 1.0, 0.35, 0.0, 1.5, 0.6, 0.0},
+                                                    {"rough_metal", 1.0, 0.6, 0.0, 1.5, 0.0, 0.0},
+                                                    {"glossy", 0.0, 0.1, 0.0, 1.5, 0.0, 0.0},
+                                                    {"satin", 0.0, 0.35, 0.0, 1.5, 0.0, 0.0},
+                                                    {"matte", 0.0, 0.7, 0.0, 1.5, 0.0, 0.0},
+                                                    {"rubber", 0.0, 0.9, 0.0, 1.5, 0.0, 0.0},
+                                                    {"weathered", 0.0, 0.8, 0.0, 1.5, 0.5, 0.0},
+                                                    {"clear", 0.0, 0.0, 1.0, 1.5, 0.0, 0.0},
+                                                    {"frosted", 0.0, 0.4, 1.0, 1.5, 0.0, 0.0},
+                                                    {"liquid", 0.0, 0.0, 1.0, 1.33, 0.0, 0.0}};
+
+  return finishes[a_finish];
+}
+
+} // namespace RenderDetail
+
+EBGEOMETRY_HOST
+inline const char*
+finishName(const uint32_t a_finish) noexcept
+{
+  return (a_finish < NumFinishes) ? RenderDetail::namedFinish(a_finish).m_name : "";
+}
+
+template <class T>
+EBGEOMETRY_HOST
+inline bool
+finishByName(const std::string_view a_name, Finish<T>& a_finish) noexcept
+{
+  for (uint32_t i = 0; i < NumFinishes; i++) {
+    const RenderDetail::NamedFinish& named = RenderDetail::namedFinish(i);
+
+    if (a_name == named.m_name) {
+      a_finish.m_metallic     = T(named.m_metallic);
+      a_finish.m_roughness    = T(named.m_roughness);
+      a_finish.m_transmission = T(named.m_transmission);
+      a_finish.m_ior          = T(named.m_ior);
+      a_finish.m_wear         = T(named.m_wear);
+      a_finish.m_brush        = T(named.m_brush);
+      a_finish.m_abbe         = T(0);
+
+      return true;
+    }
+  }
+
+  return false;
 }
 
 EBGEOMETRY_HOST
@@ -3872,6 +4685,109 @@ struct InspectQuery
   }
 };
 
+/**
+ * @brief One pixel of a rendered image in ViewMode::Physical.
+ * @details Internal helper; not part of the public API. A functor of its own, like InspectQuery, so that the other
+ * views' kernels hold none of the physical view's code. The pixel's rays are averaged channel by channel: a ray through
+ * a dispersive solid counts for the one channel it followed (the rays take the channels in turn), any other ray for
+ * all three. With one ray per pixel, no ray disperses.
+ * @tparam T Floating-point precision.
+ * @tparam S Shape type.
+ */
+template <class T, class S>
+struct PhysicalQuery
+{
+  /**
+   * @brief The shape, the camera and the settings, as the shaded view's functor holds them.
+   */
+  PixelQuery<T, S> m_base;
+
+  /**
+   * @brief Draw pixel a_index (row a_index / width, column a_index % width).
+   * @param[in] a_index Pixel index.
+   * @return The pixel.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline PixelResult
+  operator()(const uint32_t& a_index) const noexcept
+  {
+    const CameraView<T>& view     = m_base.m_view;
+    const Settings<T>&   settings = m_base.m_settings;
+    const Camera<T>&     camera   = m_base.m_camera;
+
+    Shader<T, S> shader(m_base.m_shape, view, settings);
+
+    PixelResult result;
+
+    if (a_index == 0U) {
+      result.m_cameraInside = shader.eyeInside() ? 1U : 0U;
+    }
+
+    const T w      = T(settings.m_width);
+    const T h      = T(settings.m_height);
+    const T column = T(a_index % settings.m_width);
+    const T row    = T(a_index / settings.m_width);
+
+    const uint32_t n = settings.m_supersampling;
+
+    Vec3T<T> sum   = Vec3T<T>::zeros();
+    Vec3T<T> count = Vec3T<T>::zeros();
+
+    for (uint32_t s = 0; s < n * n; s++) {
+      const T dx = (T(s % n) + T(0.5)) / T(n);
+      const T dy = (T(s / n) + T(0.5)) / T(n);
+
+      // The rays PixelQuery casts.
+      const T sx = (T(2) * (column + dx) - w) / h;
+      const T sy = (h - T(2) * (row + dy)) / h;
+      const T x  = sx * view.m_tanHalf;
+      const T y  = sy * view.m_tanHalf;
+
+      if (n > 1U) {
+        shader.jitterLight(dx, dy);
+      }
+
+      shader.aimAt(sx, sy);
+
+      const Vec3T<T> origin =
+        camera.m_orthographic
+          ? shader.orthographicStart(view.m_eye + view.m_distance * (x * view.m_right + y * view.m_up))
+          : view.m_eye;
+      const Vec3T<T> direction =
+        camera.m_orthographic ? view.m_forward : unit(view.m_forward + x * view.m_right + y * view.m_up);
+      const T nearClip = camera.m_orthographic ? shader.nearAlong(camera.m_nearClip) : camera.m_nearClip;
+
+      // The channels by diagonals of the pixel's grid of rays, so that each takes rays across the whole pixel.
+      const uint32_t channel   = (n > 1U) ? (s % n + s / n) % 3U : 3U;
+      bool           dispersed = false;
+
+      const Vec3T<T> color = shader.shadePhysical(origin, direction, nearClip, dx, dy, channel, result, dispersed);
+
+      if (dispersed) {
+        sum[channel] += color[channel];
+        count[channel] += T(1);
+      }
+      else {
+        sum += color;
+        count += Vec3T<T>::ones();
+      }
+    }
+
+    uint32_t rgba = 0xFFU;
+
+    for (int k = 0; k < 3; k++) {
+      const T c = (count[k] > T(0)) ? sum[k] / count[k] : T(0);
+      const T g = std::pow(Math::clamp(c, T(0), T(1)), T(1) / T(2.2));
+
+      rgba |= static_cast<uint32_t>(T(255) * g + T(0.5)) << (24 - 8 * k);
+    }
+
+    result.m_rgba = rgba;
+
+    return result;
+  }
+};
+
 } // namespace RenderDetail
 
 template <class T>
@@ -4235,6 +5151,10 @@ Renderer<T>::render(const S&                 a_shape,
 
   const PixelQuery<T, S> query{a_shape, a_camera, m_settings};
 
+  if (m_settings.m_viewMode == ViewMode::Physical) {
+    return this->renderOnHost(RenderDetail::PhysicalQuery<T, S>{query}, a_image, a_cancel, a_rowsDone);
+  }
+
   if (this->inspecting()) {
     return this->renderOnHost(RenderDetail::InspectQuery<T, S>{query}, a_image, a_cancel, a_rowsDone);
   }
@@ -4356,6 +5276,10 @@ Renderer<T>::renderFrameOnDevice(const S&                 a_deviceShape,
   this->check(a_camera);
 
   const PixelQuery<T, S> query{a_deviceShape, a_camera, m_settings};
+
+  if (m_settings.m_viewMode == ViewMode::Physical) {
+    return this->renderFrameWith(RenderDetail::PhysicalQuery<T, S>{query}, a_image, a_cancel, a_rowsDone);
+  }
 
   if (this->inspecting()) {
     return this->renderFrameWith(RenderDetail::InspectQuery<T, S>{query}, a_image, a_cancel, a_rowsDone);

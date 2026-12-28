@@ -79,7 +79,7 @@ To look inside:
   Ctrl + + and Ctrl + -, set the factor, which the status line
   shows and the panel can type. The regions are still picked and grouped as they are where they belong. Its frames
   are marched, so slower than the regions' own.
-* **Other views.** M cycles the views: shaded, x-ray, and the costs of finding hits and of finding crossings
+* **Other views.** M cycles the views: shaded, physical, x-ray, and the costs of finding hits and of finding crossings
   (see :ref:`Chap:Rendering`).
 
 .. _Sec:ViewerKeys:
@@ -122,7 +122,8 @@ The keys
    * - Shift + Up, Down; Shift + Left, Right
      - Stronger or weaker highlights; broader or tighter ones.
    * - M; Shift + M
-     - Cycle the view: shaded, x-ray, cost of ``firstHit()``, cost of ``firstCrossing()``, depth; backwards.
+     - Cycle the view: shaded, physical, x-ray, cost of ``firstHit()``, cost of ``firstCrossing()``, depth;
+       backwards.
    * - P
      - Cycle the coloring: by normal, uniform, by primitive.
    * - S, A, F

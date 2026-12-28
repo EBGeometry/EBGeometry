@@ -1016,3 +1016,343 @@ TEMPLATE_TEST_CASE("Render: sectionAxes() gives the scene's axes for a plane acr
   CHECK_THAT(dot(u, n), withinAbsT<T>(T(0), looseMargin<T>()));
   CHECK_THAT(dot(v, n), withinAbsT<T>(T(0), looseMargin<T>()));
 }
+
+TEST_CASE("Render: every finish has a unique name that gives it back, and other names give none", "[Render]")
+{
+  std::vector<std::string> names;
+
+  for (uint32_t i = 0; i < Render::NumFinishes; i++) {
+    const std::string name = Render::finishName(i);
+
+    CHECK_FALSE(name.empty());
+
+    Render::Finish<double> finish;
+
+    CHECK(Render::finishByName(name, finish));
+
+    names.push_back(name);
+  }
+
+  std::sort(names.begin(), names.end());
+
+  CHECK(std::unique(names.begin(), names.end()) == names.end());
+  CHECK(std::string(Render::finishName(Render::NumFinishes)).empty());
+
+  Render::Finish<double> finish;
+
+  finish.m_roughness = 0.123;
+
+  CHECK_FALSE(Render::finishByName("gold", finish));
+  CHECK(finish.m_roughness == 0.123);
+
+  // The placeholders' kinds: the metals reflect in their color, the clear ones let light through.
+  REQUIRE(Render::finishByName("polished_metal", finish));
+  CHECK(finish.m_metallic == 1.0);
+  REQUIRE(Render::finishByName("liquid", finish));
+  CHECK(finish.m_transmission == 1.0);
+  CHECK(std::abs(finish.m_ior - 1.33) < 1e-12);
+}
+
+namespace {
+
+// A sphere in the physical view, on a plain backdrop with no floor, shadows or occlusion: the settings the physical
+// tests start from.
+template <class T>
+Render::Settings<T>
+physicalScene(const uint32_t a_size)
+{
+  Render::Settings<T> settings = plain<T>(a_size);
+
+  settings.m_viewMode  = Render::ViewMode::Physical;
+  settings.m_shadows   = false;
+  settings.m_occlusion = false;
+
+  return settings;
+}
+
+// How many pixels of two images differ by more than a few levels in a channel.
+inline size_t
+differing(const Render::Image& a_a, const Render::Image& a_b)
+{
+  size_t count = 0;
+
+  for (size_t i = 0; i < a_a.m_pixels.size(); i++) {
+    const Channels a = channels(a_a.m_pixels[i]);
+    const Channels b = channels(a_b.m_pixels[i]);
+
+    if (std::abs(a.r - b.r) > 3 || std::abs(a.g - b.g) > 3 || std::abs(a.b - b.b) > 3) {
+      count++;
+    }
+  }
+
+  return count;
+}
+
+} // namespace
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a polished metal shows the sky it reflects, and a matte surface does "
+                   "not",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  constexpr uint32_t size = 32;
+
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  // A white sphere under a pure blue sky.
+  settings.m_backdrop   = Render::Backdrop::Sky;
+  settings.m_skyHorizon = Vec3(T(0), T(0), T(1));
+  settings.m_skyZenith  = Vec3(T(0), T(0), T(1));
+  settings.m_color      = Vec3(T(1), T(1), T(1));
+
+  REQUIRE(Render::finishByName("polished_metal", settings.m_finish));
+
+  Render::Image metal;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, metal);
+
+  REQUIRE(Render::finishByName("matte", settings.m_finish));
+
+  Render::Image matte;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, matte);
+
+  // The center of the sphere, away from the light's highlight: blue in the metal, white light on the matte one.
+  const Channels m = channels(metal.at(size / 2, size / 2 + 4));
+  const Channels d = channels(matte.at(size / 2, size / 2 + 4));
+
+  CHECK(m.b > m.r + 100);
+  CHECK(std::abs(d.r - d.g) < 40);
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a clear solid of index 1 lets the floor through unchanged, one of "
+                   "index 1.5 bends it, and a hidden solid is seen through",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(0.5));
+
+  Render::Camera<T> camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  camera.m_pitch = T(30);
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  settings.m_floor      = true;
+  settings.m_floorStyle = Render::FloorStyle::Grid;
+  settings.m_floorFade  = T(50);
+
+  settings.m_colorBy = Render::ColorBy::Uniform;
+  settings.m_color   = Vec3(T(1), T(1), T(1));
+
+  REQUIRE(Render::finishByName("clear", settings.m_finish));
+
+  // A clear solid of index 1, which neither reflects nor bends, and white, so untinted: it shows nothing of itself.
+  settings.m_finish.m_ior = T(1);
+
+  Render::Image unbent;
+  Render::Image bent;
+  Render::Image hidden;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, unbent);
+
+  settings.m_finish.m_ior = T(1.5);
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, bent);
+
+  settings.m_hidden[0] = 0U;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, hidden);
+
+  CHECK(differing(unbent, hidden) <= size * size / 100);
+  CHECK(differing(bent, hidden) > size * size / 20);
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, wear and brushing change a surface, and a key without a finish of "
+                   "its own takes the settings' finish",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  settings.m_colorBy = Render::ColorBy::Primitive;
+
+  REQUIRE(Render::finishByName("metal", settings.m_finish));
+
+  Render::Image byDefault;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, byDefault);
+
+  // The sphere's key given the same finish as its own: the same image.
+  settings.m_finishes[0]  = settings.m_finish;
+  settings.m_hasFinish[0] = true;
+
+  Render::Image own;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, own);
+
+  CHECK(differing(byDefault, own) == 0U);
+
+  // Worn, then brushed instead.
+  settings.m_finishes[0].m_wear = T(1);
+
+  Render::Image worn;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, worn);
+
+  settings.m_finishes[0].m_wear  = T(0);
+  settings.m_finishes[0].m_brush = T(1);
+
+  Render::Image brushed;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, brushed);
+
+  CHECK(differing(byDefault, worn) > size * size / 50);
+  CHECK(differing(byDefault, brushed) > size * size / 50);
+  CHECK(differing(worn, brushed) > size * size / 50);
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a dispersive solid separates the colors with several rays per pixel "
+                   "and not with one",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(0.5));
+
+  Render::Camera<T> camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  camera.m_pitch = T(30);
+
+  constexpr uint32_t size = 40;
+
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  settings.m_floor      = true;
+  settings.m_floorStyle = Render::FloorStyle::Grid;
+  settings.m_floorFade  = T(50);
+  settings.m_color      = Vec3(T(1), T(1), T(1));
+
+  REQUIRE(Render::finishByName("clear", settings.m_finish));
+
+  const auto render = [&](const T a_abbe, const uint32_t a_rays) {
+    Render::Settings<T> s = settings;
+
+    s.m_finish.m_abbe = a_abbe;
+    s.m_supersampling = a_rays;
+
+    Render::Image image;
+
+    (void)Render::Renderer<T>(s).render(sphere, camera, image);
+
+    return image;
+  };
+
+  CHECK(differing(render(T(0), 1), render(T(20), 1)) == 0U);
+  CHECK(differing(render(T(0), 3), render(T(20), 3)) > 0U);
+}
+
+TEMPLATE_TEST_CASE("Render: finishes change only the physical view, and the physical view cuts with the section plane",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  constexpr uint32_t size = 32;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  Render::Image shaded;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, shaded);
+
+  REQUIRE(Render::finishByName("polished_metal", settings.m_finish));
+
+  settings.m_finishes[0]  = settings.m_finish;
+  settings.m_hasFinish[0] = true;
+  settings.m_bounces      = 2;
+
+  Render::Image finished;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, finished);
+
+  CHECK(shaded.m_pixels == finished.m_pixels);
+
+  // Cut across the view's depth through the center: the cut face fills the middle, in the cut color (yellow), matte.
+  REQUIRE(Render::finishByName("matte", settings.m_finishes[0]));
+
+  settings.m_viewMode      = Render::ViewMode::Physical;
+  settings.m_colorBy       = Render::ColorBy::Primitive;
+  settings.m_section       = true;
+  settings.m_sectionPoint  = Vec3::zeros();
+  settings.m_sectionNormal = camera.eye() - camera.m_target;
+  settings.m_shadows       = false;
+  settings.m_occlusion     = false;
+  settings.m_contourWidth  = T(0);
+  settings.m_sheetOpacity  = T(0);
+  settings.m_isoSpacing    = T(0);
+  settings.m_gridSpacing   = T(0);
+  settings.m_sectionFill   = T(0);
+
+  Render::Image cut;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, cut);
+
+  const Channels c = channels(cut.at(size / 2, size / 2));
+
+  CHECK(c.r > c.b + 40);
+}
+
+TEMPLATE_TEST_CASE("Render: toCode() writes the physical view's finishes and bounces that differ from their defaults",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Render::Settings<T> settings;
+
+  settings.m_viewMode           = Render::ViewMode::Physical;
+  settings.m_finish.m_metallic  = T(1);
+  settings.m_finishes[2].m_ior  = T(1.25);
+  settings.m_finishes[2].m_abbe = T(30);
+  settings.m_hasFinish[2]       = true;
+  settings.m_bounces            = 3;
+
+  const std::string code = Render::toCode(Render::Camera<T>(), settings);
+
+  CHECK(code.find("settings.m_viewMode = EBGeometry::Render::ViewMode::Physical;\n") != std::string::npos);
+  CHECK(code.find("settings.m_finish.m_metallic = T(1);\n") != std::string::npos);
+  CHECK(code.find("settings.m_hasFinish[2] = true;\n") != std::string::npos);
+  CHECK(code.find("settings.m_finishes[2].m_ior = T(1.25);\n") != std::string::npos);
+  CHECK(code.find("settings.m_finishes[2].m_abbe = T(") != std::string::npos);
+  CHECK(code.find("settings.m_bounces = 3;\n") != std::string::npos);
+
+  // Only those: no other key's finish, and no field of a finish left at its default.
+  CHECK(code.find("m_finishes[0]") == std::string::npos);
+  CHECK(code.find("m_finish.m_roughness") == std::string::npos);
+}

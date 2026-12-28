@@ -78,6 +78,9 @@ Other views
 
 Besides the shaded picture, the renderer has views that show what shading hides:
 
+* **Physical** lights each surface by its finish (how metallic, rough, clear or worn it is): metals reflect the
+  scene and the sky, clear solids refract them, and both are followed through several reflections and refractions
+  (see :ref:`Chap:ImplemRender`).
 * **Depth** colors each pixel by how far from the eye the first surface is, from bright (near) to dark
   (far) across the shape's box. It needs only the crossing point, not the normal.
 * **X-ray** shows every surface a ray crosses, all the way through the scene, on a black background: each

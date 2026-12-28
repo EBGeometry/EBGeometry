@@ -568,3 +568,84 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the depth an
   CHECK(stats.m_costHigh >= stats.m_costLow);
   CHECK(stats.m_raysPerSecond > 0.0);
 }
+
+TEMPLATE_TEST_CASE("Render: the device render matches the host's in the physical view: metal, clear, worn, brushed and "
+                   "dispersive finishes, over a mirror floor under the clouds, and cut",
+                   "[Render][gpu]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  using namespace EBGeometryTestGPU;
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  Pool pool(hostMemoryResource());
+
+  const Tape<T> tape(pool,
+                     Union(BoxSDF<T>(Vec3(T(-1), T(-1), T(-1)), Vec3(T(1), T(0), T(1))),
+                           SphereSDF<T>(Vec3(T(0), T(0.4), T(0)), T(0.6))));
+
+  pool.freeze();
+
+  const Pool    devicePool = Pool::mirror(pool, deviceTestResource());
+  const Tape<T> view       = tape.rebasedView(devicePool);
+
+  const auto camera = Render::Camera<T>::fit(tape.computeBoundingVolume());
+
+  for (int variant = 0; variant < 4; variant++) {
+    Render::Settings<T> settings;
+
+    settings.m_width         = 48;
+    settings.m_height        = 32;
+    settings.m_supersampling = 3;
+    settings.m_viewMode      = Render::ViewMode::Physical;
+    settings.m_colorBy       = Render::ColorBy::Primitive;
+
+    Render::setLook(settings, Render::Look::Mirror);
+
+    settings.m_backdrop = Render::Backdrop::Clouds;
+
+    // The box takes the settings' finish, the sphere one of its own.
+    const char* box[]    = {"metal", "worn_metal", "brushed_metal", "satin"};
+    const char* sphere[] = {"polished_metal", "clear", "frosted", "clear"};
+
+    REQUIRE(Render::finishByName(box[variant], settings.m_finish));
+    REQUIRE(Render::finishByName(sphere[variant], settings.m_finishes[1]));
+
+    settings.m_hasFinish[1] = true;
+
+    if (variant == 3) {
+      settings.m_finishes[1].m_abbe = T(30);
+      settings.m_section            = true;
+      settings.m_sectionPoint       = Vec3(T(0), T(0), T(0.2));
+    }
+
+    const Render::Renderer<T> renderer(settings);
+
+    Render::Image host;
+    Render::Image device;
+
+    (void)renderer.render(tape, camera, host);
+    (void)renderer.renderOnDevice(view, camera, device);
+
+    REQUIRE(host.m_pixels.size() == device.m_pixels.size());
+
+    size_t different = 0;
+
+    for (size_t i = 0; i < host.m_pixels.size(); i++) {
+      const Channels a = channels(host.m_pixels[i]);
+      const Channels b = channels(device.m_pixels[i]);
+
+      if (std::abs(a.r - b.r) > 3 || std::abs(a.g - b.g) > 3 || std::abs(a.b - b.b) > 3) {
+        different++;
+      }
+    }
+
+    INFO(box[variant] << " and " << sphere[variant]);
+    CHECK(different <= host.m_pixels.size() / 50);
+  }
+}

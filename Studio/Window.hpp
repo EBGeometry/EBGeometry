@@ -3920,7 +3920,7 @@ private:
       using T = ShapePrecision<S>;
 
       static const char* const views[] = {
-        "Shaded view", "Depth view", "X-ray view", "Cost of firstHit()", "Cost of firstCrossing()"};
+        "Shaded view", "Depth view", "X-ray view", "Cost of firstHit()", "Cost of firstCrossing()", "Physical view"};
 
       Render::Settings<T> settings = a_viewer.settings();
 
@@ -3951,8 +3951,8 @@ private:
       ImGui::SetCursorPos(ImVec2(left, row));
       ImGui::SetNextItemWidth(wide);
 
-      if (ImGui::BeginCombo("##view", views[current >= 0 && current < 5 ? current : 0])) {
-        for (int k = 0; k < 5; k++) {
+      if (ImGui::BeginCombo("##view", views[current >= 0 && current < 6 ? current : 0])) {
+        for (int k = 0; k < 6; k++) {
           if (ImGui::Selectable(views[k], k == current)) {
             settings.m_viewMode = static_cast<Render::ViewMode>(k);
             a_viewer.setSettings(settings);

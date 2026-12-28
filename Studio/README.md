@@ -28,10 +28,10 @@ Open Font License 1.1) and the file dialogs of
 versions, the fonts and the dialogs checked against their SHA-256, the first time the window is built (`make` on its
 first build, CMake when it configures): that build needs git and the network.
 
-A CUDA build compiles each of its six render kernels in a file of its own (`Kernels.cpp`, see `Kernels.hpp`), so that
+A CUDA build compiles each of its nine render kernels in a file of its own (`Kernels.cpp`, see `Kernels.hpp`), so that
 they compile in parallel. `make` runs `JOBS` compilations at once: 7 by default, needing about 30 GB of memory (each
 takes up to about 6 GB); `JOBS=1` compiles one at a time, and `JOBS` overrides a `-j` on the command line. CMake runs
-as many as `cmake --build build -j N` asks for. Without the window (`VIEWER=OFF`) only the two kernels the render
+as many as `cmake --build build -j N` asks for. Without the window (`VIEWER=OFF`) only the three kernels the render
 command uses are compiled. A change of the settings or of the library's headers rebuilds what it affects.
 
 ## Running

@@ -3,8 +3,9 @@
 
 // ebgstudio's device kernels, one translation unit each, so that a CUDA build compiles them in parallel.
 //
-// Nearly all of a CUDA build's time is ptxas on six render kernels: the shaded and the inspecting (cost view) frame of
-// the view of regions, of its tape and of the exploded view, each taking up to about 90 s and 6 GB (float, CUDA 12.5).
+// Nearly all of a CUDA build's time is ptxas on nine render kernels: the shaded, the inspecting (cost view) and the
+// physical frame of the view of regions, of its tape and of the exploded view, each taking up to a minute or two and
+// several GB.
 // In one translation unit ptxas compiles them one after another; one each, the build takes about as long as the
 // largest. Each is instantiated in Kernels.cpp, compiled once per index (EBGEOMETRY_STUDIO_KERNEL = 0 to Count - 1),
 // and declared extern in main.cpp, which then compiles none of them: an extern template of the kernel itself, since
@@ -41,17 +42,21 @@ using Exploded = EBGeometry::Render::ViewerDetail::ExplodedView<View>;
 template <class Q>
 using Frame = EBGeometry::Render::RenderDetail::FrameOfPixels<Q>;
 
-// The six kernels' functors, by index: the render command's first.
+// The nine kernels' functors, by index: the render command's first. A device render of a shape compiles all three of
+// its views' kernels, whichever it draws.
 using Kernel0 = Frame<EBGeometry::Render::PixelQuery<T, View>>;
 using Kernel1 = Frame<EBGeometry::Render::RenderDetail::InspectQuery<T, View>>;
-using Kernel2 = Frame<EBGeometry::Render::PixelQuery<T, Object>>;
-using Kernel3 = Frame<EBGeometry::Render::RenderDetail::InspectQuery<T, Object>>;
-using Kernel4 = Frame<EBGeometry::Render::PixelQuery<T, Exploded>>;
-using Kernel5 = Frame<EBGeometry::Render::RenderDetail::InspectQuery<T, Exploded>>;
+using Kernel2 = Frame<EBGeometry::Render::RenderDetail::PhysicalQuery<T, View>>;
+using Kernel3 = Frame<EBGeometry::Render::PixelQuery<T, Object>>;
+using Kernel4 = Frame<EBGeometry::Render::RenderDetail::InspectQuery<T, Object>>;
+using Kernel5 = Frame<EBGeometry::Render::RenderDetail::PhysicalQuery<T, Object>>;
+using Kernel6 = Frame<EBGeometry::Render::PixelQuery<T, Exploded>>;
+using Kernel7 = Frame<EBGeometry::Render::RenderDetail::InspectQuery<T, Exploded>>;
+using Kernel8 = Frame<EBGeometry::Render::RenderDetail::PhysicalQuery<T, Exploded>>;
 
 // A kernel added here is also added to the #elif chain of Kernels.cpp and to the extern declarations of main.cpp.
-inline constexpr int Count              = 6;
-inline constexpr int CountWithoutViewer = 2;
+inline constexpr int Count              = 9;
+inline constexpr int CountWithoutViewer = 3;
 
 } // namespace StudioKernels
 

@@ -625,11 +625,16 @@ Test coverage
        floor, a grid floor and a mirror floor; a gradient backdrop and a vignette; a larger light softening
        the shadow; every look's name, backdrop and floor, with the section plane's lines of equal distance
        standing out on each; and the section plane's grid lines at whole multiples of their spacing, within the box,
-       with the plane's directions (``sectionAxes()``).
+       with the plane's directions (``sectionAxes()``). The physical view: the finishes' names; a polished metal
+       showing the sky it reflects; a clear solid of index 1 letting the floor through unchanged, one of index 1.5
+       bending it, and a hidden solid seen through; wear and brushing changing a surface, and a key without a
+       finish taking the settings'; dispersion with several rays per pixel and not with one; finishes leaving the
+       shaded view unchanged; and the cut face.
    * - ``TestRenderDevice``
      - Device renders of a tape against the host's: shaded, with an orthographic camera, a near clip
        and colors set, in the depth and x-ray views and with a hidden primitive; the cost view; and a
-       canceled device render skipping its pixels' work. Of a view of regions: cut, filled and translucent.
+       canceled device render skipping its pixels' work. Of a view of regions: cut, filled and translucent. The
+       physical view in metal, clear, worn, brushed and dispersive finishes, over a mirror floor, and cut.
    * - ``TestExplodedView``
      - The viewer's exploded view of regions: its value against the closed form of two moved balls, the region
        and the point moved back, a nested region moved out leaving its bore, a hidden region not drawn, the regions'
