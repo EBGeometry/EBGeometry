@@ -837,11 +837,47 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     changed = true;
   }
 
+  // The sky and the floor on their own: a look sets both, and either changed afterwards makes the look "Custom".
+  std::vector<std::string> skies;
+
+  for (uint8_t b = 0; b < Render::NumBackdrops; b++) {
+    skies.emplace_back(Render::backdropName(Render::Backdrop(b)));
+  }
+
+  int sky = static_cast<int>(settings.m_backdrop);
+
+  if (PanelsDetail::combo("Sky", sky, skies)) {
+    settings.m_backdrop = static_cast<Render::Backdrop>(sky);
+    changed             = true;
+  }
+
+  if (settings.m_backdrop == Render::Backdrop::Clouds) {
+    changed = PanelsDetail::slider("Cloud cover", settings.m_cloudCover, 0.0F, 1.0F) || changed;
+    changed = PanelsDetail::resetTo("cloud cover", settings.m_cloudCover, defaults.m_cloudCover) || changed;
+  }
+
+  // The floor: off, or one of its styles.
+  std::vector<std::string> floors{"off"};
+
+  for (uint8_t f = 0; f < Render::NumFloorStyles; f++) {
+    floors.emplace_back(Render::floorStyleName(Render::FloorStyle(f)));
+  }
+
+  int floor = settings.m_floor ? 1 + static_cast<int>(settings.m_floorStyle) : 0;
+
+  if (PanelsDetail::combo("Floor", floor, floors)) {
+    settings.m_floor = floor > 0;
+
+    if (floor > 0) {
+      settings.m_floorStyle = static_cast<Render::FloorStyle>(floor - 1);
+    }
+
+    changed = true;
+  }
+
   changed = ImGui::Checkbox("Shadows", &settings.m_shadows) || changed;
   ImGui::SameLine();
   changed = ImGui::Checkbox("Ambient occlusion", &settings.m_occlusion) || changed;
-  ImGui::SameLine();
-  changed = ImGui::Checkbox("Floor", &settings.m_floor) || changed;
 
   // How much a mirror floor (the mirror look) reflects.
   if (settings.m_floor && settings.m_floorStyle == Render::FloorStyle::Mirror) {

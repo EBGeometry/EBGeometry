@@ -59,6 +59,7 @@ What is in Performance/
      RayParticles/main.cpp    particles colliding with a boundary
      Render/main.cpp          one frame of the renderer
      RenderSection/main.cpp   one frame of a view of regions cut by the section plane
+     RenderSkies/main.cpp     one frame under the cloudy sky over a mirror floor
      MeshCSG/main.cpp         a mesh in plain and smooth unions: rays and frames
      MeshBuild/main.cpp       TriMeshSDF::build(), the Morton build where the pool is
      MeshClosestPoint/main.cpp  a mesh's closestPoint() and gradient()
@@ -961,6 +962,20 @@ Family                                Build  Measures
                                              render launches them
 ``csg/frame-orthographic``            both   the same frames of the CSG solid with an orthographic
                                              camera (parallel rays from a plane)
+====================================  =====  =====================================================
+
+**RenderSkies** (``Performance/RenderSkies``): one whole frame of the classic CSG solid, as in Render, under the cloudy
+sky (``Backdrop::Clouds``) over the mirror look's floor, which reflects the sky as well as the solid. The clouds are
+noise evaluated for every pixel of the sky and every reflected ray that misses the solid; this is what the frame adds
+to Render's.
+
+====================================  =====  =====================================================
+Family                                Build  Measures
+====================================  =====  =====================================================
+``csg/frame-clouds-mirror``           host   a 192 x 192 frame on one thread, through
+                                             ``Renderer::render()``
+``csg/frame-clouds-mirror``           GPU    a 512 x 512 frame's pixels as a host/device pair,
+                                             through ``Render::PixelQuery``, in row order
 ====================================  =====  =====================================================
 
 **RenderSection** (``Performance/RenderSection``): one whole frame of the renderer of an assembly of 48 regions

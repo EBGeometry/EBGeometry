@@ -412,7 +412,8 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's with an orthogr
   }
 }
 
-TEMPLATE_TEST_CASE("Render: the device render matches the host's in every look of the backdrop and the floor",
+TEMPLATE_TEST_CASE("Render: the device render matches the host's in every look of the backdrop and the floor, and "
+                   "under the clouds and the overcast sky",
                    "[Render][gpu]",
                    EBGEOMETRY_TEST_PRECISIONS)
 {
@@ -438,14 +439,22 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in every look o
 
   const auto camera = Render::Camera<T>::fit(tape.computeBoundingVolume());
 
-  for (uint8_t look = 0; look < Render::NumLooks; look++) {
+  // Every look, then the clouds and the overcast sky over the mirror look's floor, which reflects them.
+  for (uint8_t look = 0; look < Render::NumLooks + 2; look++) {
     Render::Settings<T> settings;
 
     settings.m_width         = 48;
     settings.m_height        = 32;
     settings.m_supersampling = 2;
 
-    Render::setLook(settings, Render::Look(look));
+    if (look < Render::NumLooks) {
+      Render::setLook(settings, Render::Look(look));
+    }
+    else {
+      Render::setLook(settings, Render::Look::Mirror);
+
+      settings.m_backdrop = (look == Render::NumLooks) ? Render::Backdrop::Clouds : Render::Backdrop::Overcast;
+    }
 
     const Render::Renderer<T> renderer(settings);
 
@@ -468,7 +477,7 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in every look o
       }
     }
 
-    INFO(Render::lookName(Render::Look(look)));
+    INFO((look < Render::NumLooks ? Render::lookName(Render::Look(look)) : Render::backdropName(settings.m_backdrop)));
     CHECK(different <= host.m_pixels.size() / 100);
   }
 }

@@ -56,7 +56,8 @@ The classes are in namespace ``Render``:
   from their defaults: a view found by hand in the window, ready to paste into a program.
 * ``Render::setLook(settings, Render::Look::Studio)`` sets the backdrop and the floor to one of ten named looks
   (``lookName()`` gives their names), the ones the viewer's B key steps through; change any of their fields
-  afterwards to adjust one.
+  afterwards to adjust one: ``m_backdrop`` and ``m_floorStyle`` set afterwards put another sky over a look's floor, or
+  another floor under its sky (``backdropName()`` and ``floorStyleName()`` give their names).
 
 The settings
 ------------
@@ -98,12 +99,15 @@ default.
      - A floor under the shape that catches its shadow, fading into the backdrop far away: a checkerboard
        (``FloorStyle::Checker``, the default), a grid with heavier lines every few, a plain floor, only the shape's
        shadow on the backdrop (``ShadowOnly``), or a floor that reflects the shape (``Mirror``, which traces one more
-       ray per pixel of the floor). ``m_floorBox`` puts the floor under another box than the shape's: a shape
-       unbounded along a direction (a complement, a plane) has its floor in view only under a box it is given,
-       such as that of its bounded part.
-   * - ``m_backdrop``, ``m_skyHorizon``, ``m_skyZenith``, ``m_background``, ``m_gradientFrom``, ``m_gradientTo``
-     - What is behind the shape: a sky (``Backdrop::Sky``, the default), a plain background, a gradient from the
-       top of the view to its bottom, or a vignette from its center to its corners.
+       ray per pixel of the floor; under a sky it reflects the sky too). ``m_floorBox`` puts the floor under another
+       box than the shape's: a shape unbounded along a direction (a complement, a plane) has its floor in view only
+       under a box it is given, such as that of its bounded part.
+   * - ``m_backdrop``, ``m_skyHorizon``, ``m_skyZenith``, ``m_background``, ``m_gradientFrom``, ``m_gradientTo``,
+       ``m_cloudCover``, ``m_cloudScale``
+     - What is behind the shape: a sky (``Backdrop::Sky``, the default), a sky with clouds (``Clouds``, with a glow
+       around the light), an overcast sky (``Overcast``), a plain background, a gradient from the top of the view to its
+       bottom, or a vignette from its center to its corners. The three skies go by a ray's direction, so that a
+       reflection shows them; the clouds stay put as the camera turns.
    * - ``m_section``, ``m_sectionPoint``, ``m_sectionNormal``, ``m_ghostOpacity``
      - A section plane, removing the part of the shape on the side its normal points to; with ``m_ghostOpacity``
        above 0, that part is drawn translucent in front of the cut instead of left out, and the fill covers only the

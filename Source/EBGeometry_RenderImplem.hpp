@@ -2321,10 +2321,11 @@ private:
   /**
    * @brief The mirror floor's color at a point: its own lit color, with the shape's reflection, or the backdrop's,
    * over it by the reflectance, rising towards the horizon (Schlick's approximation).
-   * @details A reflected ray that hits nothing shows the backdrop behind the floor point (a_under), not the backdrop
-   * in the reflected direction: the gradient and the vignette are images of the screen, which a reflection keeps, and
-   * a mirrored sky does not flip. Out of line on a device, like shadeCutFace(): its trace and second shading, inlined,
-   * would take part in the register allocation of every render kernel.
+   * @details A reflected ray that hits nothing shows the backdrop in the reflected direction when the backdrop goes
+   * by direction (a sky: its clouds are seen in the floor), and the backdrop behind the floor point (a_under) when
+   * it goes by the screen (the plain color, the gradient and the vignette are images of the screen, which a
+   * reflection keeps). Out of line on a device, like shadeCutFace(): its trace and second shading, inlined, would
+   * take part in the register allocation of every render kernel.
    * @param[in] a_point     Point on the floor.
    * @param[in] a_direction Unit direction of the camera ray.
    * @param[in] a_lit       The floor's own lit color there.
@@ -2343,13 +2344,149 @@ private:
     const Vec3T<T> r    = a_direction + T(2) * down * m_up;
     const HitT<T>  hit  = this->trace(RayT<T>{a_point + T(4) * m_eps * m_up, r}, T(0), m_far);
 
-    const Vec3T<T> seen = hit.hit() ? this->shadeSurface(hit, r, true) : a_under;
+    const Vec3T<T> seen =
+      hit.hit() ? this->shadeSurface(hit, r, true) : (this->skyLike() ? this->background(r) : a_under);
 
     const T grazing = T(1) - Math::clamp(down, T(0), T(1));
     const T r0      = m_settings.m_floorReflectance;
     const T k       = r0 + (T(1) - r0) * grazing * grazing * grazing * grazing * grazing;
 
     return (T(1) - k) * a_lit + k * seen;
+  }
+
+  /**
+   * @brief Whether the backdrop goes by the ray's direction (a sky), rather than by where the ray crosses the screen.
+   * @return True for Backdrop::Sky, Clouds and Overcast.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline bool
+  skyLike() const noexcept
+  {
+    const Backdrop b = m_settings.m_backdrop;
+
+    return b == Backdrop::Sky || b == Backdrop::Clouds || b == Backdrop::Overcast;
+  }
+
+  /**
+   * @brief A hash of a lattice point to [0, 1], for the clouds' noise.
+   * @param[in] a_i First coordinate.
+   * @param[in] a_j Second coordinate.
+   * @return The value.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  latticeValue(const int32_t a_i, const int32_t a_j) noexcept
+  {
+    uint32_t h = static_cast<uint32_t>(a_i) * 374761393U + static_cast<uint32_t>(a_j) * 668265263U;
+
+    h = (h ^ (h >> 13U)) * 1274126177U;
+    h = h ^ (h >> 16U);
+
+    return T(h & 0xFFFFFFU) / T(0xFFFFFF);
+  }
+
+  /**
+   * @brief Smooth value noise in the plane, from 0 to 1: the lattice's values, interpolated with a smoothstep.
+   * @param[in] a_u First coordinate.
+   * @param[in] a_v Second coordinate.
+   * @return The value.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  valueNoise(const T a_u, const T a_v) noexcept
+  {
+    const T       fu = std::floor(a_u);
+    const T       fv = std::floor(a_v);
+    const int32_t i  = static_cast<int32_t>(fu);
+    const int32_t j  = static_cast<int32_t>(fv);
+    const T       x  = a_u - fu;
+    const T       y  = a_v - fv;
+    const T       sx = x * x * (T(3) - T(2) * x);
+    const T       sy = y * y * (T(3) - T(2) * y);
+
+    const T low  = latticeValue(i, j) + sx * (latticeValue(i + 1, j) - latticeValue(i, j));
+    const T high = latticeValue(i, j + 1) + sx * (latticeValue(i + 1, j + 1) - latticeValue(i, j + 1));
+
+    return low + sy * (high - low);
+  }
+
+  /**
+   * @brief Five octaves of value noise, from 0 to 1.
+   * @param[in] a_u First coordinate.
+   * @param[in] a_v Second coordinate.
+   * @return The value.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  cloudNoise(const T a_u, const T a_v) noexcept
+  {
+    T sum       = T(0);
+    T amplitude = T(0.5);
+    T u         = a_u;
+    T v         = a_v;
+
+    for (int k = 0; k < 5; k++) {
+      sum += amplitude * valueNoise(u, v);
+
+      // Each octave turned and shifted, so that the lattices' axes do not line up.
+      const T ru = T(1.6) * u - T(1.2) * v;
+      const T rv = T(1.2) * u + T(1.6) * v;
+
+      u = ru + T(17.3);
+      v = rv - T(9.1);
+
+      amplitude *= T(0.5);
+    }
+
+    // The five amplitudes add up to 31/32.
+    return sum / T(0.96875);
+  }
+
+  /**
+   * @brief Backdrop::Clouds along a direction: the sky's gradient, with clouds on a plane high above that thin out
+   * towards the horizon and are lit from the light's side, and a glow around the light.
+   * @details The clouds lie on the plane at unit height above the eye, seen through a ray's direction: its coordinates
+   * there are the direction's horizontal components over its elevation (plus a little, so that the horizon is
+   * finite). Fixed to the scene's horizontal axes, they stay put as the camera turns.
+   * @param[in] a_direction Unit direction.
+   * @return Linear RGB.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  cloudySky(const Vec3T<T>& a_direction) const noexcept
+  {
+    const T  e   = dot(a_direction, m_up);
+    const T  s   = Math::clamp(e, T(0), T(1));
+    Vec3T<T> sky = (T(1) - s) * m_settings.m_skyHorizon + s * m_settings.m_skyZenith;
+
+    if (e > T(0)) {
+      const T h = T(0.9) / ((e + T(0.06)) * Math::max(m_settings.m_cloudScale, T(1e-3)));
+      const T u = h * dot(a_direction, m_first);
+      const T v = h * dot(a_direction, m_second);
+      const T c = cloudNoise(u, v);
+
+      // The noise above a threshold set by the cover, eased in, and faded out towards the horizon.
+      const T threshold = T(1) - Math::clamp(m_settings.m_cloudCover, T(0), T(1));
+      const T x         = Math::clamp((c - threshold) / T(0.25), T(0), T(1));
+      const T density   = x * x * (T(3) - T(2) * x) * Math::clamp(e / T(0.12), T(0), T(1));
+
+      // Brighter where the cloud thins towards the light, grayer where it thickens.
+      const T c2   = cloudNoise(u + T(0.12) * dot(m_baseLight, m_first), v + T(0.12) * dot(m_baseLight, m_second));
+      const T lit  = Math::clamp(T(0.78) + T(2.5) * (c - c2), T(0.45), T(1));
+      const T gray = T(0.62) + T(0.38) * lit;
+
+      sky = (T(1) - density) * sky + (density * gray) * Vec3T<T>(T(0.97), T(0.97), T(0.98));
+    }
+
+    // A wide, faint glow around the light and a small bright one.
+    const T g    = Math::max(dot(a_direction, m_baseLight), T(0));
+    const T g2   = g * g;
+    const T g4   = g2 * g2;
+    const T g16  = g4 * g4 * g4 * g4;
+    const T sun  = (g > T(0.99)) ? std::pow(g, T(900)) : T(0); // Below, the bright glow is too faint to show.
+    const T glow = T(0.25) * g16 + T(2.5) * sun;
+
+    return sky + glow * Vec3T<T>(T(1), T(0.93), T(0.82));
   }
 
   /**
@@ -2373,6 +2510,19 @@ private:
       const T s = Math::clamp(T(0.5) - T(0.5) * m_screenY, T(0), T(1));
 
       return (T(1) - s) * m_settings.m_gradientFrom + s * m_settings.m_gradientTo;
+    }
+    case Backdrop::Clouds: {
+      return this->cloudySky(a_direction);
+    }
+    case Backdrop::Overcast: {
+      // An even gray, from the sky's horizon color's brightness at the horizon to a little more straight up, and a
+      // little darker below the horizon.
+      const Vec3T<T>& h    = m_settings.m_skyHorizon;
+      const T         gray = T(0.3) * h[0] + T(0.59) * h[1] + T(0.11) * h[2];
+      const T         e    = Math::clamp(dot(a_direction, m_up), T(-1), T(1));
+      const T         lift = (e >= T(0)) ? T(1) + T(0.12) * e : T(1) + T(0.15) * e;
+
+      return (gray * lift) * Vec3T<T>(T(0.98), T(0.99), T(1));
     }
     case Backdrop::Vignette: {
       // From the center to the corners, eased in and out.
@@ -2968,6 +3118,12 @@ literal(const Backdrop a_backdrop)
   case Backdrop::Vignette: {
     return "EBGeometry::Render::Backdrop::Vignette";
   }
+  case Backdrop::Clouds: {
+    return "EBGeometry::Render::Backdrop::Clouds";
+  }
+  case Backdrop::Overcast: {
+    return "EBGeometry::Render::Backdrop::Overcast";
+  }
   default: {
     return "EBGeometry::Render::Backdrop::Sky";
   }
@@ -3181,6 +3337,8 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_background", a_settings.m_background, settings.m_background);
   field("settings", "m_gradientFrom", a_settings.m_gradientFrom, settings.m_gradientFrom);
   field("settings", "m_gradientTo", a_settings.m_gradientTo, settings.m_gradientTo);
+  field("settings", "m_cloudCover", a_settings.m_cloudCover, settings.m_cloudCover);
+  field("settings", "m_cloudScale", a_settings.m_cloudScale, settings.m_cloudScale);
   field("settings", "m_floorStyle", a_settings.m_floorStyle, settings.m_floorStyle);
   field("settings", "m_floorCellSize", a_settings.m_floorCellSize, settings.m_floorCellSize);
   field("settings", "m_floorLineColor", a_settings.m_floorLineColor, settings.m_floorLineColor);
@@ -3227,6 +3385,55 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_volumeOpacity", a_settings.m_volumeOpacity, settings.m_volumeOpacity);
 
   return code;
+}
+
+EBGEOMETRY_HOST
+inline const char*
+backdropName(const Backdrop a_backdrop) noexcept
+{
+  switch (a_backdrop) {
+  case Backdrop::Plain: {
+    return "plain";
+  }
+  case Backdrop::Gradient: {
+    return "gradient";
+  }
+  case Backdrop::Vignette: {
+    return "vignette";
+  }
+  case Backdrop::Clouds: {
+    return "clouds";
+  }
+  case Backdrop::Overcast: {
+    return "overcast";
+  }
+  default: {
+    return "sky";
+  }
+  }
+}
+
+EBGEOMETRY_HOST
+inline const char*
+floorStyleName(const FloorStyle a_style) noexcept
+{
+  switch (a_style) {
+  case FloorStyle::Grid: {
+    return "grid";
+  }
+  case FloorStyle::Plain: {
+    return "plain";
+  }
+  case FloorStyle::ShadowOnly: {
+    return "shadow_only";
+  }
+  case FloorStyle::Mirror: {
+    return "mirror";
+  }
+  default: {
+    return "checker";
+  }
+  }
 }
 
 EBGEOMETRY_HOST
@@ -3296,6 +3503,8 @@ setLook(Settings<T>& a_settings, const Look a_look) noexcept
   a_settings.m_background       = base.m_background;
   a_settings.m_gradientFrom     = base.m_gradientFrom;
   a_settings.m_gradientTo       = base.m_gradientTo;
+  a_settings.m_cloudCover       = base.m_cloudCover;
+  a_settings.m_cloudScale       = base.m_cloudScale;
   a_settings.m_floor            = base.m_floor;
   a_settings.m_floorStyle       = base.m_floorStyle;
   a_settings.m_floorColor       = base.m_floorColor;

@@ -773,7 +773,8 @@ viewOf(const Language::Model<T>&        a_model,
   a_camera.m_fieldOfView  = T(view.number("field_of_view", double(a_camera.m_fieldOfView)));
   a_camera.m_orthographic = view.flag("orthographic", a_camera.m_orthographic);
 
-  // The look of the backdrop and the floor, then a plain background over it, and the floor under the object or not.
+  // The look of the backdrop and the floor, then the sky, a plain background, the floor's style and the floor under the
+  // object or not over it: a key given changes what the look set.
   if (view.has("look")) {
     Render::setLook(a_settings,
                     Render::Look(view.code("look",
@@ -788,9 +789,20 @@ viewOf(const Language::Model<T>&        a_model,
                                             "blueprint",
                                             "light_mirror"})));
   }
+  if (view.has("backdrop")) {
+    a_settings.m_backdrop =
+      Render::Backdrop(view.code("backdrop", {"sky", "plain", "gradient", "vignette", "clouds", "overcast"}));
+  }
+
+  a_settings.m_cloudCover = T(view.number("cloud_cover", double(a_settings.m_cloudCover)));
+
   if (view.has("background")) {
     a_settings.m_backdrop   = Render::Backdrop::Plain;
     a_settings.m_background = view.vector<T>("background");
+  }
+  if (view.has("floor_style")) {
+    a_settings.m_floorStyle =
+      Render::FloorStyle(view.code("floor_style", {"checker", "grid", "plain", "shadow_only", "mirror"}));
   }
 
   a_settings.m_floor = view.flag("floor", a_settings.m_floor);
@@ -809,6 +821,8 @@ copyBackdrop(const Render::Settings<T>& a_from, Render::Settings<T>& a_to)
   a_to.m_background       = a_from.m_background;
   a_to.m_gradientFrom     = a_from.m_gradientFrom;
   a_to.m_gradientTo       = a_from.m_gradientTo;
+  a_to.m_cloudCover       = a_from.m_cloudCover;
+  a_to.m_cloudScale       = a_from.m_cloudScale;
   a_to.m_floor            = a_from.m_floor;
   a_to.m_floorStyle       = a_from.m_floorStyle;
   a_to.m_floorColor       = a_from.m_floorColor;
@@ -888,6 +902,42 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   }
   if (ownBackground) {
     text += ", background = " + vectorT(a_settings.m_background);
+  }
+  // A look with its sky or its floor's style changed: the look it is otherwise, and the two as keys over it.
+  if (!look) {
+    for (uint8_t k = 0; k < Render::NumLooks; k++) {
+      Render::Settings<T> base = a_settings;
+
+      Render::setLook(base, Render::Look(k));
+
+      const Render::Backdrop   lookSky   = base.m_backdrop;
+      const Render::FloorStyle lookFloor = base.m_floorStyle;
+
+      base.m_backdrop   = a_settings.m_backdrop;
+      base.m_cloudCover = a_settings.m_cloudCover;
+      base.m_floorStyle = a_settings.m_floorStyle;
+      base.m_floor      = a_settings.m_floor;
+      base.m_background = a_settings.m_background;
+
+      if (Render::toCode(Render::Camera<T>(), base) != Render::toCode(Render::Camera<T>(), a_settings)) {
+        continue;
+      }
+      if (Render::Look(k) != Render::Look::Sky) {
+        text += ", look = \"" + std::string(Render::lookName(Render::Look(k))) + "\"";
+      }
+      if (a_settings.m_backdrop != Render::Backdrop::Plain && a_settings.m_backdrop != lookSky) {
+        text += ", backdrop = \"" + std::string(Render::backdropName(a_settings.m_backdrop)) + "\"";
+      }
+      if (a_settings.m_floor && a_settings.m_floorStyle != lookFloor) {
+        text += ", floor_style = \"" + std::string(Render::floorStyleName(a_settings.m_floorStyle)) + "\"";
+      }
+
+      break;
+    }
+  }
+  // The cover is written only under clouds, the one sky it changes; read back under another sky it does nothing.
+  if (a_settings.m_backdrop == Render::Backdrop::Clouds && a_settings.m_cloudCover != settings.m_cloudCover) {
+    text += ", cloud_cover = " + number(double(a_settings.m_cloudCover));
   }
   if (!a_settings.m_floor) {
     text += ", floor = false";
@@ -2502,7 +2552,9 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   // The backdrop and the floor go with the theme (a dark grid under a dark theme, a light one under a light theme),
   // unless the model's view block gives its own.
   const auto ownLook = [](const Language::Model<T>& a_model) {
-    return a_model.view().has("look") || a_model.view().has("background");
+    const Language::Properties& view = a_model.view();
+
+    return view.has("look") || view.has("background") || view.has("backdrop") || view.has("floor_style");
   };
 
   window.followTheme(!ownLook(*current->m_model));
