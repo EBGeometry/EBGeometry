@@ -190,7 +190,7 @@ near = camera(T_HOLD + T_ASM + T_ZOOM)
 # lines of equal distance.
 physical = render("physical", near, "physical")
 cut = render("section", near, "shaded",
-             ["--section", "5.3", "1.2", "4.115", "0", "0", "1", "--contours", "0.05", "--see-through"])
+             ["--section", "5.3", "1.2", "4.115", "0", "0", "1", "--contours", "0.2", "--see-through"])
 
 fade(assembled, physical, T_FADE, "Physically based reflections")
 hold(physical, T_STAY)
