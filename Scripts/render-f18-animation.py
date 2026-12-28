@@ -15,7 +15,8 @@ pixel, timed on one host thread, of the parts in one BVH union, held; and a fade
 Usage: Scripts/render-f18-animation.py PARTS_DIR STUDIO OUT [--size W H] [--fps N] [--supersample N] [--cost-runs N]
 PARTS_DIR holds the jet's part*.STL (part.STL, the dorsal spine, included; part-61 to part-66, the side number, left
 out), STUDIO is ebgstudio (a GPU build renders the frames on the device; the cost view is always timed on the host),
-and OUT a folder for the frames and the video, OUT/f18.mp4. The landing page's take is
+and OUT a folder for the frames and the videos: OUT/f18.mp4 for the guide's front page (the media release's
+f18_assembly.mp4) and OUT/f18.gif for the README (its f18_assembly.gif). The landing page's take is
 `--size 1920 1080 --fps 30 --supersample 2`; the defaults make a quick draft. A frame already in OUT is
 used again, whatever it was rendered with: clear OUT after changing the size, the supersampling or the script."""
 import argparse, glob, math, os, re, struct, subprocess, sys
@@ -232,4 +233,10 @@ for name, t0, t1 in labels:
 subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", os.path.join(a.out, "plain.mp4"), "-vf",
                 ",".join(filters), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
                 os.path.join(a.out, "f18.mp4")], check=True)
+
+# The GIF for the README, smaller and at a lower rate, with one palette for all its frames.
+subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-i", os.path.join(a.out, "f18.mp4"), "-vf",
+                "fps=12,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];"
+                "[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle", os.path.join(a.out, "f18.gif")],
+               check=True)
 print("done", flush=True)
