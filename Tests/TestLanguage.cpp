@@ -692,13 +692,13 @@ TEMPLATE_TEST_CASE("Language: finishes in the view block, named or set field by 
   // Each mistake a warning, pointing to what was meant; the model still reads.
   const auto wrong = Language::parse<T>(model + "view {\n  finish.green = \"metal\"\n  finish.red = \"metl\"\n"
                                                 "  finish.red.iorr = 1.4\n  finish.blu.ior = \"glass\"\n"
-                                                "  finish.r1 = 3\n}\n",
+                                                "  finish.r1 = 3\n  mode = \"physcal\"\n}\n",
                                         "test.ebg",
                                         pool);
 
   const auto& warnings = wrong.warnings();
 
-  REQUIRE(warnings.size() == 5U);
+  REQUIRE(warnings.size() == 6U);
 
   CHECK(warnings[0].m_span.m_line == 9U);
   CHECK_THAT(warnings[0].m_message, Catch::Matchers::ContainsSubstring("'finish.green' finishes nothing"));
@@ -707,6 +707,7 @@ TEMPLATE_TEST_CASE("Language: finishes in the view block, named or set field by 
              Catch::Matchers::ContainsSubstring("'iorr' is no field of a finish (did you mean 'ior'?)"));
   CHECK_THAT(warnings[3].m_message, Catch::Matchers::ContainsSubstring("'finish.blu.ior' is a number"));
   CHECK_THAT(warnings[4].m_message, Catch::Matchers::ContainsSubstring("'finish.r1' names a finish, in quotes"));
+  CHECK_THAT(warnings[5].m_message, Catch::Matchers::ContainsSubstring("(did you mean 'physical'?)"));
 
   // What is not a finish gives none: the misspelled one and the wrong values are passed over.
   CHECK(!wrong.names().finishOf(RegionColoring::Material, 0, finish));

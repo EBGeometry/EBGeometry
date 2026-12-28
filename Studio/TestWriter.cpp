@@ -1517,6 +1517,14 @@ TEST_CASE("Writer: a name's finish entries are replaced, taken out or added, and
   REQUIRE(finishOfMaterial(made, 0, finish));
   CHECK(finish.m_roughness == 0.9);
 
+  // A comment between the entries is kept; entries alone on their lines go with their lines.
+  const std::string commented   = finishModel + "view {\n  finish.red = \"metal\"\n  # the lens\n"
+                                                "  finish.red.roughness = 0.1\n  camera = (5, 5, 5)\n}\n";
+  const std::string uncommented = edited(commented, Studio::finishEdits("model.ebg", commented, "red", {}));
+
+  CHECK(!finishOfMaterial(uncommented, 0, finish));
+  CHECK_THAT(uncommented, Catch::Matchers::EndsWith("view {\n  # the lens\n  camera = (5, 5, 5)\n}\n"));
+
   // Nothing to take out: no edit.
   CHECK(Studio::finishEdits("model.ebg", finishModel, "red", {}).empty());
 }

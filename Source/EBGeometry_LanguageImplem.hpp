@@ -5245,6 +5245,23 @@ private:
         continue;
       }
 
+      // The view a model opens in: one of those that show it.
+      if (key == "mode") {
+        static const std::vector<std::string> modes{"shaded", "physical", "xray", "depth"};
+
+        const Properties::Value& value = *view.find(key);
+
+        if (value.m_type != Properties::Type::String ||
+            std::find(modes.begin(), modes.end(), value.m_string) == modes.end()) {
+          this->warning(where,
+                        "view: mode is \"shaded\", \"physical\", \"xray\" or \"depth\"" +
+                          (value.m_type == Properties::Type::String ? LanguageDetail::suggest(value.m_string, modes)
+                                                                    : std::string()));
+        }
+
+        continue;
+      }
+
       if (std::find(keys.begin(), keys.end(), key) != keys.end()) {
         continue;
       }

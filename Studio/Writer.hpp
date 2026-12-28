@@ -2136,22 +2136,42 @@ finishEdits(const std::string&              a_path,
     first = 1;
   }
 
-  // Each other entry taken out with the comma after it, or the one before it when it is the block's last; spans that
-  // overlap are taken out as one.
+  // Each other entry taken out with the comma right after it, and with its line when it is alone on one; what lies
+  // between the entries (a comment) is kept. A comma left before the closing brace reads.
   std::vector<std::pair<uint32_t, uint32_t>> cuts;
+
+  const auto blank = [&a_text](const uint32_t a_at) { return a_text[a_at] == ' ' || a_text[a_at] == '\t'; };
 
   for (size_t j = first; j < own.size(); j++) {
     const size_t i = own[j];
 
-    if (i + 1 < entries.size()) {
-      cuts.emplace_back(entries[i].m_keySpan.m_begin, entries[i + 1].m_keySpan.m_begin);
+    uint32_t begin = entries[i].m_keySpan.m_begin;
+    uint32_t end   = entries[i].m_value.m_span.m_end;
+
+    while (end < a_text.size() && blank(end)) {
+      end++;
     }
-    else if (i > 0) {
-      cuts.emplace_back(entries[i - 1].m_value.m_span.m_end, entries[i].m_value.m_span.m_end);
+
+    if (end < a_text.size() && a_text[end] == ',') {
+      end++;
+
+      while (end < a_text.size() && blank(end)) {
+        end++;
+      }
     }
-    else {
-      cuts.emplace_back(entries[i].m_keySpan.m_begin, entries[i].m_value.m_span.m_end);
+
+    uint32_t lineStart = begin;
+
+    while (lineStart > 0 && blank(lineStart - 1)) {
+      lineStart--;
     }
+
+    if ((lineStart == 0 || a_text[lineStart - 1] == '\n') && end < a_text.size() && a_text[end] == '\n') {
+      begin = lineStart;
+      end++;
+    }
+
+    cuts.emplace_back(begin, end);
   }
 
   std::sort(cuts.begin(), cuts.end());
