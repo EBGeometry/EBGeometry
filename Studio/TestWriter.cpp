@@ -1395,3 +1395,128 @@ TEST_CASE("Writer: every built-in shape and operation is made from the arguments
     }
   }
 }
+
+namespace {
+
+// A text with edits applied, from the end so that earlier positions hold.
+std::string
+edited(std::string a_text, std::vector<Studio::Edit> a_edits)
+{
+  std::sort(
+    a_edits.begin(), a_edits.end(), [](const Studio::Edit& a, const Studio::Edit& b) { return a.m_begin > b.m_begin; });
+
+  for (const Studio::Edit& edit : a_edits) {
+    a_text.replace(edit.m_begin, edit.m_end - edit.m_begin, edit.m_text);
+  }
+
+  return a_text;
+}
+
+// The finish a model's text gives a material (by number), read as the viewer reads it; and no warning.
+bool
+finishOfMaterial(const std::string& a_text, const uint32_t a_material, Render::Finish<double>& a_finish)
+{
+  Pool       pool(hostMemoryResource());
+  const auto model = Language::parse<T>(a_text, "model.ebg", pool);
+
+  CHECK(model.warnings().empty());
+
+  return model.names().finishOf(RegionColoring::Material, a_material, a_finish);
+}
+
+const std::string finishModel =
+  "ebg 1\nmaterial red\nmaterial blu\nobject overlay {\n  region r1 = sphere((0, 0, 0), 1) "
+  "material red\n  region r2 = sphere((2, 0, 0), 1) material blu\n}\n";
+
+} // namespace
+
+TEST_CASE("Writer: a finish is written as the named finish closest to it and the fields that differ from that one",
+          "[Studio]")
+{
+  Render::Finish<double> finish;
+
+  CHECK(Studio::finishEntries("red", finish).empty());
+
+  REQUIRE(Render::finishByName("metal", finish));
+
+  finish.m_roughness = 0.1;
+
+  // As near polished metal as metal: the one the view block gives it is kept.
+  CHECK(Studio::finishEntries("red", finish, "metal") ==
+        std::vector<std::string>{"finish.red = \"metal\"", "finish.red.roughness = 0.1"});
+  CHECK(Studio::finishEntries("red", finish).size() == 2U);
+
+  // Another named finish chosen: written by its name alone, whatever the view block gave before.
+  REQUIRE(Render::finishByName("satin", finish));
+
+  CHECK(Studio::finishEntries("red", finish, "metal") == std::vector<std::string>{"finish.red = \"satin\""});
+
+  REQUIRE(Render::finishByName("clear", finish));
+
+  finish.m_ior  = 1.46;
+  finish.m_abbe = 58.0;
+
+  CHECK(Studio::finishEntries("lens", finish) ==
+        std::vector<std::string>{"finish.lens = \"clear\"", "finish.lens.ior = 1.46", "finish.lens.abbe = 58"});
+}
+
+TEST_CASE("Writer: a name's finish entries are replaced, taken out or added, and the rest of the view block kept",
+          "[Studio]")
+{
+  const std::string source = finishModel + "view { color.red = (1, 0, 0), finish.red = \"metal\", camera = (5, 5, 5), "
+                                           "finish.red.roughness = 0.1, finish.blu.ior = 1.4 }\n";
+
+  Render::Finish<double> finish;
+
+  // Replaced: the first entry holds the new ones, the second is taken out.
+  REQUIRE(Render::finishByName("clear", finish));
+
+  finish.m_ior = 1.46;
+
+  const std::string replaced =
+    edited(source, Studio::finishEdits("model.ebg", source, "red", Studio::finishEntries("red", finish)));
+
+  REQUIRE(finishOfMaterial(replaced, 0, finish));
+  CHECK(finish.m_transmission == 1.0);
+  CHECK(finish.m_ior == 1.46);
+  CHECK(finish.m_roughness == 0.0);
+  CHECK_THAT(replaced, Catch::Matchers::ContainsSubstring("color.red = (1, 0, 0)"));
+  CHECK_THAT(replaced, Catch::Matchers::ContainsSubstring("camera = (5, 5, 5)"));
+  CHECK_THAT(replaced, !Catch::Matchers::ContainsSubstring("roughness"));
+
+  // Taken out: no finish left for it, the other name's kept.
+  const std::string cleared = edited(source, Studio::finishEdits("model.ebg", source, "red", {}));
+
+  CHECK(!finishOfMaterial(cleared, 0, finish));
+  REQUIRE(finishOfMaterial(cleared, 1, finish));
+  CHECK(finish.m_ior == 1.4);
+  CHECK_THAT(cleared, Catch::Matchers::ContainsSubstring("camera = (5, 5, 5)"));
+
+  // The last entry taken out, and the only ones of a block.
+  const std::string last = edited(source, Studio::finishEdits("model.ebg", source, "blu", {}));
+
+  CHECK(!finishOfMaterial(last, 1, finish));
+  CHECK(finishOfMaterial(last, 0, finish));
+
+  const std::string only = finishModel + "view {\n  finish.blu.ior = 1.4\n  finish.blu = \"clear\"\n}\n";
+
+  CHECK(!finishOfMaterial(edited(only, Studio::finishEdits("model.ebg", only, "blu", {})), 1, finish));
+
+  // Added after the block's last entry, or in a block made for it.
+  REQUIRE(Render::finishByName("rubber", finish));
+
+  const std::string added =
+    edited(cleared, Studio::finishEdits("model.ebg", cleared, "red", Studio::finishEntries("red", finish)));
+
+  REQUIRE(finishOfMaterial(added, 0, finish));
+  CHECK(finish.m_roughness == 0.9);
+
+  const std::string made =
+    edited(finishModel, Studio::finishEdits("model.ebg", finishModel, "red", Studio::finishEntries("red", finish)));
+
+  REQUIRE(finishOfMaterial(made, 0, finish));
+  CHECK(finish.m_roughness == 0.9);
+
+  // Nothing to take out: no edit.
+  CHECK(Studio::finishEdits("model.ebg", finishModel, "red", {}).empty());
+}

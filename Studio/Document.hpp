@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "LineEndings.hpp"
+#include "Source/EBGeometry_RenderFinish.hpp"
 
 namespace Studio {
 
@@ -467,6 +468,9 @@ struct Session
   std::map<std::string, std::array<double, 3>> m_liveColors;
   uint64_t                                     m_live = 0;
 
+  // The names' finishes shown while chosen or dragged, before they are written (they change m_live too).
+  std::map<std::string, EBGeometry::Render::Finish<double>> m_liveFinishes;
+
   // A file to open, a new model, the shown model closed, another tab shown, or the last text that read put back, asked
   // for.
   Request m_request = Request::None;
@@ -495,6 +499,11 @@ struct Session
 
   // A name's color taken out of the view block (its color.NAME entry), as one step undo takes back; why not, or "".
   std::function<std::string(const std::string&)> m_clearColor;
+
+  // A name's finish written into the view block (its finish.NAME and finish.NAME.FIELD entries, replaced), or taken
+  // out of it, as one step undo takes back; "" when done, else why not.
+  std::function<std::string(const std::string&, const EBGeometry::Render::Finish<double>&)> m_writeFinish;
+  std::function<std::string(const std::string&)>                                            m_clearFinish;
 
   // Build a change into the text, as one step undo takes back; "" when written, else why not.
   std::function<std::string(const Build&)> m_build;

@@ -1513,14 +1513,16 @@ linearOf(const double a_display)
 }
 
 // Read a model, the main file's text given (the files it includes read from disk), into a pool of its own; throws
-// Language::Error. a_colors: names' colors (display RGB) over the view block's. a_before: the stamps of the files to
-// watch, taken before the read, so that a file saved while it is read reloads again.
+// Language::Error. a_colors: names' colors (display RGB) over the view block's; a_finishes: names' finishes over the
+// view block's. a_before: the stamps of the files to watch, taken before the read, so that a file saved while it is
+// read reloads again.
 std::unique_ptr<Loaded>
-load(const std::string&                                  a_path,
-     const std::string&                                  a_text,
-     const Language::Overrides&                          a_overrides,
-     const std::map<std::string, std::array<double, 3>>& a_colors,
-     const Stamps&                                       a_before)
+load(const std::string&                                   a_path,
+     const std::string&                                   a_text,
+     const Language::Overrides&                           a_overrides,
+     const std::map<std::string, std::array<double, 3>>&  a_colors,
+     const std::map<std::string, Render::Finish<double>>& a_finishes,
+     const Stamps&                                        a_before)
 {
   auto loaded = std::make_unique<Loaded>();
 
@@ -1553,6 +1555,10 @@ load(const std::string&                                  a_path,
 
   for (const auto& [name, color] : a_colors) {
     loaded->m_names.setColor(name, Vec3T<double>(linearOf(color[0]), linearOf(color[1]), linearOf(color[2])));
+  }
+
+  for (const auto& [name, finish] : a_finishes) {
+    loaded->m_names.setFinish(name, finish);
   }
 
   for (uint32_t d = 0; d < loaded->m_model->getNumDomains(); d++) {
@@ -1631,7 +1637,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     std::unique_ptr<Loaded> loaded;
 
     try {
-      loaded = load(a_document.path(), a_document.text(), overrides(), session.m_liveColors, a_before);
+      loaded =
+        load(a_document.path(), a_document.text(), overrides(), session.m_liveColors, session.m_liveFinishes, a_before);
     } catch (...) {
       std::cout << (a_what != nullptr ? " failed" : "") << std::flush;
 
@@ -1881,6 +1888,35 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
     return "'" + a_name + "' has no color of its own in the view block";
   };
+
+  // A name's finish written into the main file's view block, as entries (see finishEntries()) in place of its own, or
+  // taken out of it.
+  const auto writeFinish = [&session, &writer](const std::string& a_name, const std::vector<std::string>& a_entries) {
+    const Studio::Document& document = session.m_document;
+
+    try {
+      const std::vector<Studio::Edit> edits = Studio::finishEdits(document.path(), document.text(), a_name, a_entries);
+
+      if (edits.empty()) {
+        return "'" + a_name + "' has no finish of its own in the view block";
+      }
+
+      return writer.write(edits) ? std::string() : writer.note();
+    } catch (const Language::Error& e) {
+      return e.diagnostics().front().str();
+    } catch (const std::runtime_error& e) {
+      return std::string(e.what());
+    }
+  };
+
+  // The named finish the model gives the name is kept as the one the fields are written over.
+  session.m_writeFinish = [writeFinish, &current](const std::string& a_name, const Render::Finish<double>& a_finish) {
+    const Language::Properties::Value* given = current->m_model->view().find("finish." + a_name);
+    const bool                         named = given != nullptr && given->m_type == Language::Properties::Type::String;
+
+    return writeFinish(a_name, Studio::finishEntries(a_name, a_finish, named ? given->m_string : std::string()));
+  };
+  session.m_clearFinish = [writeFinish](const std::string& a_name) { return writeFinish(a_name, {}); };
 
   // A change the window asks for, built into the text from the model as it was read (the edits of
   // EBGeometry_LanguageEdit.hpp), as one step undo takes back.
@@ -2469,6 +2505,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
       session.m_liveParams.clear();
       session.m_liveColors.clear();
+      session.m_liveFinishes.clear();
 
       // A build not yet read stays (the shown model leaves): only a build read in the same document is taken back.
       built = false;

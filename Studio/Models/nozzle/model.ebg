@@ -51,4 +51,5 @@ object overlay {
 }
 
 view { camera = (1, 4, 5.5), target = (1, -0.8, 0), color.steel = (0.6, 0.62, 0.66), color.brass = (0.8, 0.65, 0.3),
-       color.water = (0.3, 0.55, 0.9) }
+       color.water = (0.3, 0.55, 0.9), finish.steel = "brushed_metal", finish.brass = "polished_metal",
+       finish.water = "liquid" }
