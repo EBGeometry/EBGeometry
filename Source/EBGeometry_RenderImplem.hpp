@@ -2924,7 +2924,7 @@ private:
   {
     RayT<T>  ray    = a_ray;
     HitT<T>  hit    = a_hit;
-    T        near   = a_near;
+    T        seeing = a_near;
     Vec3T<T> color  = Vec3T<T>::zeros();
     Vec3T<T> weight = Vec3T<T>::ones();
     T        before = T(0);
@@ -2940,7 +2940,7 @@ private:
       const Vec3T<T> dir    = ray.m_direction;
       const T        down   = dot(dir, m_up);
       const T        tFloor = (m_hasFloor && down < T(0)) ? (m_floorLevel - dot(ray.m_origin, m_up)) / down : T(-1);
-      const bool     floor  = tFloor > near && (!hit.hit() || tFloor < hit.m_t);
+      const bool     floor  = tFloor > seeing && (!hit.hit() || tFloor < hit.m_t);
       const bool     last   = bounce == bounces;
 
       if (!hit.hit() && !floor) {
@@ -2982,7 +2982,7 @@ private:
         color += weight * ((T(1) - fade) * under + (fade * (T(1) - k)) * own);
         weight = (fade * k) * weight;
         ray    = RayT<T>{p + T(4) * m_eps * m_up, dir + (T(2) * cosV) * m_up};
-        near   = T(0);
+        seeing = T(0);
         hit    = this->shown(ray, T(0));
         before += tFloor;
 
@@ -3168,8 +3168,8 @@ private:
       }
 
       before += hit.m_t;
-      near = T(0);
-      hit  = this->shown(ray, T(0));
+      seeing = T(0);
+      hit    = this->shown(ray, T(0));
     }
 
     return Vec3T<T>(this->shoulder(color[0]), this->shoulder(color[1]), this->shoulder(color[2]));
