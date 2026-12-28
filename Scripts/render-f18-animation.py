@@ -192,7 +192,7 @@ assembled = moving(0.0, T_HOLD + T_ASM)
 # A cross section along the fuselage, the half towards the camera taken away, with lines of equal distance.
 cut = render("section", camera(T_HOLD + T_ASM), "shaded",
              ["--section", "5.3", "1.2", "4.115", "0", "0", "1", "--contours", "0.05", "--see-through"])
-fade(assembled, cut, T_FADE, "Cross section")
+fade(assembled, cut, T_FADE, "Signed distance field")
 hold(cut, T_STAY)
 fade(cut, assembled, T_FADE, "Shaded view")
 
@@ -209,7 +209,8 @@ runs = [render(f"cost{k}", end, "shaded", ["--mode", "cost_crossing", "--threads
         for k in range(a.cost_runs)]
 cost = np.median(np.stack(runs), axis=0).astype(np.uint8)
 
-for name, img, previous in (("PBR", physical, last), ("X-ray", xray, physical), ("Ray hit cost", cost, xray)):
+for name, img, previous in (("Physically based reflections", physical, last), ("X-ray render", xray, physical),
+                            ("Ray tracer cost", cost, xray)):
     fade(previous, img, T_FADE, name)
     hold(img, T_STAY)
 
