@@ -5174,8 +5174,8 @@ private:
   }
 
   /**
-   * @brief Warn about what a viewer would pass over in the view block: a key it does not read, and a color for a name
-   * nothing in the model has.
+   * @brief Warn about what a viewer would pass over in the view block: a key it does not read, a color or a finish for
+   * a name nothing in the model has, and a finish or a field of one that does not exist (checkFinish()).
    * @details A viewer reads the keys below and ignores the rest, so a misspelled key would change nothing without a
    * word; warnings, since programs reading the model ignore the block. A key of the form NAME.color, or with "color"
    * misspelled before or after the dot, is pointed to color.NAME.
