@@ -44,6 +44,7 @@ EBGEOMETRY_STUDIO_KERNEL_DIRECTIVE(extern, StudioKernels::Kernel8)
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -93,7 +94,14 @@ commands:
                                                    resolves the includes and the setup file into one text)
   params  MODEL [--json]                           the params, with their values and where they are written
   render  MODEL -o FILE [--size W H]               one frame, as the viewer opens, written as a PPM image (on
-                                                   the GPU in a GPU build)
+          [--mode VIEW] [--threads N]              the GPU in a GPU build); --mode shows it in another view:
+          [--section X Y Z NX NY NZ]               shaded, physical, xray, depth, cost_hit or cost_crossing
+          [--contours SPACING]                     (what firstHit() or firstCrossing() of the object cost);
+                                                   --threads renders on the host on N threads (0: all; a cost
+                                                   view on 1 times each pixel alone); --section cuts the object
+                                                   with a plane through X Y Z, removing the side its normal NX
+                                                   NY NZ points to; --contours draws lines of equal distance
+                                                   on the cut, SPACING apart
   view    MODEL [--explode F]                      the viewer (as ebgstudio MODEL); --explode opens it with
                                                    the regions moved apart by F (Ctrl + E in the window)
           [MODEL] --demo SCRIPT [--record FILE]    the window playing a scripted session (see Demo.hpp), recorded
@@ -120,6 +128,11 @@ struct Options
   uint32_t                 m_width      = 960;
   uint32_t                 m_height     = 960;
   double                   m_explode    = 0.0;
+  std::string              m_mode;
+  uint32_t                 m_threads  = 0;
+  bool                     m_section  = false;
+  double                   m_plane[6] = {0, 0, 0, 0, 0, 1};
+  double                   m_contours = 0.0;
   std::string              m_demo;
   std::string              m_record;
 };
@@ -225,6 +238,70 @@ parseArguments(const int a_argc, char** a_argv)
         fail("--explode takes a factor from 0 to 10; got '" + text + "'");
       }
     }
+    else if (arg == "--mode") {
+      options.m_mode = value();
+
+      bool known = false;
+
+      for (const char* mode : {"shaded", "physical", "xray", "depth", "cost_hit", "cost_crossing"}) {
+        known = known || options.m_mode == mode;
+      }
+
+      if (!known) {
+        fail("--mode takes shaded, physical, xray, depth, cost_hit or cost_crossing; got '" + options.m_mode + "'");
+      }
+    }
+    else if (arg == "--threads" || arg == "--contours") {
+      const std::string text = value();
+
+      double number = -1.0;
+
+      try {
+        std::size_t used = 0;
+
+        number = std::stod(text, &used);
+        number = (used == text.size()) ? number : -1.0;
+      } catch (const std::exception&) {
+      }
+
+      if (arg == "--threads") {
+        if (!(number >= 0.0 && number <= 4096.0 && number == std::floor(number))) {
+          fail("--threads takes a number of threads, 0 (all) to 4096; got '" + text + "'");
+        }
+
+        options.m_threads = static_cast<uint32_t>(number);
+      }
+      else {
+        if (!(number > 0.0 && std::isfinite(number))) {
+          fail("--contours takes a positive spacing; got '" + text + "'");
+        }
+
+        options.m_contours = number;
+      }
+    }
+    else if (arg == "--section") {
+      for (double& x : options.m_plane) {
+        const std::string text = value();
+
+        try {
+          std::size_t used = 0;
+
+          x = std::stod(text, &used);
+
+          if (used != text.size() || !std::isfinite(x)) {
+            throw std::invalid_argument(text);
+          }
+        } catch (const std::exception&) {
+          fail("--section takes a point and a normal, six numbers; got '" + text + "'");
+        }
+      }
+
+      if (options.m_plane[3] == 0.0 && options.m_plane[4] == 0.0 && options.m_plane[5] == 0.0) {
+        fail("--section takes a normal that is not zero");
+      }
+
+      options.m_section = true;
+    }
     else if (arg == "--demo") {
       options.m_demo = value();
     }
@@ -253,6 +330,13 @@ parseArguments(const int a_argc, char** a_argv)
     }
   }
 
+  if ((!options.m_mode.empty() || options.m_threads > 0 || options.m_section || options.m_contours > 0.0) &&
+      options.m_command != "render") {
+    fail("--mode, --threads, --section and --contours set what a render shows: they need the render command");
+  }
+  if (options.m_contours > 0.0 && !options.m_section) {
+    fail("--contours draws on the section plane: it needs --section");
+  }
   if (!options.m_record.empty() && options.m_demo.empty()) {
     fail("--record records a demo: it needs --demo");
   }
@@ -1016,6 +1100,38 @@ render(const Options& a_options, Pool& a_pool)
   settings.m_width  = a_options.m_width;
   settings.m_height = a_options.m_height;
 
+  // The view asked for on the command line, over the view block's.
+  if (!a_options.m_mode.empty()) {
+    const std::pair<const char*, Render::ViewMode> modes[] = {{"shaded", Render::ViewMode::Shaded},
+                                                              {"physical", Render::ViewMode::Physical},
+                                                              {"xray", Render::ViewMode::XRay},
+                                                              {"depth", Render::ViewMode::Depth},
+                                                              {"cost_hit", Render::ViewMode::CostHit},
+                                                              {"cost_crossing", Render::ViewMode::CostCrossing}};
+
+    for (const auto& [name, mode] : modes) {
+      settings.m_viewMode = (a_options.m_mode == name) ? mode : settings.m_viewMode;
+    }
+  }
+
+  settings.m_threads = a_options.m_threads;
+
+  // The section plane, and the lines of equal distance on the cut.
+  if (a_options.m_section) {
+    const double* plane = a_options.m_plane;
+
+    settings.m_section       = true;
+    settings.m_sectionPoint  = Vec3T<T>(T(plane[0]), T(plane[1]), T(plane[2]));
+    settings.m_sectionNormal = Vec3T<T>(T(plane[3]), T(plane[4]), T(plane[5]));
+    settings.m_sectionNormal = settings.m_sectionNormal / settings.m_sectionNormal.length();
+    settings.m_isoSpacing    = T(a_options.m_contours);
+  }
+
+  // A cost view times the queries a program calls on the object, its tape's own, as the viewer's does: not the view's
+  // tracing of regions, which costs more.
+  const bool cost =
+    settings.m_viewMode == Render::ViewMode::CostHit || settings.m_viewMode == Render::ViewMode::CostCrossing;
+
   // The names' colors and finishes, as the viewer gives them.
   const RegionNames names = model.names();
 
@@ -1051,7 +1167,15 @@ render(const Options& a_options, Pool& a_pool)
 
     const Pool device = Pool::mirror(a_pool, GPU::memoryResource());
 
-    Render::Renderer<T>(settings).renderOnDevice(regions.rebasedView(device), camera, image);
+    if (cost) {
+      Render::Renderer<T>(settings).renderOnDevice(tape.rebasedView(device), camera, image);
+    }
+    else {
+      Render::Renderer<T>(settings).renderOnDevice(regions.rebasedView(device), camera, image);
+    }
+  }
+  else if (cost) {
+    Render::Renderer<T>(settings).render(tape, camera, image);
   }
   else {
     Render::Renderer<T>(settings).render(regions, camera, image);

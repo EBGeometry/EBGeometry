@@ -9,7 +9,7 @@ Commands
    ebgstudio check  MODEL [--domain NAME]... [--all-domains] [--inventory] [--components H]
    ebgstudio print  MODEL [-o FILE] [--flatten]
    ebgstudio params MODEL [--json]
-   ebgstudio render MODEL -o FILE [--size W H]
+   ebgstudio render MODEL -o FILE [--size W H] [--mode VIEW] [--threads N] [--section X Y Z NX NY NZ] [--contours D]
    ebgstudio view   MODEL [--explode F]
    ebgstudio [MODEL] --demo SCRIPT [--record FILE]
 
@@ -133,7 +133,16 @@ render
 ------
 
 One frame, as the window opens on the model, written as a PPM image: the camera and colors of the model's ``view``
-block, regions colored by material. ``--size W H`` sets its size in pixels.
+block, regions colored by material. ``--size W H`` sets its size in pixels. The other options change what it shows:
+
+* ``--mode VIEW``: another view than the ``view`` block's ``mode``: ``shaded``, ``physical``, ``xray``, ``depth``,
+  ``cost_hit`` or ``cost_crossing``, the last two what ``firstHit()`` and ``firstCrossing()`` of the object cost at each
+  pixel (see :ref:`Chap:StudioViewer`).
+* ``--threads N``: on the host, render on ``N`` threads (``0``, the default, uses them all). A cost view on one thread
+  times each pixel alone, with no other thread slowing it.
+* ``--section X Y Z NX NY NZ``: cut the object with the plane through ``(X, Y, Z)`` with normal ``(NX, NY, NZ)``,
+  taking away the side the normal points to, the cut outlined.
+* ``--contours D``: lines of equal distance on the cut, ``D`` apart (with ``--section``).
 
 ``--demo``, a scripted session
 ------------------------------
