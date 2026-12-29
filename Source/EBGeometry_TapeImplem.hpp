@@ -4918,12 +4918,12 @@ Tape<T, UserPrimitives...>::firstRegionSurface(const RayT<T>&       a_ray,
       const uint32_t j = a_later[i];
 
       // Only a later solid whose box the ray meets before the first crossing so far.
-      const BoundingVolumes::AABBT<T> box = this->regionBox(j);
+      const BoundingVolumes::AABBT<T> laterBox = this->regionBox(j);
 
       T t0 = start;
       T t1 = first.m_t;
 
-      if (!RayDetail::clip(box.getLowCorner(), box.getHighCorner(), a_ray, t0, t1)) {
+      if (!RayDetail::clip(laterBox.getLowCorner(), laterBox.getHighCorner(), a_ray, t0, t1)) {
         continue;
       }
 

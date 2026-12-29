@@ -41,7 +41,8 @@ namespace EBGeometry::Render::ViewerDetail {
  * p - offset_k with only the later regions whose boxes overlap k's counted (Tape::signedDistance(point, region,
  * later)): each region keeps its own surface, its interfaces with the regions it overlaps included, so that a jacket
  * moved off its core shows its bore. A later region whose box does not overlap k's has a positive solid all over k's
- * box, so leaving it out changes nothing there. A region whose moved box lies farther from p than the least value so
+ * box, so leaving it out leaves k's sign and zero set unchanged; inside k, the value is then k's own depth, not
+ * shallowed by a region that lies apart from it. A region whose moved box lies farther from p than the least value so
  * far is not asked: its surface is at least that far, so the least value so far is still a bound on the distance to
  * the exploded surface, and its zero set is unchanged (a region is always asked near its own surface, inside its box).
  *
@@ -53,7 +54,7 @@ namespace EBGeometry::Render::ViewerDetail {
  * A surface's key (closestLeaf(), and a hit's m_primitive, for coloring and picking) is the one the view gives region
  * k's surface at the point moved back by k's offset (regionAt()). The moved regions (their offsets, boxes and the
  * later regions each counts) are held in a pool of their own, built on the host for each factor and each set of
- * visible regions (a few hundred bytes per region), so that their number is not bounded; it must outlive the view, and
+ * visible regions, so that their number is not bounded; it must outlive the view, and
  * on a device it is mirrored (withView()), as the view's own pool is.
  *
  * Its render kernels are its own: a renderer instantiates them only where an ExplodedView is drawn (the viewer of a
