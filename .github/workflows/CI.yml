@@ -301,7 +301,12 @@ jobs:
         run: |
           wget https://apt.repos.intel.com/intel-gpg-keys/GPG-PUB-KEY-INTEL-SW-PRODUCTS-2023.PUB
           sudo apt-key add GPG-PUB-KEY-INTEL-SW-PRODUCTS-2023.PUB
-          sudo add-apt-repository "deb https://apt.repos.intel.com/oneapi all main"
+          sudo add-apt-repository -n "deb https://apt.repos.intel.com/oneapi all main"
+          # Intel's package index separates some entries with two blank lines, which apt reads as an entry with no
+          # Package field and rejects the whole index. The update fails on it after storing the index, so squeeze the
+          # repeated blank lines out of the stored index before installing; with a clean index this changes nothing.
+          sudo apt-get update || true
+          sudo sed -i '/^$/N;/^\n$/D' /var/lib/apt/lists/apt.repos.intel.com_oneapi_*_Packages
           sudo apt-get -y install intel-oneapi-compiler-dpcpp-cpp-and-cpp-classic
 
       - name: Compile and run every example, warnings as errors
