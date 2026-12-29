@@ -278,6 +278,55 @@ TEMPLATE_TEST_CASE("ExplodedView: a region without a bounded box stays, and the 
   CHECK(along.m_primitive == 2U);
 }
 
+TEMPLATE_TEST_CASE("ExplodedView: a region welded across a gap to a later one keeps the weld",
+                   "[ExplodedView][Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using Tape = Tape<T, TapeFeature::Weld>;
+
+  // Two balls with a gap of 0.02 between them along x, thinner than the interface tolerance (0.05): their boxes do
+  // not overlap, but the weld gives the gap to the first ball.
+  Pool pool(hostMemoryResource());
+
+  const Expr<T> expr = Overlay(MaterialLabel(SphereSDF<T>(Vec3(T(-0.5), T(0), T(0)), T(0.49)), "steel"),
+                               MaterialLabel(SphereSDF<T>(Vec3(T(0.5), T(0), T(0)), T(0.49)), "copper"));
+
+  TapeOptions options;
+
+  options.m_interfaceLength = 0.05;
+
+  const Tape             tape(pool, expr, options);
+  const RegionView<Tape> view(tape);
+
+  const auto boxes = Render::ViewerDetail::regionBoxes(expr);
+
+  // Factor 0: nothing moves, so the exploded view is the regions where they are, welded as the tape welds them.
+  Pool moved(hostMemoryResource());
+
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> still(moved, view, boxes, T(0));
+
+  for (const Vec3& p : {Vec3::zeros(), Vec3(T(0.005), T(0), T(0)), Vec3(T(-0.005), T(0.01), T(0))}) {
+    INFO("point " << p);
+
+    const T expected = Math::min(tape.signedDistance(p, 1U), tape.signedDistance(p, 2U));
+
+    CHECK_THAT(still.signedDistance(p), withinAbsT<T>(expected, looseMargin<T>()));
+  }
+
+  // From inside the first ball along +x: its surface is where the tape leaves it, across the welded gap.
+  const RayOptions<T> rays;
+  const RayT<T>       ray{Vec3(T(-0.3), T(0), T(0)), Vec3(T(1), T(0), T(0))};
+
+  const SurfaceHitT<T> change = tape.firstRegionChange(ray, T(0), T(2), rays);
+  const HitT<T>        hit    = still.firstHit(ray, T(0), T(2), rays);
+
+  REQUIRE(change.m_hit.hit());
+  REQUIRE(hit.hit());
+  CHECK_THAT(hit.m_t, withinAbsT<T>(change.m_hit.m_t, looseMargin<T>()));
+}
+
 TEMPLATE_TEST_CASE("ExplodedView: a ray through a jacket whose core moved out crosses its bore",
                    "[ExplodedView][Ray]",
                    EBGEOMETRY_TEST_PRECISIONS)

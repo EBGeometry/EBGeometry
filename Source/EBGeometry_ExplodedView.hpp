@@ -187,7 +187,8 @@ public:
 
     // Boxes that touch overlap: a later region flush with k bounds it there. A small slack keeps a touch that rounding
     // moved apart. In a tape that welds, a later region within the interface tolerance of k can weld it, so its box is
-    // taken that much larger, here and in the per-ray filter of firstHit().
+    // taken that much larger, here and in the per-ray filter of firstHit(). Both widenings only list more regions,
+    // never fewer: a pair is listed within the tolerance plus the slack.
     const BoundingVolumes::AABBT<T> whole = a_view.computeBoundingVolume();
 
     const T diagonal = (whole.getHighCorner() - whole.getLowCorner()).length();
