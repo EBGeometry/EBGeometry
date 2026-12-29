@@ -210,14 +210,41 @@ pairFrame(Perf::Case& c, EBGeometry::Pool& a_pool, const S& a_shape, Rebase&& a_
     indices[i] = static_cast<std::uint32_t>(i);
   }
 
-  const auto out = Perf::measureHostAndDevice<T>(
-    c,
-    a_pool,
-    indices,
-    [&](const EBGeometry::Pool& a_on) {
-      return Pixel<T, S>{EBGeometry::Render::PixelQuery<T, S>{a_rebase(a_on), camera, settings}};
-    },
-    agreePixel<T>);
+  const auto makePixel = [&](const EBGeometry::Pool& a_on) {
+    return Pixel<T, S>{EBGeometry::Render::PixelQuery<T, S>{a_rebase(a_on), camera, settings}};
+  };
+
+  // A pixel also agrees when the device drew what the host drew at a neighboring pixel: a ray that grazes the edge
+  // between two parts can land on either, and the moved regions' rounding differs between the two sides. The host's
+  // neighbors are rendered again only for a pixel that disagrees.
+  const auto hostPixel = makePixel(a_pool);
+
+  const auto agree = [&](T a_host, T a_device, std::uint32_t a_index) {
+    auto result = agreePixel<T>(a_host, a_device);
+
+    const auto x = static_cast<std::int64_t>(a_index % side);
+    const auto y = static_cast<std::int64_t>(a_index / side);
+    const auto n = static_cast<std::int64_t>(side);
+
+    for (std::int64_t dy = -1; dy <= 1 && result.second; dy++) {
+      for (std::int64_t dx = -1; dx <= 1 && result.second; dx++) {
+        const std::int64_t nx = x + dx;
+        const std::int64_t ny = y + dy;
+
+        if ((dx != 0 || dy != 0) && nx >= 0 && ny >= 0 && nx < n && ny < n) {
+          const auto neighbor = agreePixel<T>(hostPixel(static_cast<std::uint32_t>(ny * n + nx)), a_device);
+
+          if (!neighbor.second) {
+            result = neighbor;
+          }
+        }
+      }
+    }
+
+    return result;
+  };
+
+  const auto out = Perf::measureHostAndDevice<T>(c, a_pool, indices, makePixel, agree);
 
   c.checksum(Perf::checksumOf(out));
   frameParams(c, side);
