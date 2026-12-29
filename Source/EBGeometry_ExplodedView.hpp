@@ -186,11 +186,13 @@ public:
     };
 
     // Boxes that touch overlap: a later region flush with k bounds it there. A small slack keeps a touch that rounding
-    // moved apart.
+    // moved apart. In a tape that welds, a later region within the interface tolerance of k can weld it, so its box is
+    // taken that much larger, here and in the per-ray filter of firstHit().
     const BoundingVolumes::AABBT<T> whole = a_view.computeBoundingVolume();
 
     const T diagonal = (whole.getHighCorner() - whole.getLowCorner()).length();
-    const T slack    = (diagonal > T(0) && diagonal < Math::Limits<T>::max()) ? T(1e-6) * diagonal : T(0);
+    const T weld     = a_view.getTape().getInterfaceTolerance();
+    const T slack    = ((diagonal > T(0) && diagonal < Math::Limits<T>::max()) ? T(1e-6) * diagonal : T(0)) + weld;
 
     std::vector<Moved>    moved;
     std::vector<uint32_t> later;
@@ -229,7 +231,7 @@ public:
 
         if (overlaps) {
           later.push_back(j);
-          laterBoxes.push_back(Bounds{jlo, jhi});
+          laterBoxes.push_back(Bounds{jlo - Vec3T<T>(weld, weld, weld), jhi + Vec3T<T>(weld, weld, weld)});
         }
       }
 
@@ -254,13 +256,7 @@ public:
     for (uint32_t i = 0; i < static_cast<uint32_t>(moved.size()); i++) {
       const Moved& m = moved[i];
 
-      bool finite = true;
-
-      for (int d = 0; d < 3; d++) {
-        finite = finite && std::isfinite(m.m_low[d]) && std::isfinite(m.m_high[d]);
-      }
-
-      if (finite) {
+      if (isBounded(m.m_low, m.m_high)) {
         bounded.emplace_back(i, BoundingVolumes::AABBT<T>(m.m_low + m.m_offset, m.m_high + m.m_offset));
       }
       else {
@@ -446,16 +442,10 @@ public:
         for (uint32_t i = 0; i < m.m_numLater; i++) {
           const Bounds& box = m_laterBoxes.at(base, m.m_firstLater + i);
 
-          bool finite = true;
-
-          for (int d = 0; d < 3; d++) {
-            finite = finite && std::isfinite(box.m_low[d]) && std::isfinite(box.m_high[d]);
-          }
-
           T s0 = t0;
           T s1 = t1;
 
-          if (!finite || RayDetail::clip(box.m_low, box.m_high, back, s0, s1)) {
+          if (!isBounded(box.m_low, box.m_high) || RayDetail::clip(box.m_low, box.m_high, back, s0, s1)) {
             met[numMet] = later[i];
             numMet++;
           }
@@ -562,16 +552,13 @@ public:
   offsetsOf(const std::vector<Box>& a_boxes, const T a_factor)
   {
     const auto bounded = [](const Box& a_box) {
-      const Vec3T<T>& lo = a_box.m_lo;
-      const Vec3T<T>& hi = a_box.m_hi;
-
-      bool finite = a_box.m_some;
+      bool ordered = a_box.m_some;
 
       for (int d = 0; d < 3; d++) {
-        finite = finite && std::isfinite(lo[d]) && std::isfinite(hi[d]) && lo[d] <= hi[d];
+        ordered = ordered && a_box.m_lo[d] <= a_box.m_hi[d];
       }
 
-      return finite;
+      return ordered && isBounded(a_box.m_lo, a_box.m_hi);
     };
 
     Vec3T<T> lo = Vec3T<T>::infinity();
@@ -598,6 +585,28 @@ public:
   }
 
 private:
+  /**
+   * @brief Whether a box is bounded: an unbounded one (a half-space's, a complement's) reaches the largest values, or
+   * infinity.
+   * @param[in] a_low  Its low corner.
+   * @param[in] a_high Its high corner.
+   * @return True for a bounded box.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline bool
+  isBounded(const Vec3T<T>& a_low, const Vec3T<T>& a_high) noexcept
+  {
+    const T reach = T(0.5) * Math::Limits<T>::max();
+
+    bool bounded = true;
+
+    for (int d = 0; d < 3; d++) {
+      bounded = bounded && std::abs(a_low[d]) < reach && std::abs(a_high[d]) < reach;
+    }
+
+    return bounded;
+  }
+
   /**
    * @brief The least value and the region that gives it (None: no visible region).
    */

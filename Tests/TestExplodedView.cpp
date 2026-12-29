@@ -85,6 +85,9 @@ TEMPLATE_TEST_CASE("ExplodedView: moves each region away from the middle by the 
   CHECK(exploded.regionAt(Vec3(T(-2.2), T(0), T(0)), back) == 1U);
   CHECK_THAT(back[0], withinAbsT<T>(T(-1.2), 1e-6));
 
+  // Midway between the moved balls both give the same value: the lower region is named.
+  CHECK(exploded.regionAt(Vec3::zeros(), back) == 1U);
+
   // The box holds the moved balls.
   const auto box = exploded.computeBoundingVolume();
 
@@ -219,6 +222,60 @@ TEMPLATE_TEST_CASE("ExplodedView: any number of regions, each moved, its value a
 
   // A ray between the rows meets nothing.
   CHECK(!exploded.firstHit(RayT<T>{Vec3(T(-5), T(0.25), T(5)), Vec3(T(1), T(0), T(0))}, T(0), T(200), options).hit());
+}
+
+TEMPLATE_TEST_CASE("ExplodedView: a region without a bounded box stays, and the bounded ones move around it",
+                   "[ExplodedView][Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+  using Tape = Tape<T>;
+
+  // A floor (the half-space z < 0, unbounded) under two balls of radius 0.5 at x = -2 and x = 2, z = 3.
+  Pool pool(hostMemoryResource());
+
+  const Expr<T>          expr = Overlay(MaterialLabel(PlaneSDF<T>(Vec3::zeros(), Vec3(T(0), T(0), T(1))), "floor"),
+                               MaterialLabel(SphereSDF<T>(Vec3(T(-2), T(0), T(3)), T(0.5)), "steel"),
+                               MaterialLabel(SphereSDF<T>(Vec3(T(2), T(0), T(3)), T(0.5)), "copper"));
+  const Tape             tape(pool, expr);
+  const RegionView<Tape> view(tape);
+
+  const auto boxes = Render::ViewerDetail::regionBoxes(expr);
+
+  // Factor 1: the balls move away from their middle (x = 0) by their distance from it, to x = -4 and x = 4; the floor,
+  // without a bounded box, stays.
+  Pool moved(hostMemoryResource());
+
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> exploded(moved, view, boxes, T(1));
+
+  CHECK(exploded.getNumMoved() == 3U);
+
+  CHECK_THAT(exploded.signedDistance(Vec3(T(0), T(0), T(-1))), withinAbsT<T>(T(-1), 1e-4));
+  CHECK_THAT(exploded.signedDistance(Vec3(T(0), T(0), T(1))), withinAbsT<T>(T(1), 1e-4));
+  CHECK_THAT(exploded.signedDistance(Vec3(T(4), T(0), T(3))), withinAbsT<T>(T(-0.5), 1e-4));
+
+  Vec3 back;
+
+  CHECK(exploded.regionAt(Vec3(T(0), T(0), T(-1)), back) == 1U);
+  CHECK(exploded.regionAt(Vec3(T(-4), T(0), T(3)), back) == 2U);
+
+  // Straight down onto the floor, and along x at the balls' height onto the moved first ball.
+  const RayOptions<T> options;
+
+  const HitT<T> down =
+    exploded.firstHit(RayT<T>{Vec3(T(0), T(0), T(5)), Vec3(T(0), T(0), T(-1))}, T(0), T(20), options);
+
+  REQUIRE(down.hit());
+  CHECK_THAT(down.m_t, withinAbsT<T>(T(5), looseMargin<T>()));
+  CHECK(down.m_primitive == 1U);
+
+  const HitT<T> along =
+    exploded.firstHit(RayT<T>{Vec3(T(-10), T(0), T(3)), Vec3(T(1), T(0), T(0))}, T(0), T(20), options);
+
+  REQUIRE(along.hit());
+  CHECK_THAT(along.m_t, withinAbsT<T>(T(5.5), looseMargin<T>()));
+  CHECK(along.m_primitive == 2U);
 }
 
 TEMPLATE_TEST_CASE("ExplodedView: a ray through a jacket whose core moved out crosses its bore",
