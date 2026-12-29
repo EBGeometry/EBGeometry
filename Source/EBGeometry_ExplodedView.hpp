@@ -15,15 +15,18 @@
 // Std includes
 #include <cmath>
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 // Our includes
 #include "EBGeometry_Array.hpp"
+#include "EBGeometry_BVHBuild.hpp"
 #include "EBGeometry_BoundingVolumes.hpp"
 #include "EBGeometry_Expr.hpp"
 #include "EBGeometry_GPU.hpp"
 #include "EBGeometry_LeafRef.hpp"
 #include "EBGeometry_Math.hpp"
+#include "EBGeometry_PackedBVH.hpp"
 #include "EBGeometry_RegionNeighborhood.hpp"
 #include "EBGeometry_RegionSettings.hpp"
 #include "EBGeometry_RegionView.hpp"
@@ -42,14 +45,16 @@ namespace EBGeometry::Render::ViewerDetail {
  * later)): each region keeps its own surface, its interfaces with the regions it overlaps included, so that a jacket
  * moved off its core shows its bore. A later region whose box does not overlap k's has a positive solid all over k's
  * box, so leaving it out leaves k's sign and zero set unchanged; inside k, the value is then k's own depth, not
- * shallowed by a region that lies apart from it. A region whose moved box lies farther from p than the least value so
- * far is not asked: its surface is at least that far, so the least value so far is still a bound on the distance to
- * the exploded surface, and its zero set is unchanged (a region is always asked near its own surface, inside its box).
+ * shallowed by a region that lies apart from it.
  *
- * A ray is traced exactly (where the regions' operands have ray forms): it is clipped to each moved region's box, and
- * the region's surface found along it moved back by the offset (Tape::firstRegionSurface()), the nearest kept. Each
- * region is asked only within its box and before the nearest surface found so far, as the tape's own crossings ask
- * each region's solid (Tape::firstRegionChange()), so a frame costs about what the view's put together does.
+ * It is a BVH union of the moved regions: a BVH over their moved boxes (the regions without a bounded box are asked
+ * first, outside it) is traversed nearest first, as a BVH union's is. A region whose moved box lies farther from p
+ * than the least value so far is not asked: its surface is at least that far, so the least value so far is still a
+ * bound on the distance to the exploded surface, and its zero set is unchanged (a region is always asked near its own
+ * surface, inside its box). A ray is traced exactly (where the regions' operands have ray forms): the boxes it enters
+ * are visited in the order it enters them, each region's surface found along the ray moved back by its offset
+ * (Tape::firstRegionSurface()), and a box it enters beyond the nearest surface so far is not visited. Of two regions
+ * giving the same value or the same crossing, the lower is kept, as a scan in region order would.
  *
  * A surface's key (closestLeaf(), and a hit's m_primitive, for coloring and picking) is the one the view gives region
  * k's surface at the point moved back by k's offset (regionAt()). The moved regions (their offsets, boxes and the
@@ -74,6 +79,33 @@ public:
    * @brief A region's box, or none.
    */
   using Box = RegionNeighborhoodDetail::Box<T>;
+
+  /**
+   * @brief The BVH over the moved regions' boxes, of their indices.
+   */
+  using Bvh = BVH::PackedBVH<T, uint32_t, 4>;
+
+  /**
+   * @brief A box, unmoved.
+   */
+  struct Bounds
+  {
+    /**
+     * @brief Its low corner.
+     */
+    Vec3T<T> m_low;
+
+    /**
+     * @brief Its high corner.
+     */
+    Vec3T<T> m_high;
+  };
+
+  /**
+   * @brief The most later regions a ray's region is given after leaving out those whose boxes the ray misses; a region
+   * that counts more is given them all.
+   */
+  static constexpr uint32_t MaxLaterOnRay = 16U;
 
   /**
    * @brief A moved region: its number, its offset and box (unmoved), and where its counted later regions are listed.
@@ -162,6 +194,7 @@ public:
 
     std::vector<Moved>    moved;
     std::vector<uint32_t> later;
+    std::vector<Bounds>   laterBoxes;
 
     BoundingVolumes::AABBT<T> box;
 
@@ -196,6 +229,7 @@ public:
 
         if (overlaps) {
           later.push_back(j);
+          laterBoxes.push_back(Bounds{jlo, jhi});
         }
       }
 
@@ -213,21 +247,57 @@ public:
 
     m_box = any ? box : BoundingVolumes::AABBT<T>(Vec3T<T>::zeros(), Vec3T<T>::zeros());
 
+    // The moved boxes the BVH is built over; a region without a bounded box is asked outside it.
+    std::vector<std::pair<uint32_t, BoundingVolumes::AABBT<T>>> bounded;
+    std::vector<uint32_t>                                       unbounded;
+
+    for (uint32_t i = 0; i < static_cast<uint32_t>(moved.size()); i++) {
+      const Moved& m = moved[i];
+
+      bool finite = true;
+
+      for (int d = 0; d < 3; d++) {
+        finite = finite && std::isfinite(m.m_low[d]) && std::isfinite(m.m_high[d]);
+      }
+
+      if (finite) {
+        bounded.emplace_back(i, BoundingVolumes::AABBT<T>(m.m_low + m.m_offset, m.m_high + m.m_offset));
+      }
+      else {
+        unbounded.push_back(i);
+      }
+    }
+
     // The pool's arrays, sized and filled once.
     this->attach(a_pool, "ExplodedView");
 
-    m_moved = PODVector<Moved>();
-    m_later = PODVector<uint32_t>();
+    m_moved      = PODVector<Moved>();
+    m_later      = PODVector<uint32_t>();
+    m_laterBoxes = PODVector<Bounds>();
+    m_unbounded  = PODVector<uint32_t>();
 
     m_moved.reserveSizedFrom(a_pool, static_cast<uint32_t>(moved.size()));
     m_later.reserveSizedFrom(a_pool, static_cast<uint32_t>(later.size()));
+    m_laterBoxes.reserveSizedFrom(a_pool, static_cast<uint32_t>(laterBoxes.size()));
+    m_unbounded.reserveSizedFrom(a_pool, static_cast<uint32_t>(unbounded.size()));
 
     for (uint32_t i = 0; i < m_moved.size(); i++) {
       m_moved.at(this->base(), i) = moved[i];
     }
 
     for (uint32_t i = 0; i < m_later.size(); i++) {
-      m_later.at(this->base(), i) = later[i];
+      m_later.at(this->base(), i)      = later[i];
+      m_laterBoxes.at(this->base(), i) = laterBoxes[i];
+    }
+
+    for (uint32_t i = 0; i < m_unbounded.size(); i++) {
+      m_unbounded.at(this->base(), i) = unbounded[i];
+    }
+
+    m_numBounded = static_cast<uint32_t>(bounded.size());
+
+    if (m_numBounded > 0U) {
+      m_bvh = Bvh::build(a_pool, std::move(bounded), BVH::Construction::SAH).layout();
     }
   }
 
@@ -348,30 +418,87 @@ public:
     Vec3T<T>      offset = Vec3T<T>::zeros();
     T             end    = a_tMax;
 
-    for (uint32_t i = 0; i < m_moved.size(); i++) {
-      const Moved& m = m_moved.at(base, i);
+    // A moved region's surface along the ray, if it is nearer than the nearest so far.
+    const auto trace = [&](const uint32_t a_index) {
+      const Moved& m = m_moved.at(base, a_index);
 
       T t0 = a_tMin;
       T t1 = end;
 
       if (!RayDetail::clip(m.m_low + m.m_offset, m.m_high + m.m_offset, a_ray, t0, t1)) {
-        continue;
+        return;
       }
 
       // The region's surface along the ray moved back; the interval kept from a_tMin, so that a surface the ray
       // starts on is passed over as the tape passes it.
       const RayT<T> back{a_ray.m_origin - m.m_offset, a_ray.m_direction};
 
-      const SurfaceHitT<T> hit = m_view.getTape().firstRegionSurface(
-        back, a_tMin, end, m.m_region, m_later.data(base) + m.m_firstLater, m.m_numLater, a_options);
+      // Of the later regions it counts, only those whose boxes the ray meets inside the region's own box can bound it
+      // along the ray; more than a few are passed on as they are.
+      const uint32_t* later    = m_later.data(base) + m.m_firstLater;
+      uint32_t        numLater = m.m_numLater;
 
-      if (hit.m_hit.hit() && hit.m_hit.m_t < end) {
+      Array<uint32_t, MaxLaterOnRay> met;
+
+      if (numLater <= MaxLaterOnRay) {
+        uint32_t numMet = 0U;
+
+        for (uint32_t i = 0; i < m.m_numLater; i++) {
+          const Bounds& box = m_laterBoxes.at(base, m.m_firstLater + i);
+
+          bool finite = true;
+
+          for (int d = 0; d < 3; d++) {
+            finite = finite && std::isfinite(box.m_low[d]) && std::isfinite(box.m_high[d]);
+          }
+
+          T s0 = t0;
+          T s1 = t1;
+
+          if (!finite || RayDetail::clip(box.m_low, box.m_high, back, s0, s1)) {
+            met[numMet] = later[i];
+            numMet++;
+          }
+        }
+
+        later    = &met[0];
+        numLater = numMet;
+      }
+
+      const SurfaceHitT<T> hit =
+        m_view.getTape().firstRegionSurface(back, a_tMin, end, m.m_region, later, numLater, a_options);
+
+      const bool nearer =
+        hit.m_hit.hit() &&
+        (hit.m_hit.m_t < end || (region != RegionSettings::None && hit.m_hit.m_t == end && m.m_region < region));
+
+      if (nearer) {
         best    = hit.m_hit;
         surface = hit.m_surface;
         region  = m.m_region;
         offset  = m.m_offset;
         end     = hit.m_hit.m_t;
       }
+    };
+
+    for (uint32_t i = 0; i < m_unbounded.size(); i++) {
+      trace(m_unbounded.at(base, i));
+    }
+
+    if (m_numBounded > 0U) {
+      const Bvh  bvh(m_bvh, this->location());
+      const auto primitives = bvh.getPrimitives();
+
+      const auto leaf = [&primitives, &trace](T& /*a_end*/, const size_t a_offset, const size_t a_count) noexcept {
+        for (size_t i = a_offset; i < a_offset + a_count; i++) {
+          trace(primitives[static_cast<uint32_t>(i)]);
+        }
+      };
+
+      // A box the ray enters beyond the nearest surface so far holds nothing nearer.
+      const auto bound = [](const T& a_end) noexcept -> T { return a_end; };
+
+      bvh.traverse(BVH::RayQuery<T>(a_ray.m_origin, a_ray.m_direction, a_tMin), end, leaf, bound);
     }
 
     if (region != RegionSettings::None) {
@@ -495,7 +622,12 @@ private:
   inline uint64_t
   endByte() const noexcept
   {
-    return Math::max(m_moved.endByte(), m_later.endByte());
+    const uint64_t arrays = Math::max(Math::max(m_moved.endByte(), m_later.endByte()),
+                                      Math::max(m_laterBoxes.endByte(), m_unbounded.endByte()));
+    const uint64_t bvh    = Math::max(Math::max(m_bvh.m_linearNodes.endByte(), m_bvh.m_primitives.endByte()),
+                                   Math::max(m_bvh.m_childAabbSoA.endByte(), m_bvh.m_rootBox.endByte()));
+
+    return Math::max(arrays, bvh);
   }
 
   /**
@@ -515,29 +647,41 @@ private:
 
     a_back = a_point;
 
-    for (uint32_t i = 0; i < m_moved.size(); i++) {
-      const Moved&   m = m_moved.at(base, i);
+    const auto ask = [&](const uint32_t a_index) {
+      const Moved&   m = m_moved.at(base, a_index);
       const Vec3T<T> q = a_point - m.m_offset;
-
-      // The distance from q to the region's box: nothing nearer than that can come from it.
-      T outside = T(0);
-
-      for (int d = 0; d < 3; d++) {
-        const T beyond = Math::max(m.m_low[d] - q[d], q[d] - m.m_high[d]);
-
-        outside += (beyond > T(0)) ? beyond * beyond : T(0);
-      }
-
-      if ((best.m_value > T(0)) ? (outside >= best.m_value * best.m_value) : (outside > T(0))) {
-        continue;
-      }
 
       const T value = m_view.getTape().signedDistance(q, m.m_region, m_later.data(base) + m.m_firstLater, m.m_numLater);
 
-      if (value < best.m_value) {
+      if (value < best.m_value || (value == best.m_value && m.m_region < best.m_region)) {
         best   = Decided{value, m.m_region};
         a_back = q;
       }
+    };
+
+    for (uint32_t i = 0; i < m_unbounded.size(); i++) {
+      ask(m_unbounded.at(base, i));
+    }
+
+    if (m_numBounded > 0U) {
+      const Bvh  bvh(m_bvh, this->location());
+      const auto primitives = bvh.getPrimitives();
+
+      const auto leaf = [&primitives, &ask](Decided& /*a_best*/, const size_t a_offset, const size_t a_count) noexcept {
+        for (size_t i = a_offset; i < a_offset + a_count; i++) {
+          ask(primitives[static_cast<uint32_t>(i)]);
+        }
+      };
+
+      // A box farther than the least value so far holds nothing less; inside a region (a negative value), only the
+      // boxes holding the point.
+      const auto bound = [](const Decided& a_best) noexcept -> T {
+        const T reach = Math::max(T(0), a_best.m_value);
+
+        return reach * reach;
+      };
+
+      bvh.traverse(BVH::PointQuery<T>{a_point}, best, leaf, bound);
     }
 
     return best;
@@ -594,6 +738,26 @@ private:
    * @brief The later regions each moved region counts, one list after another.
    */
   PODVector<uint32_t> m_later;
+
+  /**
+   * @brief The box of each region in m_later, unmoved.
+   */
+  PODVector<Bounds> m_laterBoxes;
+
+  /**
+   * @brief The moved regions without a bounded box, by their index in m_moved.
+   */
+  PODVector<uint32_t> m_unbounded;
+
+  /**
+   * @brief The BVH over the other moved regions' moved boxes, of their indices in m_moved.
+   */
+  typename Bvh::Layout m_bvh;
+
+  /**
+   * @brief How many moved regions it holds (none: no BVH).
+   */
+  uint32_t m_numBounded = 0U;
 
   /**
    * @brief The box of the exploded view.

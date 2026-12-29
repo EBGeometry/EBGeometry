@@ -1650,32 +1650,6 @@ withoutMaterial(const Expr<T>& a_operand)
 }
 
 /**
- * @brief Append a region's box to its record and to the parameters.
- * @details Internal helper; not part of the public API. Out of line on the host: inlined into the tape's constructor,
- * this code, which a plain tape never runs, changes how GCC lays out the evaluator of every tape.
- * @tparam T Floating-point precision.
- * @param[in]     a_solid  The region's solid with every mask left out.
- * @param[in,out] a_table  The regions' table; where the box begins in a_params goes at its end.
- * @param[in,out] a_params The parameters; the box's low corner, then its high corner, go at their end.
- */
-template <class T>
-EBGEOMETRY_HOST_NOINLINE inline void
-appendRegionBox(const Expr<T>& a_solid, std::vector<uint32_t>& a_table, std::vector<T>& a_params)
-{
-  const BoundingVolumes::AABBT<T> box = a_solid.computeBoundingVolume();
-
-  a_table.push_back(static_cast<uint32_t>(a_params.size()));
-
-  for (int d = 0; d < 3; d++) {
-    a_params.push_back(box.getLowCorner()[d]);
-  }
-
-  for (int d = 0; d < 3; d++) {
-    a_params.push_back(box.getHighCorner()[d]);
-  }
-}
-
-/**
  * @brief The solids of the regions of a partition, in region order.
  * @details Internal helper; not part of the public API. Walks the partition depth first, as ExprIndex numbers the
  * regions: an Overlay's operands in order; a map or a clipping intersection wraps the solids below it in itself.
@@ -1911,9 +1885,6 @@ Tape<T, UserPrimitives...>::Tape(Pool& a_pool, const Expr<T>& a_expr, const Tape
       for (size_t level = 0; level < solid.m_levels.size(); level++) {
         table.push_back(compiler.compileRegion(solid.m_levels[level].node(), solid.m_starts[level]));
       }
-
-      // The box of the last level, every mask left out: it bounds every level.
-      TapeDetail::appendRegionBox(solid.m_levels.back(), table, staging.m_params);
     }
   }
 
@@ -4305,53 +4276,22 @@ Tape<T, UserPrimitives...>::regionFunction(const uint32_t a_region, const Vec3T<
 
 template <class T, class... UserPrimitives>
 EBGEOMETRY_HOST_DEVICE
-inline BoundingVolumes::AABBT<T>
-Tape<T, UserPrimitives...>::regionBox(const uint32_t a_region) const noexcept
-{
-  const void*    base   = this->base();
-  const uint32_t record = m_layout.m_regionPrograms.at(base, a_region);
-  const uint32_t masks  = m_layout.m_regionPrograms.at(base, record);
-
-  // The record: the number of masks m, the m masks, the m + 1 programs, then where the box begins.
-  const T* box = m_layout.m_params.data(base) + m_layout.m_regionPrograms.at(base, record + 2U + 2U * masks);
-
-  return BoundingVolumes::AABBT<T>(Vec3T<T>(box[0], box[1], box[2]), Vec3T<T>(box[3], box[4], box[5]));
-}
-
-template <class T, class... UserPrimitives>
-EBGEOMETRY_HOST_DEVICE
 inline T
 Tape<T, UserPrimitives...>::listedSolid(const uint32_t  a_region,
                                         const uint32_t* a_later,
                                         const uint32_t  a_numLater,
                                         const Vec3T<T>& a_point,
-                                        uint32_t&       a_nearest,
-                                        const T         a_skip) const noexcept
+                                        uint32_t&       a_nearest) const noexcept
 {
   T later = Math::Limits<T>::max();
 
   a_nearest = 0U;
 
-  // From the top down, as laterSolid() goes, so that of two equal solids the later is named. A solid whose box lies
-  // a_skip or more from the point is at least that far, and is not evaluated.
+  // From the top down, as laterSolid() goes, so that of two equal solids the later is named.
   for (uint32_t i = a_numLater; i > 0U; i--) {
     const uint32_t j = a_later[i - 1U];
 
     EBGEOMETRY_EXPECT(j > a_region && j <= this->numRegionOperands());
-
-    const BoundingVolumes::AABBT<T> box = this->regionBox(j);
-
-    T outside = T(0);
-
-    for (int d = 0; d < 3; d++) {
-      const T beyond = Math::max(box.getLowCorner()[d] - a_point[d], a_point[d] - box.getHighCorner()[d]);
-
-      outside += (beyond > T(0)) ? beyond * beyond : T(0);
-    }
-
-    if (outside > T(0) && (a_skip <= T(0) || outside >= a_skip * a_skip)) {
-      continue;
-    }
 
     const T value = this->regionSolid(j, this->sharedMasks(a_region, j), a_point);
 
@@ -4382,22 +4322,21 @@ Tape<T, UserPrimitives...>::signedDistance(const Vec3T<T>& a_point,
     return this->wholeValue(a_point);
   }
 
-  // As regionFunction(), with the listed later solids in place of all of them. Without a weld, max(S_k, -S_j) is S_k
-  // wherever S_j >= -S_k, so a later solid whose box lies -S_k or more away is left out (all of them, outside S_k).
-  // A weld reads the nearest later solid, so then every listed one is evaluated.
+  // As regionFunction(), with the listed later solids in place of all of them. The caller lists only the later
+  // regions that can bound this one near the points it asks about (the exploded view: those whose boxes overlap it).
   uint32_t nearest = 0U;
 
   const T own = this->regionSolid(a_region, 0U, a_point);
 
   if constexpr (hasFeature<TapeFeature::Weld>) {
     if (m_layout.m_interfaceTolerance > T(0)) {
-      const T later = this->listedSolid(a_region, a_later, a_numLater, a_point, nearest, Math::Limits<T>::max());
+      const T later = this->listedSolid(a_region, a_later, a_numLater, a_point, nearest);
 
       return Math::max(this->weldedSolid(a_region, own, later, nearest, a_point), -later);
     }
   }
 
-  const T later = this->listedSolid(a_region, a_later, a_numLater, a_point, nearest, -own);
+  const T later = this->listedSolid(a_region, a_later, a_numLater, a_point, nearest);
 
   return Math::max(own, -later);
 }
@@ -4917,16 +4856,7 @@ Tape<T, UserPrimitives...>::firstRegionSurface(const RayT<T>&       a_ray,
     for (uint32_t i = 0; i < a_numLater; i++) {
       const uint32_t j = a_later[i];
 
-      // Only a later solid whose box the ray meets before the first crossing so far.
-      const BoundingVolumes::AABBT<T> laterBox = this->regionBox(j);
-
-      T t0 = start;
-      T t1 = first.m_t;
-
-      if (!RayDetail::clip(laterBox.getLowCorner(), laterBox.getHighCorner(), a_ray, t0, t1)) {
-        continue;
-      }
-
+      // Each listed later solid, traced only up to the first crossing so far.
       const uint32_t solid = solidOf(j);
       const HitT<T>  hit   = this->traceProgram(solid, a_ray, start, first.m_t, a_options);
 

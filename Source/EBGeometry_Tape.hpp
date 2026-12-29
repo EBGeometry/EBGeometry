@@ -984,9 +984,8 @@ public:
      * @brief The regions: the number n of the Overlays' operands (0 without an Overlay), then
      * each operand's record's offset, then each region's material (the background first; two for an object with no
      * Overlay), then the records: the number m of masks above the region, their numbers (outermost first), and its
-     * m + 1 programs, the solid with every mask and then with the outermost 1, 2, ..., m left out, and where in
-     * m_params the box of the last of them begins (its low corner, then its high corner), which bounds every one of
-     * them. Empty without the feature.
+     * m + 1 programs, the solid with every mask and then with the outermost 1, 2, ..., m left out. Empty without the
+     * feature.
      */
     PODVector<uint32_t> m_regionPrograms;
 
@@ -2306,15 +2305,6 @@ private:
   regionFunction(uint32_t a_region, const Vec3T<T>& a_point) const noexcept;
 
   /**
-   * @brief A region's box: the box of its solid with every mask left out, which bounds each of its solids.
-   * @param[in] a_region Region, from 1 to the number of the Overlays' operands.
-   * @return The box, as the tape's compiler stored it after the region's programs.
-   */
-  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
-  inline BoundingVolumes::AABBT<T>
-  regionBox(uint32_t a_region) const noexcept;
-
-  /**
    * @brief The least of the listed later regions' solids at a point, each without the masks it shares with a_region
    * (laterSolid() over a list).
    * @param[in]  a_region   Region.
@@ -2322,8 +2312,6 @@ private:
    * @param[in]  a_numLater How many.
    * @param[in]  a_point    Point.
    * @param[out] a_nearest  The listed region giving it (the later of two equal ones); 0 for none.
-   * @param[in]  a_skip     A solid whose box lies at least this far from the point is left out (its value is at
-   * least as far); the largest T to leave none out.
    * @return The value, or the largest T for none.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
@@ -2332,8 +2320,7 @@ private:
               const uint32_t* a_later,
               uint32_t        a_numLater,
               const Vec3T<T>& a_point,
-              uint32_t&       a_nearest,
-              T               a_skip) const noexcept;
+              uint32_t&       a_nearest) const noexcept;
 
   /**
    * @brief A region's solid welded to the later regions': grown into a gap between the two narrower than the interface
