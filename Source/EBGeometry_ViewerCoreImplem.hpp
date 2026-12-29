@@ -355,22 +355,22 @@ brushFaces(const MeshFaces<T>& a_faces, const uint32_t a_seed, const Vec3T<T>& a
  * @param[in] a_shown  The settings of the frame as shown (a_several only).
  * @param[in] a_camera The camera.
  * @param[in] a_explode The exploded view's factor (0: not exploded).
- * @param[in] a_boxes  The regions' boxes, when exploded.
+ * @param[in] a_boxes  The regions' boxes and overlaps, when exploded.
  * @param[in] a_cancel Set to stop early (nullptr: never); the outline is then empty.
  * @return One entry per pixel, 1 on the outline; empty when the keyed frame does not match the frame's size.
  */
 template <class T, class S>
 std::vector<std::uint8_t>
-outlineOf(const S&                                                                                     a_shape,
-          const Image&                                                                                 a_keyed,
-          const bool                                                                                   a_several,
-          const uint32_t                                                                               a_key,
-          const Settings<T>&                                                                           a_alone,
-          const Settings<T>&                                                                           a_shown,
-          const Camera<T>&                                                                             a_camera,
-          [[maybe_unused]] const T                                                                     a_explode,
-          [[maybe_unused]] const std::shared_ptr<const std::vector<RegionNeighborhoodDetail::Box<T>>>& a_boxes,
-          const std::atomic<bool>*                                                                     a_cancel)
+outlineOf(const S&                                                       a_shape,
+          const Image&                                                   a_keyed,
+          const bool                                                     a_several,
+          const uint32_t                                                 a_key,
+          const Settings<T>&                                             a_alone,
+          const Settings<T>&                                             a_shown,
+          const Camera<T>&                                               a_camera,
+          [[maybe_unused]] const T                                       a_explode,
+          [[maybe_unused]] const std::shared_ptr<const ExplodeTable<T>>& a_boxes,
+          const std::atomic<bool>*                                       a_cancel)
 {
   constexpr uint32_t Outside = 0xFFFFFFFFU;
 
@@ -880,6 +880,11 @@ public:
    * @brief A region's box, for the exploded view.
    */
   using ExplodeBox = RegionNeighborhoodDetail::Box<T>;
+
+  /**
+   * @brief The regions' boxes and the later regions overlapping each, for the exploded view.
+   */
+  using ExplodeTable = ViewerDetail::ExplodeTable<T>;
 
   /**
    * @brief What is picked, at a level of the expression.
@@ -3419,13 +3424,13 @@ public:
       next->m_outlining = hasRegionVisibility<S> && !outlinedBy.empty();
 
       // The outline is of the whole view as drawn, as a pick sees it: the viewer's shape, not a domain's own frame.
-      const S                                              host       = m_shape;
-      const S                                              device     = m_deviceShape;
-      const T                                              outExplode = m_explodeBoxes ? m_explode : T(0);
-      const std::shared_ptr<const std::vector<ExplodeBox>> outBoxes   = m_explodeBoxes;
-      const DeviceSelection                                groups     = m_deviceGroups;
-      const Camera<T>                                      view       = m_camera;
-      const bool                                           onDevice   = m_onDevice;
+      const S                                   host       = m_shape;
+      const S                                   device     = m_deviceShape;
+      const T                                   outExplode = m_explodeBoxes ? m_explode : T(0);
+      const std::shared_ptr<const ExplodeTable> outBoxes   = m_explodeBoxes;
+      const DeviceSelection                     groups     = m_deviceGroups;
+      const Camera<T>                           view       = m_camera;
+      const bool                                onDevice   = m_onDevice;
 
       next->m_thread =
         std::thread([next, framed, groups, view, onDevice, shown, alone, host, device, outExplode, outBoxes]() {
@@ -3717,7 +3722,7 @@ private:
     bool        m_own;
     T           m_explode = T(0);
 
-    std::shared_ptr<const std::vector<ExplodeBox>> m_boxes;
+    std::shared_ptr<const ExplodeTable> m_boxes;
   };
 
   /**
@@ -5185,8 +5190,9 @@ private:
     }
   }
 
-  // Each region's box, once: from the program (the expression's own boxes), or found on a grid of the shape's box, a
-  // region's cell centers grown by a cell and a half; a region no cell found (a thin one) gets an unbounded box, drawn
+  // Each region's box, once, and the later regions overlapping each (the table every exploded view is built from).
+  // The boxes are from the program (the expression's own boxes), or found on a grid of the shape's box, a region's
+  // cell centers grown by a cell and a half; a region no cell found (a thin one) gets an unbounded box, drawn
   // where it is. A region found by only a few cells may reach past its grid box (a thin plate at a slant): its surface
   // is then clipped in the exploded view; programs that have the expression give its boxes instead.
   auto
@@ -5200,7 +5206,8 @@ private:
       std::vector<ExplodeBox> given = m_hooks.m_regionBoxes ? m_hooks.m_regionBoxes() : std::vector<ExplodeBox>();
 
       if (!given.empty()) {
-        m_explodeBoxes = std::make_shared<const std::vector<ExplodeBox>>(std::move(given));
+        m_explodeBoxes = std::make_shared<const ExplodeTable>(
+          std::move(given), m_shape.getNumRegions(), m_shape.getTape().getInterfaceTolerance());
 
         return;
       }
@@ -5244,7 +5251,8 @@ private:
 
       boxes[0].m_some = false;
 
-      m_explodeBoxes = std::make_shared<const std::vector<ExplodeBox>>(std::move(boxes));
+      m_explodeBoxes =
+        std::make_shared<const ExplodeTable>(std::move(boxes), numRegions, m_shape.getTape().getInterfaceTolerance());
     }
   }
 
@@ -5601,17 +5609,17 @@ private:
   // Everything a render reads is passed by value, so that a background render never sees the camera or
   // the settings change under it.
   static auto
-  render(const S&                                              a_host,
-         const S&                                              a_device,
-         const ViewerDetail::DeviceSelection&                  a_deviceScheme,
-         const Settings<T>&                                    a_frame,
-         const Camera<T>                                       a_view,
-         const bool                                            a_onDevice,
-         Image&                                                a_image,
-         Background*                                           a_job,
-         const bool                                            a_asShown,
-         const T                                               a_explode,
-         const std::shared_ptr<const std::vector<ExplodeBox>>& a_boxes)
+  render(const S&                                   a_host,
+         const S&                                   a_device,
+         const ViewerDetail::DeviceSelection&       a_deviceScheme,
+         const Settings<T>&                         a_frame,
+         const Camera<T>                            a_view,
+         const bool                                 a_onDevice,
+         Image&                                     a_image,
+         Background*                                a_job,
+         const bool                                 a_asShown,
+         const T                                    a_explode,
+         const std::shared_ptr<const ExplodeTable>& a_boxes)
   {
     // On a device, the surface groups are read from their pool's mirror.
     Settings<T> frame = a_frame;
@@ -7280,10 +7288,10 @@ private:
   T m_explodeLast = T(0.5);
 
   /**
-   * @brief The regions' boxes, found when it is first turned on (from the program, or on a grid), shared with the
-   * frames rendering in the background.
+   * @brief The regions' boxes, found when it is first turned on (from the program, or on a grid), and the later regions
+   * overlapping each, shared with the frames rendering in the background.
    */
-  std::shared_ptr<const std::vector<ExplodeBox>> m_explodeBoxes;
+  std::shared_ptr<const ExplodeTable> m_explodeBoxes;
 
   /**
    * @brief Whether a factor is typed in the panel.

@@ -140,6 +140,27 @@ TEMPLATE_TEST_CASE("ExplodedView: a region moved out of another leaves its bore,
     moved, view.withVisible(2U, false), boxes, offsets);
 
   CHECK_THAT(jacketOnly.signedDistance(Vec3(T(3), T(0), T(0))), withinAbsT<T>(T(2), 1e-4));
+
+  // One table of boxes and overlaps, found once, serves every set of visible regions: the jacket keeps its bore with
+  // the core hidden, and the core alone is drawn where it moved to.
+  const Render::ViewerDetail::ExplodeTable<T> table(boxes, view.getNumRegions(), tape.getInterfaceTolerance());
+
+  CHECK(table.getNumLater(1U) == 1U);
+  CHECK(table.getLater()[table.getFirstLater(1U)] == 2U);
+  CHECK(table.getNumLater(2U) == 0U);
+
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> fromTable(moved, view, table, offsets);
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> boredOnly(
+    moved, view.withVisible(2U, false), table, offsets);
+  const Render::ViewerDetail::ExplodedView<RegionView<Tape>> coreOnly(
+    moved, view.withVisible(1U, false), table, offsets);
+
+  CHECK_THAT(fromTable.signedDistance(Vec3::zeros()), withinAbsT<T>(T(0.4), 1e-4));
+  CHECK_THAT(fromTable.signedDistance(Vec3(T(3), T(0), T(0))), withinAbsT<T>(T(-0.4), 1e-4));
+  CHECK_THAT(boredOnly.signedDistance(Vec3::zeros()), withinAbsT<T>(T(0.4), 1e-4));
+  CHECK_THAT(boredOnly.signedDistance(Vec3(T(0.7), T(0), T(0))), withinAbsT<T>(T(-0.3), 1e-4));
+  CHECK_THAT(coreOnly.signedDistance(Vec3(T(3), T(0), T(0))), withinAbsT<T>(T(-0.4), 1e-4));
+  CHECK_THAT(coreOnly.signedDistance(Vec3::zeros()), withinAbsT<T>(T(2.6), 1e-4));
 }
 
 TEMPLATE_TEST_CASE("ExplodedView: any number of regions, each moved, its value and its ray crossings exact",

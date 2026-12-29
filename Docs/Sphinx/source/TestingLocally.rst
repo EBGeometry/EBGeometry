@@ -640,8 +640,9 @@ Test coverage
      - The viewer's exploded view of regions: its value against the closed form of two moved balls and of eighty
        (more than any fixed limit), rays hitting them exactly, the region and the point moved back (the lower of two
        equal ones named), a nested region moved out leaving its bore (by value and along a ray), a hidden region not
-       drawn, an unbounded region staying while the others move around it, the regions' boxes from the expression,
-       and a device render against the host's.
+       drawn, one table of the regions' overlaps serving every set of visible regions, an unbounded region staying
+       while the others move around it, the regions' boxes from the expression, and a device render against the
+       host's.
    * - ``TestViewerCore``
      - The viewer without a window (``Render::Viewer``), driven by input events: a preview, then the refined frame;
        a drag orbiting the camera (as far on a high-DPI display), a middle drag panning, the wheel zooming; the
