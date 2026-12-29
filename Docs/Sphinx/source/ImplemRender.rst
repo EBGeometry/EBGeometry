@@ -5,9 +5,11 @@ The renderer
 
 The renderer is in `EBGeometry_Render.hpp <doxygen/html/EBGeometry__Render_8hpp.html>`__, the viewer without a
 window in `EBGeometry_ViewerCore.hpp <doxygen/html/EBGeometry__ViewerCore_8hpp.html>`__ and the window in
-`EBGeometry_Viewer.hpp <doxygen/html/EBGeometry__Viewer_8hpp.html>`__; ``EBGeometry.hpp`` includes all three. It draws any shape through the shape's own ray queries (see :ref:`Chap:ImplemRays`): the shaded
-view and the cost of finding hits use ``firstHit()``, the depth view and the cost of finding crossings
-``firstCrossing()``. :ref:`Chap:Rendering` describes what it draws, and :ref:`Chap:Viewer` the window.
+`EBGeometry_Viewer.hpp <doxygen/html/EBGeometry__Viewer_8hpp.html>`__; ``EBGeometry.hpp`` includes all three. The
+finishes of the physical view are in `EBGeometry_RenderFinish.hpp <doxygen/html/EBGeometry__RenderFinish_8hpp.html>`__,
+which the renderer includes. It draws any shape through the shape's own ray queries (see
+:ref:`Chap:ImplemRays`): the shaded view and the cost of finding hits use ``firstHit()``, the depth view and the cost
+of finding crossings ``firstCrossing()``. :ref:`Chap:Rendering` describes what it draws, and :ref:`Chap:Viewer` the window.
 
 .. contents:: On this page
    :local:
@@ -214,7 +216,9 @@ of the ``NumFinishes``; a finish is a plain value, so a named one can be changed
    settings.m_finishes[2].m_ior = T(1.46);
    settings.m_hasFinish[2]      = true;
 
-A key without a finish of its own takes ``m_finish``, by default a dielectric of medium roughness. ``clear`` and
+A key without a finish of its own takes ``m_finish``, by default a dielectric of medium roughness. A model names its
+finishes in its view block (``finish.NAME``, see :ref:`Sec:LanguageView`), and a viewer gives them to the keys
+through ``RegionNames::finishOf()``, as it gives colors. ``clear`` and
 ``frosted`` start at the index of glass, 1.5, and ``liquid`` at water's, 1.33. Some common indices:
 
 .. list-table::

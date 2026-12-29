@@ -1814,6 +1814,30 @@ TEMPLATE_TEST_CASE("RegionNames: regions by their materials, surfaces by their l
   CHECK(regions.colorOf(RegionColoring::Region, 2, color));
   CHECK(color[0] == 1.0);
   CHECK(color[1] == 0.0);
+
+  // Finishes by name, as colors: a region without one of its own takes its material's, and its own wins.
+  Render::Finish<double> metal;
+  Render::Finish<double> glass;
+
+  metal.m_metallic     = 1.0;
+  glass.m_transmission = 1.0;
+  glass.m_ior          = 1.46;
+
+  regions.setFinish("PTFE", metal);
+  regions.setFinish("core", glass);
+
+  Render::Finish<double> finish;
+
+  CHECK(regions.finishOf(RegionColoring::Material, 0, finish));
+  CHECK(finish.m_metallic == 1.0);
+  CHECK(regions.finishOf(RegionColoring::Region, 1, finish));
+  CHECK(finish.m_metallic == 1.0);
+  CHECK(finish.m_transmission == 0.0);
+  CHECK(regions.finishOf(RegionColoring::Region, 2, finish));
+  CHECK(finish.m_transmission == 1.0);
+  CHECK(finish.m_ior == 1.46);
+  CHECK(!regions.finishOf(RegionColoring::SurfaceGroup, 0, finish));
+  CHECK(!RegionNames().finishOf(RegionColoring::Region, 1, finish));
 }
 
 TEMPLATE_TEST_CASE("ExprIndex: checkLabels reports a label a union covers or an intersection cuts away",

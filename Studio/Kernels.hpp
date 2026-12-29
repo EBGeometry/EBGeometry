@@ -56,7 +56,7 @@ using Kernel8 = Frame<EBGeometry::Render::RenderDetail::PhysicalQuery<T, Explode
 
 // A kernel added here is also added to the #elif chain of Kernels.cpp and to the extern declarations of main.cpp.
 inline constexpr int Count              = 9;
-inline constexpr int CountWithoutViewer = 3;
+inline constexpr int CountWithoutViewer = 4;
 
 } // namespace StudioKernels
 

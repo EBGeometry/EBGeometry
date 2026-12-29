@@ -44,6 +44,7 @@ EBGEOMETRY_STUDIO_KERNEL_DIRECTIVE(extern, StudioKernels::Kernel8)
 #include <memory>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 #include <type_traits>
@@ -93,7 +94,17 @@ commands:
                                                    resolves the includes and the setup file into one text)
   params  MODEL [--json]                           the params, with their values and where they are written
   render  MODEL -o FILE [--size W H]               one frame, as the viewer opens, written as a PPM image (on
-                                                   the GPU in a GPU build)
+          [--mode VIEW] [--threads N]              the GPU in a GPU build); --mode shows it in another view:
+          [--section X Y Z NX NY NZ]               shaded, physical, xray, depth, cost_hit or cost_crossing
+          [--contours SPACING] [--see-through]     (what firstHit() or firstCrossing() of the object cost);
+          [--normals]                              --normals colors the surfaces by their normals;
+                                                   --threads renders on the host, on N threads, also in a GPU
+                                                   build (0: all; a cost view on 1 times each pixel alone);
+                                                   --section cuts the object with a plane through X Y Z,
+                                                   removing the side its normal NX NY NZ points to; --contours
+                                                   draws lines of equal distance on the cut, SPACING apart;
+                                                   --see-through shows the surfaces behind the cut through it
+                                                   (Shift + X in the window)
   view    MODEL [--explode F]                      the viewer (as ebgstudio MODEL); --explode opens it with
                                                    the regions moved apart by F (Ctrl + E in the window)
           [MODEL] --demo SCRIPT [--record FILE]    the window playing a scripted session (see Demo.hpp), recorded
@@ -120,6 +131,14 @@ struct Options
   uint32_t                 m_width      = 960;
   uint32_t                 m_height     = 960;
   double                   m_explode    = 0.0;
+  std::string              m_mode;
+  uint32_t                 m_threads    = 0;
+  bool                     m_section    = false;
+  double                   m_plane[6]   = {0, 0, 0, 0, 0, 1};
+  double                   m_contours   = 0.0;
+  bool                     m_seeThrough = false;
+  bool                     m_host       = false;
+  bool                     m_normals    = false;
   std::string              m_demo;
   std::string              m_record;
 };
@@ -137,6 +156,18 @@ Options
 parseArguments(const int a_argc, char** a_argv)
 {
   Options options;
+
+  // A number written whole, or -1 for anything else.
+  const auto numberOf = [](const std::string& a_text) {
+    try {
+      std::size_t  used = 0;
+      const double n    = std::stod(a_text, &used);
+
+      return (used == a_text.size()) ? n : -1.0;
+    } catch (const std::exception&) {
+      return -1.0;
+    }
+  };
 
   // No model: the window, on a new one.
   if (a_argc < 2) {
@@ -225,6 +256,69 @@ parseArguments(const int a_argc, char** a_argv)
         fail("--explode takes a factor from 0 to 10; got '" + text + "'");
       }
     }
+    else if (arg == "--mode") {
+      options.m_mode = value();
+
+      bool known = false;
+
+      for (const char* mode : {"shaded", "physical", "xray", "depth", "cost_hit", "cost_crossing"}) {
+        known = known || options.m_mode == mode;
+      }
+
+      if (!known) {
+        fail("--mode takes shaded, physical, xray, depth, cost_hit or cost_crossing; got '" + options.m_mode + "'");
+      }
+    }
+    else if (arg == "--threads") {
+      const std::string text = value();
+      const double      n    = numberOf(text);
+
+      if (!(n >= 0.0 && n <= 4096.0 && n == std::floor(n))) {
+        fail("--threads takes a number of threads, 0 (all) to 4096; got '" + text + "'");
+      }
+
+      options.m_threads = static_cast<uint32_t>(n);
+      options.m_host    = true;
+    }
+    else if (arg == "--contours") {
+      const std::string text = value();
+      const double      d    = numberOf(text);
+
+      if (!(d > 0.0 && std::isfinite(d))) {
+        fail("--contours takes a positive spacing; got '" + text + "'");
+      }
+
+      options.m_contours = d;
+    }
+    else if (arg == "--normals") {
+      options.m_normals = true;
+    }
+    else if (arg == "--see-through") {
+      options.m_seeThrough = true;
+    }
+    else if (arg == "--section") {
+      for (double& x : options.m_plane) {
+        const std::string text = value();
+
+        try {
+          std::size_t used = 0;
+
+          x = std::stod(text, &used);
+
+          if (used != text.size() || !std::isfinite(x)) {
+            throw std::invalid_argument(text);
+          }
+        } catch (const std::exception&) {
+          fail("--section takes a point and a normal, six numbers; got '" + text + "'");
+        }
+      }
+
+      if (options.m_plane[3] == 0.0 && options.m_plane[4] == 0.0 && options.m_plane[5] == 0.0) {
+        fail("--section takes a normal that is not zero");
+      }
+
+      options.m_section = true;
+    }
     else if (arg == "--demo") {
       options.m_demo = value();
     }
@@ -253,6 +347,15 @@ parseArguments(const int a_argc, char** a_argv)
     }
   }
 
+  if ((!options.m_mode.empty() || options.m_host || options.m_section || options.m_contours > 0.0 ||
+       options.m_seeThrough || options.m_normals) &&
+      options.m_command != "render") {
+    fail("--mode, --threads, --section, --contours, --see-through and --normals set what a render shows: they need the "
+         "render command");
+  }
+  if ((options.m_contours > 0.0 || options.m_seeThrough) && !options.m_section) {
+    fail("--contours and --see-through draw on the section plane: they need --section");
+  }
   if (!options.m_record.empty() && options.m_demo.empty()) {
     fail("--record records a demo: it needs --demo");
   }
@@ -809,6 +912,14 @@ viewOf(const Language::Model<T>&        a_model,
   }
 
   a_settings.m_floor = view.flag("floor", a_settings.m_floor);
+
+  // The view the model opens in, among those that show it rather than what tracing it costs.
+  if (view.has("mode")) {
+    const Render::ViewMode modes[] = {
+      Render::ViewMode::Shaded, Render::ViewMode::Physical, Render::ViewMode::XRay, Render::ViewMode::Depth};
+
+    a_settings.m_viewMode = modes[view.code("mode", {"shaded", "physical", "xray", "depth"})];
+  }
 }
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
@@ -945,7 +1056,30 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   if (!a_settings.m_floor) {
     text += ", floor = false";
   }
+  // The view shown, when it is one a model opens in (see viewOf()) other than the shaded one: a cost view, which no
+  // model opens in, is left out.
+  switch (a_settings.m_viewMode) {
+  case Render::ViewMode::Physical: {
+    text += ", mode = \"physical\"";
 
+    break;
+  }
+  case Render::ViewMode::XRay: {
+    text += ", mode = \"xray\"";
+
+    break;
+  }
+  case Render::ViewMode::Depth: {
+    text += ", mode = \"depth\"";
+
+    break;
+  }
+  default: {
+    break;
+  }
+  }
+
+  // The model's colors and finishes, as its view block gives them.
   const Language::Properties& view = a_model.view();
 
   for (const std::string& key : view.keys()) {
@@ -953,6 +1087,12 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
 
     if (key.rfind("color.", 0) == 0 && value->m_type == Language::Properties::Type::Vector) {
       text += ", " + key + " = " + vector(value->m_vector);
+    }
+    if (key.rfind("finish.", 0) == 0 && value->m_type == Language::Properties::Type::String) {
+      text += ", " + key + " = \"" + value->m_string + "\"";
+    }
+    if (key.rfind("finish.", 0) == 0 && value->m_type == Language::Properties::Type::Number) {
+      text += ", " + key + " = " + number(value->m_number);
     }
   }
 
@@ -980,7 +1120,49 @@ render(const Options& a_options, Pool& a_pool)
   settings.m_width  = a_options.m_width;
   settings.m_height = a_options.m_height;
 
-  // The names' colors, as the viewer gives them.
+  // The view asked for on the command line, over the view block's.
+  if (!a_options.m_mode.empty()) {
+    const std::pair<const char*, Render::ViewMode> modes[] = {{"shaded", Render::ViewMode::Shaded},
+                                                              {"physical", Render::ViewMode::Physical},
+                                                              {"xray", Render::ViewMode::XRay},
+                                                              {"depth", Render::ViewMode::Depth},
+                                                              {"cost_hit", Render::ViewMode::CostHit},
+                                                              {"cost_crossing", Render::ViewMode::CostCrossing}};
+
+    for (const auto& [name, mode] : modes) {
+      settings.m_viewMode = (a_options.m_mode == name) ? mode : settings.m_viewMode;
+    }
+  }
+
+  settings.m_threads = a_options.m_threads;
+
+  if (a_options.m_normals) {
+    settings.m_colorBy = Render::ColorBy::Normal;
+  }
+
+  // The section plane, and the lines of equal distance on the cut.
+  if (a_options.m_section) {
+    const double* plane = a_options.m_plane;
+
+    settings.m_section       = true;
+    settings.m_sectionPoint  = Vec3T<T>(T(plane[0]), T(plane[1]), T(plane[2]));
+    settings.m_sectionNormal = Vec3T<T>(T(plane[3]), T(plane[4]), T(plane[5]));
+    settings.m_sectionNormal = settings.m_sectionNormal / settings.m_sectionNormal.length();
+    settings.m_isoSpacing    = T(a_options.m_contours);
+
+    // See-through, as Shift + X makes them in the window: the cut face and the plane's fill at half opacity.
+    if (a_options.m_seeThrough) {
+      settings.m_cutOpacity  = T(0.5);
+      settings.m_sectionFill = Math::min(settings.m_sectionFill, T(0.5));
+    }
+  }
+
+  // A cost view times the queries a program calls on the object, its tape's own, as the viewer's does: not the view's
+  // tracing of regions, which costs more.
+  const bool cost =
+    settings.m_viewMode == Render::ViewMode::CostHit || settings.m_viewMode == Render::ViewMode::CostCrossing;
+
+  // The names' colors and finishes, as the viewer gives them.
   const RegionNames names = model.names();
 
   for (uint32_t i = 0; i < Render::Settings<T>::PrimitiveColors; i++) {
@@ -992,17 +1174,39 @@ render(const Options& a_options, Pool& a_pool)
     if (names.colorOf(RegionColoring::Material, i, color)) {
       settings.m_materialColors[i] = Vec3T<T>(T(color[0]), T(color[1]), T(color[2]));
     }
+
+    Render::Finish<double> finish;
+
+    if (names.finishOf(settings.m_regions.m_coloring, i, finish)) {
+      settings.m_finishes[i]  = Render::Finish<T>{T(finish.m_metallic),
+                                                  T(finish.m_roughness),
+                                                  T(finish.m_transmission),
+                                                  T(finish.m_ior),
+                                                  T(finish.m_wear),
+                                                  T(finish.m_brush),
+                                                  T(finish.m_abbe)};
+      settings.m_hasFinish[i] = true;
+    }
   }
 
   Render::Image image;
 
-  // On the device in a GPU build with a GPU: the pool mirrored, the regions viewed there.
-  if (GPU::enabled && GPU::deviceAvailable()) {
+  // On the device in a GPU build with a GPU, unless --threads asked for the host: the pool mirrored, viewed there. The
+  // device is not even asked for then, since starting it (its driver's threads) disturbs a cost view timed on the host.
+  if (GPU::enabled && !a_options.m_host && GPU::deviceAvailable()) {
     a_pool.freeze();
 
     const Pool device = Pool::mirror(a_pool, GPU::memoryResource());
 
-    Render::Renderer<T>(settings).renderOnDevice(regions.rebasedView(device), camera, image);
+    if (cost) {
+      Render::Renderer<T>(settings).renderOnDevice(tape.rebasedView(device), camera, image);
+    }
+    else {
+      Render::Renderer<T>(settings).renderOnDevice(regions.rebasedView(device), camera, image);
+    }
+  }
+  else if (cost) {
+    Render::Renderer<T>(settings).render(tape, camera, image);
   }
   else {
     Render::Renderer<T>(settings).render(regions, camera, image);
@@ -1464,14 +1668,16 @@ linearOf(const double a_display)
 }
 
 // Read a model, the main file's text given (the files it includes read from disk), into a pool of its own; throws
-// Language::Error. a_colors: names' colors (display RGB) over the view block's. a_before: the stamps of the files to
-// watch, taken before the read, so that a file saved while it is read reloads again.
+// Language::Error. a_colors: names' colors (display RGB) over the view block's; a_finishes: names' finishes over the
+// view block's. a_before: the stamps of the files to watch, taken before the read, so that a file saved while it is
+// read reloads again.
 std::unique_ptr<Loaded>
-load(const std::string&                                  a_path,
-     const std::string&                                  a_text,
-     const Language::Overrides&                          a_overrides,
-     const std::map<std::string, std::array<double, 3>>& a_colors,
-     const Stamps&                                       a_before)
+load(const std::string&                                   a_path,
+     const std::string&                                   a_text,
+     const Language::Overrides&                           a_overrides,
+     const std::map<std::string, std::array<double, 3>>&  a_colors,
+     const std::map<std::string, Render::Finish<double>>& a_finishes,
+     const Stamps&                                        a_before)
 {
   auto loaded = std::make_unique<Loaded>();
 
@@ -1504,6 +1710,10 @@ load(const std::string&                                  a_path,
 
   for (const auto& [name, color] : a_colors) {
     loaded->m_names.setColor(name, Vec3T<double>(linearOf(color[0]), linearOf(color[1]), linearOf(color[2])));
+  }
+
+  for (const auto& [name, finish] : a_finishes) {
+    loaded->m_names.setFinish(name, finish);
   }
 
   for (uint32_t d = 0; d < loaded->m_model->getNumDomains(); d++) {
@@ -1582,7 +1792,8 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
     std::unique_ptr<Loaded> loaded;
 
     try {
-      loaded = load(a_document.path(), a_document.text(), overrides(), session.m_liveColors, a_before);
+      loaded =
+        load(a_document.path(), a_document.text(), overrides(), session.m_liveColors, session.m_liveFinishes, a_before);
     } catch (...) {
       std::cout << (a_what != nullptr ? " failed" : "") << std::flush;
 
@@ -1832,6 +2043,35 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
     return "'" + a_name + "' has no color of its own in the view block";
   };
+
+  // A name's finish written into the main file's view block, as entries (see finishEntries()) in place of its own, or
+  // taken out of it.
+  const auto writeFinish = [&session, &writer](const std::string& a_name, const std::vector<std::string>& a_entries) {
+    const Studio::Document& document = session.m_document;
+
+    try {
+      const std::vector<Studio::Edit> edits = Studio::finishEdits(document.path(), document.text(), a_name, a_entries);
+
+      if (edits.empty()) {
+        return "'" + a_name + "' has no finish of its own in the view block";
+      }
+
+      return writer.write(edits) ? std::string() : writer.note();
+    } catch (const Language::Error& e) {
+      return e.diagnostics().front().str();
+    } catch (const std::runtime_error& e) {
+      return std::string(e.what());
+    }
+  };
+
+  // The named finish the model gives the name is kept as the one the fields are written over.
+  session.m_writeFinish = [writeFinish, &current](const std::string& a_name, const Render::Finish<double>& a_finish) {
+    const Language::Properties::Value* given = current->m_model->view().find("finish." + a_name);
+    const bool                         named = given != nullptr && given->m_type == Language::Properties::Type::String;
+
+    return writeFinish(a_name, Studio::finishEntries(a_name, a_finish, named ? given->m_string : std::string()));
+  };
+  session.m_clearFinish = [writeFinish](const std::string& a_name) { return writeFinish(a_name, {}); };
 
   // A change the window asks for, built into the text from the model as it was read (the edits of
   // EBGeometry_LanguageEdit.hpp), as one step undo takes back.
@@ -2420,6 +2660,7 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
 
       session.m_liveParams.clear();
       session.m_liveColors.clear();
+      session.m_liveFinishes.clear();
 
       // A build not yet read stays (the shown model leaves): only a build read in the same document is taken back.
       built = false;
@@ -2545,6 +2786,9 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   };
 
   auto viewBackground = backgroundOf(settings);
+
+  // The view the view block opened in last (mode): a reload switches to the block's only when it changed.
+  Render::ViewMode viewMode = settings.m_viewMode;
 
   std::cout << "ebgstudio: opening the viewer (it finds the model's pieces of surface first)" << std::endl;
 
@@ -2791,6 +3035,16 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
       }
 
       copyBackdrop(fresh, shown);
+      viewer.setSettings(shown);
+    }
+
+    // The view block's view (mode), when it changed in the file, or another file's model gives one.
+    if (viewRead && (fresh.m_viewMode != viewMode || (another && current->m_model->view().has("mode")))) {
+      Render::Settings<T> shown = viewer.settings();
+
+      viewMode         = fresh.m_viewMode;
+      shown.m_viewMode = fresh.m_viewMode;
+
       viewer.setSettings(shown);
     }
   }

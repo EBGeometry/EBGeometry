@@ -78,6 +78,7 @@
 #include "Source/EBGeometry_RegionNeighborhood.hpp"
 #include "Source/EBGeometry_RegionView.hpp"
 #include "Source/EBGeometry_Render.hpp"
+#include "Source/EBGeometry_RenderFinish.hpp"
 #include "Source/EBGeometry_SFC.hpp"
 #include "Source/EBGeometry_SIMD.hpp"
 #include "Source/EBGeometry_Soup.hpp"

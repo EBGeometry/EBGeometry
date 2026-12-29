@@ -663,6 +663,148 @@ colorEditor(float a_color[3])
   return changed;
 }
 
+// The name a region is given in the model, as the view block's keys take it (color.NAME, finish.NAME): its name as the
+// viewer shows it, without its material; "" for a region without one, shown as "region N" (no name of the language
+// holds a space).
+inline std::string
+regionKey(const EBGeometry::RegionNames& a_names, const uint32_t a_region)
+{
+  std::string    shown    = a_names.region(a_region, false);
+  const uint32_t material = a_names.materialOf(a_region);
+
+  if (material != EBGeometry::RegionNames::None) {
+    const std::string suffix = " (" + a_names.material(material, false) + ")";
+
+    if (shown.size() >= suffix.size() && shown.compare(shown.size() - suffix.size(), suffix.size(), suffix) == 0) {
+      shown.erase(shown.size() - suffix.size());
+    }
+  }
+
+  return shown.find(' ') == std::string::npos ? shown : std::string();
+}
+
+// What the finish editor did: nothing, a field adjusted (shown live, written when done), a named finish chosen, or the
+// finish of its own taken out (both written at once).
+enum class FinishChange
+{
+  None,
+  Adjusted,
+  Named,
+  Cleared
+};
+
+// Whether two finishes are the same, field by field.
+inline bool
+sameFinish(const EBGeometry::Render::Finish<double>& a_a, const EBGeometry::Render::Finish<double>& a_b)
+{
+  const double a[] = {
+    a_a.m_metallic, a_a.m_roughness, a_a.m_transmission, a_a.m_ior, a_a.m_wear, a_a.m_brush, a_a.m_abbe};
+  const double b[] = {
+    a_b.m_metallic, a_b.m_roughness, a_b.m_transmission, a_b.m_ior, a_b.m_wear, a_b.m_brush, a_b.m_abbe};
+
+  for (size_t f = 0; f < 7; f++) {
+    if (std::abs(a[f] - b[f]) > 1e-6) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+// A finish for the physical view: one of the named finishes, or none of its own (a_none names what it then takes), and
+// its fields adjusted; the index of refraction, with common ones to pick, and the dispersion only for a solid that
+// lets light through. a_has: whether it has a finish of its own (a_finish is otherwise the one it takes).
+inline FinishChange
+finishEditor(EBGeometry::Render::Finish<double>& a_finish, const bool a_has, const char* a_none)
+{
+  namespace Render = EBGeometry::Render;
+
+  // The named finish it is, or "adjusted".
+  std::string shown = a_has ? "adjusted" : a_none;
+
+  for (uint32_t k = 0; k < Render::NumFinishes && a_has; k++) {
+    Render::Finish<double> named;
+
+    (void)Render::finishByName(Render::finishName(k), named);
+
+    if (sameFinish(named, a_finish)) {
+      shown = Render::finishName(k);
+    }
+  }
+
+  FinishChange change = FinishChange::None;
+
+  // Tall enough for every finish at once.
+  if (ImGui::BeginCombo("Finish", shown.c_str(), ImGuiComboFlags_HeightLargest)) {
+    if (ImGui::Selectable(a_none, !a_has)) {
+      change = FinishChange::Cleared;
+    }
+
+    for (uint32_t k = 0; k < Render::NumFinishes; k++) {
+      if (ImGui::Selectable(Render::finishName(k), shown == Render::finishName(k))) {
+        (void)Render::finishByName(Render::finishName(k), a_finish);
+
+        change = FinishChange::Named;
+      }
+    }
+
+    ImGui::EndCombo();
+  }
+
+  if (change != FinishChange::None) {
+    return change;
+  }
+
+  const auto slider =
+    [&change](const char* a_label, double& a_field, const float a_lo, const float a_hi, const char* a_format) {
+      float value = float(a_field);
+
+      if (ImGui::SliderFloat(a_label, &value, a_lo, a_hi, a_format)) {
+        a_field = double(value);
+        change  = FinishChange::Adjusted;
+      }
+    };
+
+  slider("Metallic", a_finish.m_metallic, 0.0F, 1.0F, "%.2f");
+  slider("Roughness", a_finish.m_roughness, 0.0F, 1.0F, "%.2f");
+  slider("Transmission", a_finish.m_transmission, 0.0F, 1.0F, "%.2f");
+  slider("Wear", a_finish.m_wear, 0.0F, 1.0F, "%.2f");
+  slider("Brushed", a_finish.m_brush, 0.0F, 1.0F, "%.2f");
+
+  if (a_finish.m_transmission > 0.0) {
+    slider("Index", a_finish.m_ior, 1.0F, 2.5F, "%.3f");
+
+    // Common indices of refraction, as the user guide lists them.
+    const char* materials[] = {"Ice", "Water", "Fused silica", "Oil", "Acrylic", "Window glass", "Sapphire", "Diamond"};
+    const double indices[]  = {1.31, 1.33, 1.46, 1.47, 1.49, 1.52, 1.77, 2.42};
+
+    if (ImGui::BeginCombo("Index of", "...")) {
+      for (size_t m = 0; m < sizeof(indices) / sizeof(indices[0]); m++) {
+        char label[48];
+
+        std::snprintf(label, sizeof(label), "%s (%.2f)", materials[m], indices[m]);
+
+        if (ImGui::Selectable(label, std::abs(a_finish.m_ior - indices[m]) < 1e-6)) {
+          a_finish.m_ior = indices[m];
+          change         = FinishChange::Adjusted;
+        }
+      }
+
+      ImGui::EndCombo();
+    }
+
+    slider("Abbe number", a_finish.m_abbe, 0.0F, 100.0F, a_finish.m_abbe > 0.0 ? "%.0f" : "none");
+
+    if (ImGui::IsItemHovered()) {
+      ImGui::SetTooltip(
+        "How much it disperses light: crown glass about 58, flint glass about 30, 0 for none. The colors "
+        "separate with several rays per pixel.");
+    }
+  }
+
+  return change;
+}
+
 // A small button, on the same line, that puts a setting back to its default: drawn (a circular arrow) only while the
 // setting differs from it, so that it also shows what was changed. True when pressed.
 inline bool
@@ -799,12 +941,23 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 
   bool changed = false;
 
-  // The views, in ViewMode's order.
-  int view = static_cast<int>(settings.m_viewMode);
+  // The views, in the menu's order: the two lit views first, then the others.
+  static const Render::ViewMode views[] = {Render::ViewMode::Shaded,
+                                           Render::ViewMode::Physical,
+                                           Render::ViewMode::Depth,
+                                           Render::ViewMode::XRay,
+                                           Render::ViewMode::CostHit,
+                                           Render::ViewMode::CostCrossing};
+
+  int view = 0;
+
+  for (int k = 0; k < 6; k++) {
+    view = (views[k] == settings.m_viewMode) ? k : view;
+  }
 
   if (PanelsDetail::combo(
-        "View", view, {"Shaded", "Depth", "X-ray", "Cost of firstHit()", "Cost of firstCrossing()", "Physical"})) {
-    settings.m_viewMode = static_cast<Render::ViewMode>(view);
+        "View", view, {"Shaded", "Physical", "Depth", "X-ray", "Cost of firstHit()", "Cost of firstCrossing()"})) {
+    settings.m_viewMode = views[view];
     changed             = true;
   }
 
@@ -1427,7 +1580,7 @@ regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
       const bool     ofRegion = material == RegionNames::None ||
                             (names.colorOf(RegionColoring::Region, k, own) &&
                              !(names.colorOf(RegionColoring::Material, material, ofMaterial) && own == ofMaterial));
-      const std::string name = ofRegion ? names.region(k) : names.material(material, false);
+      const std::string name = ofRegion ? PanelsDetail::regionKey(names, k) : names.material(material, false);
       const auto        live = a_session.m_liveColors.find(name);
 
       float swatch[3];
@@ -1448,32 +1601,109 @@ regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
       if (ImGui::BeginPopup("color")) {
         editing = key;
 
-        ImGui::Text("%s %s", ofRegion ? "Region" : "Material", name.c_str());
+        ImGui::Text(
+          "%s %s", ofRegion ? "Region" : "Material", ofRegion ? names.region(k, false).c_str() : name.c_str());
 
-        if (PanelsDetail::colorEditor(swatch)) {
-          a_session.m_liveColors[name] = {double(swatch[0]), double(swatch[1]), double(swatch[2])};
-          a_session.m_live++;
+        // A region without a name of its own has no key to give a color or a finish in the view block.
+        if (name.empty()) {
+          ImGui::TextWrapped(
+            "Name the region in the model (region NAME = ...) to give it a color or a finish of its own.");
         }
+        else {
 
-        // A color the view block gives it, taken out: the region falls back to its material's, a material to the
-        // palette's.
-        Vec3T<double> given;
+          if (PanelsDetail::colorEditor(swatch)) {
+            a_session.m_liveColors[name] = {double(swatch[0]), double(swatch[1]), double(swatch[2])};
+            a_session.m_live++;
+          }
 
-        const bool written = ofRegion ? names.colorOf(RegionColoring::Region, k, given)
-                                      : names.colorOf(RegionColoring::Material, material, given);
+          // A color the view block gives it, taken out: the region falls back to its material's, a material to the
+          // palette's.
+          Vec3T<double> given;
 
-        if (written && ImGui::Button(ofRegion ? "Back to its material's color" : "Back to the palette's color")) {
-          const std::string error = a_session.m_clearColor ? a_session.m_clearColor(name) : std::string();
+          const bool written = ofRegion ? names.colorOf(RegionColoring::Region, k, given)
+                                        : names.colorOf(RegionColoring::Material, material, given);
 
-          a_session.m_liveColors.erase(name);
-          a_session.m_live++;
-          editing.clear();
+          if (written && ImGui::Button(ofRegion ? "Back to its material's color" : "Back to the palette's color")) {
+            const std::string error = a_session.m_clearColor ? a_session.m_clearColor(name) : std::string();
+
+            a_session.m_liveColors.erase(name);
+            a_session.m_live++;
+            editing.clear();
+
+            if (!error.empty()) {
+              a_note = error;
+            }
+
+            ImGui::CloseCurrentPopup();
+          }
+
+          // Its finish in the physical view: a named one written at once, its fields shown live while dragged and
+          // written when the popup closes; a region without one of its own takes its material's.
+          ImGui::SeparatorText("Finish, in the physical view");
+
+          // A region has a finish of its own only where it differs from its material's, as its color.
+          Render::Finish<double> finish;
+          Render::Finish<double> materialFinish;
+
+          const bool takesMaterial = ofRegion && material != RegionNames::None;
+          const bool materialHas =
+            material != RegionNames::None && names.finishOf(RegionColoring::Material, material, materialFinish);
+
+          bool ownFinish = false;
+
+          if (ofRegion) {
+            ownFinish = names.finishOf(RegionColoring::Region, k, finish) &&
+                        !(materialHas && PanelsDetail::sameFinish(materialFinish, finish));
+          }
+          else {
+            ownFinish = materialHas;
+            finish    = materialFinish;
+          }
+
+          const auto liveFinish = a_session.m_liveFinishes.find(name);
+
+          if (liveFinish != a_session.m_liveFinishes.end()) {
+            finish = liveFinish->second;
+          }
+
+          const PanelsDetail::FinishChange change =
+            PanelsDetail::finishEditor(finish,
+                                       ownFinish || liveFinish != a_session.m_liveFinishes.end(),
+                                       takesMaterial ? "its material's" : "default");
+
+          std::string error;
+
+          switch (change) {
+          case PanelsDetail::FinishChange::Adjusted: {
+            a_session.m_liveFinishes[name] = finish;
+            a_session.m_live++;
+
+            break;
+          }
+          case PanelsDetail::FinishChange::Named: {
+            error = a_session.m_writeFinish ? a_session.m_writeFinish(name, finish) : std::string();
+
+            a_session.m_liveFinishes.erase(name);
+            a_session.m_live++;
+
+            break;
+          }
+          case PanelsDetail::FinishChange::Cleared: {
+            error = (ownFinish && a_session.m_clearFinish) ? a_session.m_clearFinish(name) : std::string();
+
+            a_session.m_liveFinishes.erase(name);
+            a_session.m_live++;
+
+            break;
+          }
+          default: {
+            break;
+          }
+          }
 
           if (!error.empty()) {
             a_note = error;
           }
-
-          ImGui::CloseCurrentPopup();
         }
 
         ImGui::EndPopup();
@@ -1489,6 +1719,22 @@ regionsPane(EBGeometry::Render::Viewer<S>&       a_viewer,
           const std::string error = a_session.m_writeColor ? a_session.m_writeColor(name, written) : std::string();
 
           a_session.m_liveColors.erase(name);
+          a_session.m_live++;
+
+          if (!error.empty()) {
+            a_note = error;
+          }
+        }
+
+        // The finish's fields as adjusted, written.
+        const auto adjusted = a_session.m_liveFinishes.find(name);
+
+        if (adjusted != a_session.m_liveFinishes.end()) {
+          const Render::Finish<double> written = adjusted->second;
+
+          const std::string error = a_session.m_writeFinish ? a_session.m_writeFinish(name, written) : std::string();
+
+          a_session.m_liveFinishes.erase(name);
           a_session.m_live++;
 
           if (!error.empty()) {

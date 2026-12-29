@@ -145,6 +145,19 @@ The view block
        surface group's, used when the viewer colors by that kind of name; colored by region, a region without
        one takes its material's (given, or the palette's), and a name without one otherwise takes the built-in
        palette's
+   * - ``finish.NAME = "FINISH"``
+     - how a name's surfaces take the light in the physical view, one of the named finishes:
+       ``polished_metal``, ``metal``, ``brushed_metal``, ``worn_metal``, ``rough_metal``, ``glossy``, ``satin``,
+       ``matte``, ``rubber``, ``weathered``, ``clear``, ``frosted`` or ``liquid`` (see :ref:`Chap:ImplemRender`);
+       given to the same names as colors, and colored by region, a region without one takes its material's. A
+       name without one takes the default finish, a dielectric of medium roughness.
+   * - ``finish.NAME.FIELD = x``
+     - one field of a name's finish, over its named finish or over the default one: ``metallic``,
+       ``roughness``, ``transmission`` and ``wear`` and ``brush`` from 0 to 1, ``ior`` (the index of refraction,
+       1.5 for glass, 1.33 for water) and ``abbe`` (the Abbe number of its dispersion, 0 for none)
+   * - ``mode = "NAME"``
+     - the view a viewer opens the model in: ``shaded`` (the default), ``physical`` (lit by the finishes),
+       ``xray`` or ``depth``
 
 Limits
 ------
@@ -180,7 +193,10 @@ The warnings:
 * ``surfaces(name)`` of a value the object does not use (it selects nothing);
 * a key in the view block that a viewer does not read, pointing to the key meant (``red.color`` to
   ``color.red``);
-* a color in the view block for a name nothing in the model has (``color.blue`` with only a ``blu``).
+* a color or a finish in the view block for a name nothing in the model has (``color.blue`` with only a
+  ``blu``);
+* a finish or a field of one that does not exist (``finish.red = "metl"``, ``finish.red.iorr``), or a value of the
+  wrong kind (a finish's name not in quotes, a field that is not a number).
 
 Common errors, as a reader words them:
 

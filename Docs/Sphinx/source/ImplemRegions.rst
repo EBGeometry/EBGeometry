@@ -331,7 +331,8 @@ Names for a viewer
 `RegionNames <doxygen/html/classEBGeometry_1_1RegionNames.html>`__ holds the names a viewer shows: the
 regions, materials and labels of an index, the surfaces named as a program likes ("cylinder, model.ebg:6"),
 and the domains, registered with ``addDomain("electrostatics", setup)`` with their subdomains' and surface
-groups' names (``setSubdomain()``, ``setSurfaceGroup()``), and colors given to names (``setColor()``). A
+groups' names (``setSubdomain()``, ``setSurfaceGroup()``), and colors and finishes given to names
+(``setColor()``, ``setFinish()``; the finishes for the physical view of :ref:`Chap:ImplemRender`). A
 `RegionView <doxygen/html/classEBGeometry_1_1RegionView.html>`__ of a tape is the shape the renderer draws
 for an object of regions: it shows some regions and hides or sees through others, as its
 ``RegionSettings`` say. :ref:`Chap:ImplemRender` and :ref:`Chap:Viewer` describe how they are drawn and

@@ -35,6 +35,7 @@
 #include <map>
 #include <optional>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -1986,6 +1987,229 @@ defaultArgument(const Language::BuiltinSpec& a_spec,
   }
 
   return "";
+}
+
+// A finish as view block entries for a name: a named finish and the fields that differ from it; none for the default
+// finish itself. The named finish is the one it is, if it is one; else a_base when that is one (the one the view block
+// gives the name, so that a finish adjusted keeps the name it was chosen by); else the one closest to it (the fewest
+// fields apart; none when the default finish is as close).
+inline std::vector<std::string>
+finishEntries(const std::string&                        a_name,
+              const EBGeometry::Render::Finish<double>& a_finish,
+              const std::string&                        a_base = std::string())
+{
+  const std::vector<std::string>& fields = EBGeometry::Language::LanguageDetail::finishFields();
+
+  const auto valuesOf = [](const EBGeometry::Render::Finish<double>& a_f) {
+    return std::array<double, 7>{
+      a_f.m_metallic, a_f.m_roughness, a_f.m_transmission, a_f.m_ior, a_f.m_wear, a_f.m_brush, a_f.m_abbe};
+  };
+  const auto apart = [](const std::array<double, 7>& a_a, const std::array<double, 7>& a_b, const size_t a_f) {
+    return std::abs(a_a[a_f] - a_b[a_f]) > 1e-6;
+  };
+
+  const std::array<double, 7> wanted = valuesOf(a_finish);
+
+  const auto distance = [&](const std::array<double, 7>& a_base) {
+    size_t count = 0;
+
+    for (size_t f = 0; f < wanted.size(); f++) {
+      count += apart(wanted, a_base, f) ? 1U : 0U;
+    }
+
+    return count;
+  };
+
+  std::array<double, 7> base  = valuesOf(EBGeometry::Render::Finish<double>());
+  size_t                least = distance(base);
+  std::string           named;
+
+  // A named finish it is, exactly; else a_base.
+  for (uint32_t k = 0; k < EBGeometry::Render::NumFinishes && named.empty(); k++) {
+    EBGeometry::Render::Finish<double> finish;
+
+    (void)EBGeometry::Render::finishByName(EBGeometry::Render::finishName(k), finish);
+
+    if (distance(valuesOf(finish)) == 0U) {
+      least = 0;
+      base  = valuesOf(finish);
+      named = EBGeometry::Render::finishName(k);
+    }
+  }
+
+  EBGeometry::Render::Finish<double> given;
+
+  if (named.empty() && EBGeometry::Render::finishByName(a_base, given)) {
+    least = 0;
+    base  = valuesOf(given);
+    named = a_base;
+  }
+
+  for (uint32_t k = 0; k < EBGeometry::Render::NumFinishes && named.empty(); k++) {
+    EBGeometry::Render::Finish<double> finish;
+
+    (void)EBGeometry::Render::finishByName(EBGeometry::Render::finishName(k), finish);
+
+    if (distance(valuesOf(finish)) < least) {
+      least = distance(valuesOf(finish));
+      base  = valuesOf(finish);
+      named = EBGeometry::Render::finishName(k);
+    }
+  }
+
+  std::vector<std::string> entries;
+
+  if (!named.empty()) {
+    entries.push_back("finish." + a_name + " = \"" + named + "\"");
+  }
+
+  for (size_t f = 0; f < wanted.size(); f++) {
+    if (apart(wanted, base, f)) {
+      char value[32];
+
+      std::snprintf(value, sizeof(value), "%.4g", wanted[f]);
+
+      entries.push_back("finish." + a_name + "." + fields[f] + " = " + value);
+    }
+  }
+
+  return entries;
+}
+
+// The edits that put entries in place of a name's finish entries in a view block's text (finish.NAME and
+// finish.NAME.FIELD; none: taken out): the first entry replaced by them all and the others taken out with a comma
+// beside them, or the entries added after the block's last (and the block made, when there is none). A trailing comma
+// reads, so an entry taken out with the comma after it leaves the block whole. Throws EBGeometry::Language::Error for a
+// text that does not read, and std::runtime_error for a view block without braces.
+inline std::vector<Edit>
+finishEdits(const std::string&              a_path,
+            const std::string&              a_text,
+            const std::string&              a_name,
+            const std::vector<std::string>& a_entries)
+{
+  const EBGeometry::Language::Syntax::File file = EBGeometry::Language::Syntax::parse(a_text, a_path);
+
+  const EBGeometry::Language::Syntax::Statement* view = nullptr;
+
+  for (const EBGeometry::Language::Syntax::Statement& statement : file.m_statements) {
+    view = (statement.m_kind == EBGeometry::Language::Syntax::StatementKind::View) ? &statement : view;
+  }
+
+  std::string joined;
+
+  for (const std::string& entry : a_entries) {
+    joined += (joined.empty() ? "" : ", ") + entry;
+  }
+
+  if (view == nullptr) {
+    if (joined.empty()) {
+      return {};
+    }
+
+    const bool newline = !a_text.empty() && a_text.back() != '\n';
+
+    return {Edit{a_path,
+                 uint32_t(a_text.size()),
+                 uint32_t(a_text.size()),
+                 std::string(newline ? "\n" : "") + "\nview { " + joined + " }\n"}};
+  }
+
+  const auto&       entries = view->m_properties.m_entries;
+  const std::string key     = "finish." + a_name;
+
+  std::vector<size_t> own;
+
+  for (size_t i = 0; i < entries.size(); i++) {
+    if (entries[i].m_key == key || entries[i].m_key.rfind(key + ".", 0) == 0) {
+      own.push_back(i);
+    }
+  }
+
+  std::vector<Edit> edits;
+
+  // The first of its entries replaced by them all; the others taken out below.
+  size_t first = 0;
+
+  if (!own.empty() && !joined.empty()) {
+    edits.push_back(Edit{a_path, entries[own[0]].m_keySpan.m_begin, entries[own[0]].m_value.m_span.m_end, joined});
+
+    first = 1;
+  }
+
+  // Each other entry taken out with the comma right after it, and with its line when it is alone on one; what lies
+  // between the entries (a comment) is kept. A comma left before the closing brace reads.
+  std::vector<std::pair<uint32_t, uint32_t>> cuts;
+
+  const auto blank = [&a_text](const uint32_t a_at) { return a_text[a_at] == ' ' || a_text[a_at] == '\t'; };
+
+  for (size_t j = first; j < own.size(); j++) {
+    const size_t i = own[j];
+
+    uint32_t begin = entries[i].m_keySpan.m_begin;
+    uint32_t end   = entries[i].m_value.m_span.m_end;
+
+    while (end < a_text.size() && blank(end)) {
+      end++;
+    }
+
+    if (end < a_text.size() && a_text[end] == ',') {
+      end++;
+
+      while (end < a_text.size() && blank(end)) {
+        end++;
+      }
+    }
+
+    uint32_t lineStart = begin;
+
+    while (lineStart > 0 && blank(lineStart - 1)) {
+      lineStart--;
+    }
+
+    if ((lineStart == 0 || a_text[lineStart - 1] == '\n') && end < a_text.size() && a_text[end] == '\n') {
+      begin = lineStart;
+      end++;
+    }
+
+    cuts.emplace_back(begin, end);
+  }
+
+  std::sort(cuts.begin(), cuts.end());
+
+  std::vector<std::pair<uint32_t, uint32_t>> merged;
+
+  for (const auto& cut : cuts) {
+    if (!merged.empty() && cut.first <= merged.back().second) {
+      merged.back().second = std::max(merged.back().second, cut.second);
+    }
+    else {
+      merged.push_back(cut);
+    }
+  }
+
+  for (const auto& [begin, end] : merged) {
+    edits.push_back(Edit{a_path, begin, end, ""});
+  }
+
+  // None of its own: added after the block's last entry, or inside its braces.
+  if (own.empty() && !joined.empty()) {
+    if (!entries.empty()) {
+      const uint32_t end = entries.back().m_value.m_span.m_end;
+
+      edits.push_back(Edit{a_path, end, end, ", " + joined});
+    }
+    else {
+      const uint32_t brace = uint32_t(a_text.find('{', view->m_properties.m_span.m_begin));
+
+      if (brace == uint32_t(std::string::npos) || brace >= view->m_properties.m_span.m_end) {
+        throw std::runtime_error("the view block has no braces to add the finish in");
+      }
+
+      edits.push_back(Edit{a_path, brace + 1U, brace + 1U, " " + joined + " "});
+    }
+  }
+
+  return edits;
 }
 
 } // namespace Studio

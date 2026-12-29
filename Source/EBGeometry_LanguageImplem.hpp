@@ -640,6 +640,63 @@ using Kind = ArgKind;
  */
 using Spec = ArgSpec;
 
+/**
+ * @brief The fields of a finish a view block sets one by one (finish.NAME.FIELD), as Render::Finish names them.
+ * @return The fields' names.
+ */
+inline const std::vector<std::string>&
+finishFields()
+{
+  static const std::vector<std::string> fields{"metallic", "roughness", "transmission", "ior", "wear", "brush", "abbe"};
+
+  return fields;
+}
+
+/**
+ * @brief Set one field of a finish by its name (see finishFields()).
+ * @param[in,out] a_finish The finish.
+ * @param[in]     a_field  The field's name.
+ * @param[in]     a_value  Its value.
+ * @return Whether the name is a field's.
+ */
+inline bool
+setFinishField(Render::Finish<double>& a_finish, const std::string_view a_field, const double a_value)
+{
+  double* const fields[] = {&a_finish.m_metallic,
+                            &a_finish.m_roughness,
+                            &a_finish.m_transmission,
+                            &a_finish.m_ior,
+                            &a_finish.m_wear,
+                            &a_finish.m_brush,
+                            &a_finish.m_abbe};
+
+  for (size_t f = 0; f < finishFields().size(); f++) {
+    if (a_field == finishFields()[f]) {
+      *fields[f] = a_value;
+
+      return true;
+    }
+  }
+
+  return false;
+}
+
+/**
+ * @brief A view block's finish key split into the name it is for and the field it sets: finish.NAME names a finish,
+ * finish.NAME.FIELD sets one field. Names hold no dots, so the field is what follows the name's dot.
+ * @param[in]  a_key   The key, without "finish.".
+ * @param[out] a_name  The name.
+ * @param[out] a_field The field, empty for finish.NAME.
+ */
+inline void
+splitFinishKey(const std::string& a_key, std::string& a_name, std::string& a_field)
+{
+  const size_t dot = a_key.find('.');
+
+  a_name  = a_key.substr(0, dot);
+  a_field = (dot == std::string::npos) ? std::string() : a_key.substr(dot + 1);
+}
+
 } // namespace LanguageDetail
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1085,6 +1142,44 @@ Model<T>::namesFor(const ExprIndex<T>&                                          
     if (key.rfind("color.", 0) == 0 && value->m_type == Properties::Type::Vector) {
       names.setColor(key.substr(6), value->m_vector);
     }
+  }
+
+  // The finishes: finish.NAME a named one, finish.NAME.FIELD a field set over it, or over the default finish for a
+  // name without one. What is not a finish or a field is passed over here and warned about by checkView().
+  std::map<std::string, Render::Finish<double>> finishes;
+
+  for (const bool fields : {false, true}) {
+    for (const std::string& key : m_view.keys()) {
+      if (key.rfind("finish.", 0) != 0) {
+        continue;
+      }
+
+      const Properties::Value* value = m_view.find(key);
+
+      std::string name;
+      std::string field;
+
+      LanguageDetail::splitFinishKey(key.substr(7), name, field);
+
+      if (!fields && field.empty() && value->m_type == Properties::Type::String) {
+        Render::Finish<double> finish;
+
+        if (Render::finishByName(value->m_string, finish)) {
+          finishes[name] = finish;
+        }
+      }
+      if (fields && !field.empty() && value->m_type == Properties::Type::Number) {
+        Render::Finish<double> finish = finishes.count(name) != 0 ? finishes[name] : Render::Finish<double>();
+
+        if (LanguageDetail::setFinishField(finish, field, value->m_number)) {
+          finishes[name] = finish;
+        }
+      }
+    }
+  }
+
+  for (const auto& [name, finish] : finishes) {
+    names.setFinish(name, finish);
   }
 
   return names;
@@ -5079,8 +5174,8 @@ private:
   }
 
   /**
-   * @brief Warn about what a viewer would pass over in the view block: a key it does not read, and a color for a name
-   * nothing in the model has.
+   * @brief Warn about what a viewer would pass over in the view block: a key it does not read, a color or a finish for
+   * a name nothing in the model has, and a finish or a field of one that does not exist (checkFinish()).
    * @details A viewer reads the keys below and ignores the rest, so a misspelled key would change nothing without a
    * word; warnings, since programs reading the model ignore the block. A key of the form NAME.color, or with "color"
    * misspelled before or after the dot, is pointed to color.NAME.
@@ -5102,6 +5197,7 @@ private:
                                                "cloud_cover",
                                                "floor",
                                                "floor_style",
+                                               "mode",
                                                "units"};
 
     const ExprIndex<T>& index = *m_model.m_index;
@@ -5143,6 +5239,29 @@ private:
         continue;
       }
 
+      if (key.rfind("finish.", 0) == 0) {
+        this->checkFinish(key, names);
+
+        continue;
+      }
+
+      // The view a model opens in: one of those that show it.
+      if (key == "mode") {
+        static const std::vector<std::string> modes{"shaded", "physical", "xray", "depth"};
+
+        const Properties::Value& value = *view.find(key);
+
+        if (value.m_type != Properties::Type::String ||
+            std::find(modes.begin(), modes.end(), value.m_string) == modes.end()) {
+          this->warning(where,
+                        "view: mode is \"shaded\", \"physical\", \"xray\" or \"depth\"" +
+                          (value.m_type == Properties::Type::String ? LanguageDetail::suggest(value.m_string, modes)
+                                                                    : std::string()));
+        }
+
+        continue;
+      }
+
       if (std::find(keys.begin(), keys.end(), key) != keys.end()) {
         continue;
       }
@@ -5171,7 +5290,64 @@ private:
       }
 
       this->warning(where,
-                    "view: '" + key + "' is no view key" + LanguageDetail::suggest(key, keys) + ", or color.NAME");
+                    "view: '" + key + "' is no view key" + LanguageDetail::suggest(key, keys) +
+                      ", or color.NAME, finish.NAME or finish.NAME.FIELD");
+    }
+  }
+
+  /**
+   * @brief Warn about a finish key of the view block a viewer would pass over: one for a name nothing in the model
+   * has, a finish or a field that does not exist, or a value of the wrong kind.
+   * @param[in] a_key   The key, finish.NAME or finish.NAME.FIELD.
+   * @param[in] a_names Every name a finish may be given to.
+   */
+  void
+  checkFinish(const std::string& a_key, const std::vector<std::string>& a_names)
+  {
+    const Properties::Value& value = *m_model.m_view.find(a_key);
+
+    std::string name;
+    std::string field;
+
+    LanguageDetail::splitFinishKey(a_key.substr(7), name, field);
+
+    if (std::find(a_names.begin(), a_names.end(), name) == a_names.end()) {
+      this->warning(value.m_span,
+                    "view: '" + a_key +
+                      "' finishes nothing: no region, material, surface label or surface group is named '" + name +
+                      "'" + LanguageDetail::suggest(name, a_names));
+    }
+
+    if (field.empty()) {
+      std::vector<std::string> finishes;
+
+      for (uint32_t f = 0; f < Render::NumFinishes; f++) {
+        finishes.emplace_back(Render::finishName(f));
+      }
+
+      Render::Finish<double> finish;
+
+      if (value.m_type != Properties::Type::String) {
+        this->warning(value.m_span, "view: '" + a_key + "' names a finish, in quotes (\"metal\", \"clear\", ...)");
+      }
+      else if (!Render::finishByName(value.m_string, finish)) {
+        this->warning(value.m_span,
+                      "view: '" + value.m_string + "' is no finish" +
+                        LanguageDetail::suggest(value.m_string, finishes));
+      }
+
+      return;
+    }
+
+    const std::vector<std::string>& fields = LanguageDetail::finishFields();
+
+    if (std::find(fields.begin(), fields.end(), field) == fields.end()) {
+      this->warning(value.m_span,
+                    "view: '" + a_key + "': '" + field + "' is no field of a finish" +
+                      LanguageDetail::suggest(field, fields));
+    }
+    else if (value.m_type != Properties::Type::Number) {
+      this->warning(value.m_span, "view: '" + a_key + "' is a number");
     }
   }
 

@@ -642,6 +642,78 @@ TEMPLATE_TEST_CASE("Language: the view block warns about a key a viewer passes o
              Catch::Matchers::ContainsSubstring("'camra' is no view key (did you mean 'camera'?)"));
 }
 
+TEMPLATE_TEST_CASE("Language: finishes in the view block, named or set field by field, and the view a model opens in",
+                   "[Language]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string model = "ebg 1\nmaterial red\nmaterial blu\nobject overlay {\n  region r1 = sphere((0, 0, 0), 1) "
+                            "material red\n  region r2 = sphere((2, 0, 0), 1) material blu\n}\n";
+
+  // A named finish with a field over it, on a material; a field alone, over the default finish, on a region; the view
+  // a model opens in: no warning.
+  const auto clean = Language::parse<T>(model + "view { finish.red = \"brushed_metal\", finish.red.roughness = 0.1, "
+                                                "finish.r2.transmission = 1, finish.r2.ior = 1.46, "
+                                                "finish.r2.abbe = 58, mode = \"physical\" }\n",
+                                        "test.ebg",
+                                        pool);
+
+  CHECK(clean.warnings().empty());
+
+  const RegionNames      names = clean.names();
+  Render::Finish<double> finish;
+
+  // The material's: brushed metal, smoother than the named finish.
+  REQUIRE(names.finishOf(RegionColoring::Material, 0, finish));
+  CHECK(finish.m_metallic == 1.0);
+  CHECK(finish.m_brush == 1.0);
+  CHECK(finish.m_roughness == 0.1);
+
+  // Region 1 has none of its own: its material's.
+  REQUIRE(names.finishOf(RegionColoring::Region, 1, finish));
+  CHECK(finish.m_brush == 1.0);
+
+  // Region 2's own: the default finish with three fields set.
+  const Render::Finish<double> plain;
+
+  REQUIRE(names.finishOf(RegionColoring::Region, 2, finish));
+  CHECK(finish.m_metallic == 0.0);
+  CHECK(finish.m_roughness == plain.m_roughness);
+  CHECK(finish.m_transmission == 1.0);
+  CHECK(finish.m_ior == 1.46);
+  CHECK(finish.m_abbe == 58.0);
+
+  // The material without one has none.
+  CHECK(!names.finishOf(RegionColoring::Material, 1, finish));
+
+  // Each mistake a warning, pointing to what was meant; the model still reads.
+  const auto wrong = Language::parse<T>(model + "view {\n  finish.green = \"metal\"\n  finish.red = \"metl\"\n"
+                                                "  finish.red.iorr = 1.4\n  finish.blu.ior = \"glass\"\n"
+                                                "  finish.r1 = 3\n  mode = \"physcal\"\n}\n",
+                                        "test.ebg",
+                                        pool);
+
+  const auto& warnings = wrong.warnings();
+
+  REQUIRE(warnings.size() == 6U);
+
+  CHECK(warnings[0].m_span.m_line == 9U);
+  CHECK_THAT(warnings[0].m_message, Catch::Matchers::ContainsSubstring("'finish.green' finishes nothing"));
+  CHECK_THAT(warnings[1].m_message, Catch::Matchers::ContainsSubstring("'metl' is no finish (did you mean 'metal'?)"));
+  CHECK_THAT(warnings[2].m_message,
+             Catch::Matchers::ContainsSubstring("'iorr' is no field of a finish (did you mean 'ior'?)"));
+  CHECK_THAT(warnings[3].m_message, Catch::Matchers::ContainsSubstring("'finish.blu.ior' is a number"));
+  CHECK_THAT(warnings[4].m_message, Catch::Matchers::ContainsSubstring("'finish.r1' names a finish, in quotes"));
+  CHECK_THAT(warnings[5].m_message, Catch::Matchers::ContainsSubstring("(did you mean 'physical'?)"));
+
+  // What is not a finish gives none: the misspelled one and the wrong values are passed over.
+  CHECK(!wrong.names().finishOf(RegionColoring::Material, 0, finish));
+  CHECK(!wrong.names().finishOf(RegionColoring::Material, 1, finish));
+}
+
 TEMPLATE_TEST_CASE("Language: deep models, files read twice, meshes used twice and empty selectors",
                    "[Language]",
                    EBGEOMETRY_TEST_PRECISIONS)

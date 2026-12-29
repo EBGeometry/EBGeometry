@@ -9,7 +9,8 @@ Commands
    ebgstudio check  MODEL [--domain NAME]... [--all-domains] [--inventory] [--components H]
    ebgstudio print  MODEL [-o FILE] [--flatten]
    ebgstudio params MODEL [--json]
-   ebgstudio render MODEL -o FILE [--size W H]
+   ebgstudio render MODEL -o FILE [--size W H] [--mode VIEW] [--threads N]
+                    [--section X Y Z NX NY NZ] [--contours D] [--see-through] [--normals]
    ebgstudio view   MODEL [--explode F]
    ebgstudio [MODEL] --demo SCRIPT [--record FILE]
 
@@ -133,7 +134,22 @@ render
 ------
 
 One frame, as the window opens on the model, written as a PPM image: the camera and colors of the model's ``view``
-block, regions colored by material. ``--size W H`` sets its size in pixels.
+block, regions colored by material. ``--size W H`` sets its size in pixels. The other options change what it shows:
+
+* ``--mode VIEW``: another view than the ``view`` block's ``mode``: ``shaded``, ``physical``, ``xray``, ``depth``,
+  ``cost_hit`` or ``cost_crossing``, the last two what ``firstHit()`` and ``firstCrossing()`` of the object cost at each
+  pixel (see :ref:`Chap:StudioViewer`).
+* ``--threads N``: render on the host, also in a GPU build, on ``N`` threads (``0`` uses them all). A cost view on one
+  thread times each pixel alone, with no other thread slowing it.
+* ``--section X Y Z NX NY NZ``: cut the object with the plane through ``(X, Y, Z)`` with normal ``(NX, NY, NZ)``,
+  taking away the side the normal points to, the cut outlined.
+* ``--contours D``: lines of equal distance on the cut, ``D`` apart (with ``--section``).
+* ``--normals``: the surfaces colored by their normals, as the window's coloring by normal.
+* ``--see-through``: the cut face and the plane see-through, the surfaces behind them showing, as Shift + X makes them
+  in the window (with ``--section``).
+
+The animation of a jet on this guide's front page is made of such frames, by ``Scripts/render-f18-animation.py`` from
+the jet's parts (which are not in the repository), and kept as an asset of the repository's ``media`` release.
 
 ``--demo``, a scripted session
 ------------------------------

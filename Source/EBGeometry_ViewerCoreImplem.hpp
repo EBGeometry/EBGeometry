@@ -4323,7 +4323,8 @@ private:
     m_renameText.clear();
   }
 
-  // The colors the names give the keys of the coloring shown, over the settings' own (see RegionNames::setColor()).
+  // The colors and the finishes the names give the keys of the coloring shown, over the settings' own (see
+  // RegionNames::setColor(), RegionNames::setFinish()).
   //
   // Colored by region, a region with no color, its own or its material's, takes its material's palette color: the
   // colors it has colored by material, which numbers materials from 0 where regions start at 1 (0 is the outside).
@@ -4345,6 +4346,24 @@ private:
         m_settings.m_materialColors[i]  = m_names.colorOf(RegionColoring::Material, i, color)
                                             ? Vec3T<T>(T(color[0]), T(color[1]), T(color[2]))
                                             : m_given.m_materialColors[i];
+
+        // The finish, by the same keys (see RegionNames::setFinish()): the names', or the settings' own.
+        Finish<double> finish;
+
+        if (m_names.finishOf(m_settings.m_regions.m_coloring, i, finish)) {
+          m_settings.m_finishes[i]  = Finish<T>{T(finish.m_metallic),
+                                                T(finish.m_roughness),
+                                                T(finish.m_transmission),
+                                                T(finish.m_ior),
+                                                T(finish.m_wear),
+                                                T(finish.m_brush),
+                                                T(finish.m_abbe)};
+          m_settings.m_hasFinish[i] = true;
+        }
+        else {
+          m_settings.m_finishes[i]  = m_given.m_finishes[i];
+          m_settings.m_hasFinish[i] = m_given.m_hasFinish[i];
+        }
       }
     }
   }
