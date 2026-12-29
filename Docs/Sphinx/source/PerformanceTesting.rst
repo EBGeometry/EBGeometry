@@ -59,6 +59,7 @@ What is in Performance/
      RayParticles/main.cpp    particles colliding with a boundary
      Render/main.cpp          one frame of the renderer
      RenderSection/main.cpp   one frame of a view of regions cut by the section plane
+     RenderExploded/main.cpp  one frame of a view of regions, assembled and exploded
      RenderSkies/main.cpp     one frame under the cloudy sky over a mirror floor
      RenderPhysical/main.cpp  one frame in the physical view, in a metal and in a clear finish
      MeshCSG/main.cpp         a mesh in plain and smooth unions: rays and frames
@@ -1006,6 +1007,21 @@ Family                                Build  Measures
                                              ``Renderer::render()``
 ``assembly/frame-section``            GPU    the pixels of a 512 x 512 frame through
                                              ``Render::PixelQuery``, in row order
+====================================  =====  =====================================================
+
+**RenderExploded** (``Performance/RenderExploded``): one whole frame of RenderSection's assembly of 48
+overlapping regions shown as a ``RegionView``, uncut, with shadows and ambient occlusion: assembled, and in the
+viewer's exploded view, each region moved away from the middle (by half its distance from it) and traced on its own
+with only the later regions that can bound it. The two frames side by side show what drawing the regions apart costs
+over drawing them together.
+
+====================================  =====  =====================================================
+Family                                Build  Measures
+====================================  =====  =====================================================
+``assembly/frame-assembled``,         host   a 192 x 192 frame on one thread, through
+``assembly/frame-exploded``                  ``Renderer::render()``
+``assembly/frame-assembled``,         GPU    the pixels of a 512 x 512 frame through
+``assembly/frame-exploded``                  ``Render::PixelQuery``, in row order
 ====================================  =====  =====================================================
 
 **MeshCSG** (``Performance/MeshCSG``): a mesh in a composition, as in :ref:`Chap:ExampleMeshCSG`: the armadillo

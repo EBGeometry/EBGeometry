@@ -168,11 +168,6 @@ struct Staging
    * feature or an Overlay.
    */
   std::vector<uint32_t> m_regionPrograms;
-
-  /**
-   * @brief The regions' boxes, laid out as Tape::Layout::m_regionBoxes; empty without an Overlay.
-   */
-  std::vector<BoundingVolumes::AABBT<T>> m_regionBoxes;
 };
 
 /**
@@ -1655,6 +1650,32 @@ withoutMaterial(const Expr<T>& a_operand)
 }
 
 /**
+ * @brief Append a region's box to its record and to the parameters.
+ * @details Internal helper; not part of the public API. Out of line on the host: inlined into the tape's constructor,
+ * this code, which a plain tape never runs, changes how GCC lays out the evaluator of every tape.
+ * @tparam T Floating-point precision.
+ * @param[in]     a_solid  The region's solid with every mask left out.
+ * @param[in,out] a_table  The regions' table; where the box begins in a_params goes at its end.
+ * @param[in,out] a_params The parameters; the box's low corner, then its high corner, go at their end.
+ */
+template <class T>
+EBGEOMETRY_HOST_NOINLINE inline void
+appendRegionBox(const Expr<T>& a_solid, std::vector<uint32_t>& a_table, std::vector<T>& a_params)
+{
+  const BoundingVolumes::AABBT<T> box = a_solid.computeBoundingVolume();
+
+  a_table.push_back(static_cast<uint32_t>(a_params.size()));
+
+  for (int d = 0; d < 3; d++) {
+    a_params.push_back(box.getLowCorner()[d]);
+  }
+
+  for (int d = 0; d < 3; d++) {
+    a_params.push_back(box.getHighCorner()[d]);
+  }
+}
+
+/**
  * @brief The solids of the regions of a partition, in region order.
  * @details Internal helper; not part of the public API. Walks the partition depth first, as ExprIndex numbers the
  * regions: an Overlay's operands in order; a map or a clipping intersection wraps the solids below it in itself.
@@ -1892,7 +1913,7 @@ Tape<T, UserPrimitives...>::Tape(Pool& a_pool, const Expr<T>& a_expr, const Tape
       }
 
       // The box of the last level, every mask left out: it bounds every level.
-      staging.m_regionBoxes.push_back(solid.m_levels.back().computeBoundingVolume());
+      TapeDetail::appendRegionBox(solid.m_levels.back(), table, staging.m_params);
     }
   }
 
@@ -1982,7 +2003,6 @@ Tape<T, UserPrimitives...>::finalize(Pool& a_pool, const TapeDetail::Staging<T, 
   layout.m_surfaces.reserveFrom(a_pool, static_cast<uint32_t>(a_staging.m_surfaces.size()));
   layout.m_partSurfaceLabels.reserveFrom(a_pool, static_cast<uint32_t>(a_staging.m_partSurfaceLabels.size()));
   layout.m_regionPrograms.reserveFrom(a_pool, static_cast<uint32_t>(a_staging.m_regionPrograms.size()));
-  layout.m_regionBoxes.reserveFrom(a_pool, static_cast<uint32_t>(a_staging.m_regionBoxes.size()));
 
   TapeDetail::reserveStore<0>(a_pool, layout.m_primitives, a_staging.m_primitives);
 
@@ -2001,8 +2021,6 @@ Tape<T, UserPrimitives...>::finalize(Pool& a_pool, const TapeDetail::Staging<T, 
     base, a_staging.m_partSurfaceLabels.data(), static_cast<uint32_t>(a_staging.m_partSurfaceLabels.size()));
   layout.m_regionPrograms.assign(
     base, a_staging.m_regionPrograms.data(), static_cast<uint32_t>(a_staging.m_regionPrograms.size()));
-  layout.m_regionBoxes.assign(
-    base, a_staging.m_regionBoxes.data(), static_cast<uint32_t>(a_staging.m_regionBoxes.size()));
 
   TapeDetail::assignStore<0>(base, layout.m_primitives, a_staging.m_primitives);
 
@@ -4287,6 +4305,21 @@ Tape<T, UserPrimitives...>::regionFunction(const uint32_t a_region, const Vec3T<
 
 template <class T, class... UserPrimitives>
 EBGEOMETRY_HOST_DEVICE
+inline BoundingVolumes::AABBT<T>
+Tape<T, UserPrimitives...>::regionBox(const uint32_t a_region) const noexcept
+{
+  const void*    base   = this->base();
+  const uint32_t record = m_layout.m_regionPrograms.at(base, a_region);
+  const uint32_t masks  = m_layout.m_regionPrograms.at(base, record);
+
+  // The record: the number of masks m, the m masks, the m + 1 programs, then where the box begins.
+  const T* box = m_layout.m_params.data(base) + m_layout.m_regionPrograms.at(base, record + 2U + 2U * masks);
+
+  return BoundingVolumes::AABBT<T>(Vec3T<T>(box[0], box[1], box[2]), Vec3T<T>(box[3], box[4], box[5]));
+}
+
+template <class T, class... UserPrimitives>
+EBGEOMETRY_HOST_DEVICE
 inline T
 Tape<T, UserPrimitives...>::listedSolid(const uint32_t  a_region,
                                         const uint32_t* a_later,
@@ -4295,8 +4328,6 @@ Tape<T, UserPrimitives...>::listedSolid(const uint32_t  a_region,
                                         uint32_t&       a_nearest,
                                         const T         a_skip) const noexcept
 {
-  const void* base = this->base();
-
   T later = Math::Limits<T>::max();
 
   a_nearest = 0U;
@@ -4308,7 +4339,7 @@ Tape<T, UserPrimitives...>::listedSolid(const uint32_t  a_region,
 
     EBGEOMETRY_EXPECT(j > a_region && j <= this->numRegionOperands());
 
-    const BoundingVolumes::AABBT<T>& box = m_layout.m_regionBoxes.at(base, j - 1U);
+    const BoundingVolumes::AABBT<T> box = this->regionBox(j);
 
     T outside = T(0);
 
@@ -4887,7 +4918,7 @@ Tape<T, UserPrimitives...>::firstRegionSurface(const RayT<T>&       a_ray,
       const uint32_t j = a_later[i];
 
       // Only a later solid whose box the ray meets before the first crossing so far.
-      const BoundingVolumes::AABBT<T>& box = m_layout.m_regionBoxes.at(base, j - 1U);
+      const BoundingVolumes::AABBT<T> box = this->regionBox(j);
 
       T t0 = start;
       T t1 = first.m_t;
@@ -5482,8 +5513,7 @@ Tape<T, UserPrimitives...>::rebasedView(const Pool& a_pool) const noexcept
     Math::max(
       Math::max(m_layout.m_params.endByte(), m_layout.m_unions.endByte()),
       Math::max(Math::max(Math::max(m_layout.m_surfaceLabels.endByte(), m_layout.m_surfaces.endByte()),
-                          Math::max(m_layout.m_partSurfaceLabels.endByte(),
-                                    Math::max(m_layout.m_regionPrograms.endByte(), m_layout.m_regionBoxes.endByte()))),
+                          Math::max(m_layout.m_partSurfaceLabels.endByte(), m_layout.m_regionPrograms.endByte())),
                 TapeDetail::storeEndByte(m_layout.m_primitives))));
 
   Tape view = *this;
@@ -5515,7 +5545,6 @@ Tape<T, UserPrimitives...>::deepCopy(Pool& a_dstPool) const
     const auto surfaces = m_layout.m_surfaces.bind(base);
     const auto parts    = m_layout.m_partSurfaceLabels.bind(base);
     const auto regions  = m_layout.m_regionPrograms.bind(base);
-    const auto boxes    = m_layout.m_regionBoxes.bind(base);
 
     // The arrays are copied as they are laid out: the marched ranges overlap the sub-programs.
     staging.m_flatClauses.assign(clauses.begin(), clauses.end());
@@ -5529,7 +5558,6 @@ Tape<T, UserPrimitives...>::deepCopy(Pool& a_dstPool) const
     staging.m_surfaces.assign(surfaces.begin(), surfaces.end());
     staging.m_partSurfaceLabels.assign(parts.begin(), parts.end());
     staging.m_regionPrograms.assign(regions.begin(), regions.end());
-    staging.m_regionBoxes.assign(boxes.begin(), boxes.end());
   }
 
   TapeDetail::deepCopyStore<0, Primitives>(m_layout.m_primitives, location, a_dstPool, staging.m_primitives);

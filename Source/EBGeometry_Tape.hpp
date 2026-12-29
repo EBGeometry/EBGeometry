@@ -984,17 +984,11 @@ public:
      * @brief The regions: the number n of the Overlays' operands (0 without an Overlay), then
      * each operand's record's offset, then each region's material (the background first; two for an object with no
      * Overlay), then the records: the number m of masks above the region, their numbers (outermost first), and its
-     * m + 1 programs, the solid with every mask and then with the outermost 1, 2, ..., m left out. Empty without the
-     * feature.
+     * m + 1 programs, the solid with every mask and then with the outermost 1, 2, ..., m left out, and where in
+     * m_params the box of the last of them begins (its low corner, then its high corner), which bounds every one of
+     * them. Empty without the feature.
      */
     PODVector<uint32_t> m_regionPrograms;
-
-    /**
-     * @brief Each region's box, by operand (region k at k - 1): the box of its solid with every mask left out, which
-     * bounds each of its solids; what the queries of a region with some later regions counted (signedDistance(point,
-     * region, later), firstRegionSurface()) skip a later solid by. Empty without an Overlay.
-     */
-    PODVector<BoundingVolumes::AABBT<T>> m_regionBoxes;
 
     /**
      * @brief How many distinct labels the expression has.
@@ -2310,6 +2304,15 @@ private:
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
   inline T
   regionFunction(uint32_t a_region, const Vec3T<T>& a_point) const noexcept;
+
+  /**
+   * @brief A region's box: the box of its solid with every mask left out, which bounds each of its solids.
+   * @param[in] a_region Region, from 1 to the number of the Overlays' operands.
+   * @return The box, as the tape's compiler stored it after the region's programs.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline BoundingVolumes::AABBT<T>
+  regionBox(uint32_t a_region) const noexcept;
 
   /**
    * @brief The least of the listed later regions' solids at a point, each without the masks it shares with a_region

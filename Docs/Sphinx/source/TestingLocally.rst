@@ -512,9 +512,10 @@ Test coverage
        ``signedDistance()``, the excluded regions' the negative of all subdomains'), opposite signs across an
        interface and a boundary with the excluded regions, and the labels at a triple line. ``firstRegionChange()`` along rays and steps at
        the spheres' exact crossings (the regions left and entered, the leaf, the normal, a cut face's label, from
-       inside a region), and ``firstSurface()`` into and out of a subdomain of visible regions. The pairs of regions
-       each surface may separate (``getSidesOfLeaf()``, ``getInterfaces()``); ``DomainSetup``'s surface groups and
-       ``SurfaceSelector`` grouping the cable's surfaces for an electrostatic and a flow solver (pieces, labels,
+       inside a region), and ``firstSurface()`` into and out of a subdomain of visible regions. A region with only some
+       later regions counted: its function and its surface along a ray against the cable's closed forms. The pairs of
+       regions each surface may separate (``getSidesOfLeaf()``, ``getInterfaces()``); ``DomainSetup``'s surface groups
+       and ``SurfaceSelector`` grouping the cable's surfaces for an electrostatic and a flow solver (pieces, labels,
        interfaces, regions, materials), a ``SurfaceGroups`` built from them answering the same, no limit on groups, and the
        rejected groups; the region queries, and a ``Domain`` (with its tape) taken by a kernel (each
        subdomain's function, surface, role and boundary condition, the label and every label's function), on the
@@ -636,9 +637,10 @@ Test coverage
        canceled device render skipping its pixels' work. Of a view of regions: cut, filled and translucent. The
        physical view in metal, clear, worn, brushed and dispersive finishes, over a mirror floor, and cut.
    * - ``TestExplodedView``
-     - The viewer's exploded view of regions: its value against the closed form of two moved balls, the region
-       and the point moved back, a nested region moved out leaving its bore, a hidden region not drawn, the regions'
-       boxes from the expression, and a device render against the host's.
+     - The viewer's exploded view of regions: its value against the closed form of two moved balls and of eighty
+       (more than any fixed limit), rays hitting them exactly, the region and the point moved back, a nested region
+       moved out leaving its bore (by value and along a ray), a hidden region not drawn, the regions' boxes from the
+       expression, and a device render against the host's.
    * - ``TestViewerCore``
      - The viewer without a window (``Render::Viewer``), driven by input events: a preview, then the refined frame;
        a drag orbiting the camera (as far on a high-DPI display), a middle drag panning, the wheel zooming; the

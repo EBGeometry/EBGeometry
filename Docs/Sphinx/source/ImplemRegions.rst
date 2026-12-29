@@ -85,6 +85,15 @@ device:
 ``firstSurface(ray, tMin, tMax, subdomains, subdomain)`` finds where a ray enters or leaves a set of regions
 (a subdomain of a ``Subdomains`` table, below), passing through the surfaces between them.
 
+A query that draws or moves each region on its own, as the viewer's exploded view does, asks about one region with
+only some of the later regions counted: the ones that can bound it where it is asked. ``signedDistance(p, k, later,
+numLater)`` is region k's function with only the listed later regions over it (each above k, in increasing order;
+on a device, an array the device reads), and ``firstRegionSurface(ray, tMin, tMax, k, later, numLater)`` is the
+first crossing of that region's surface along a ray, seen from the region: its normal points out of it, and the
+neighbor is the listed region across, or the background. With every later region listed, they give region k's
+function and its surface as ``signedDistance(p, k)`` does. Listing fewer is faster, and changes the answer only
+where an unlisted region overlaps region k.
+
 Regions are welded by a tape that lists the feature ``TapeFeature::Weld``,
 ``Tape<T, TapeFeature::Weld>`` (a feature is code a tape compiles only when its type asks for it, see
 :ref:`Sec:TapeFeatures`). A plain ``Tape<T>`` keeps its regions' solids exactly as its operands give them, and asks
