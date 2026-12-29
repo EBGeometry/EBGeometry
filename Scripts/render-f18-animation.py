@@ -7,7 +7,7 @@ frame by frame by `ebgstudio render` from generated .ebg files, and joined by ff
 
 The story, each change of view a cross-fade, each part labeled in the top left corner: the CAD assembly in the
 shaded view, colored by the surfaces' normals, its parts coming together and the camera closing in until the jet fills
-the frame with some room at its edges; the physical view (physically based reflections), held; a see-through cross
+the frame with some room at its edges; the physical view (physically based rendering), held; a see-through cross
 section along the fuselage with lines of equal distance (the signed distance field), held; the X-ray view, the camera
 turning past the nose from the port side to the starboard side; what a ray's first hit (firstCrossing()) cost at each
 pixel, timed on one host thread, of the parts in one BVH union, held; and a fade to black.
@@ -193,7 +193,7 @@ physical = render("physical", near, "physical")
 cut = render("section", near, "shaded",
              ["--section", "5.3", "1.2", "4.115", "0", "0", "1", "--contours", "0.2", "--see-through"])
 
-fade(assembled, physical, T_FADE, "Physically based reflections")
+fade(assembled, physical, T_FADE, "Physically based rendering")
 hold(physical, T_STAY)
 fade(physical, cut, T_FADE, "Signed distance field")
 hold(cut, T_STAY)
