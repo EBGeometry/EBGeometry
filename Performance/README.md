@@ -40,6 +40,7 @@ folder measures it. The full description is the *Performance testing* page of th
 | `RayParticles/` | Particles colliding with a boundary, one short step each: the armadillo's shell through a tape (traced and marched) and fused, the solid armadillo, and a box's shell |
 | `Render/`     | One frame of the renderer (shadows, ambient occlusion) of the CSG solid through a tape (also with an orthographic camera) and of the armadillo as a `TriMeshSDF` |
 | `RenderSection/` | One frame of the renderer of an assembly of 48 regions as a view of regions, cut by the section plane (contours, fill, shadows, ambient occlusion) |
+| `RenderExploded/` | One frame of the same assembly as a view of regions, assembled and in the viewer's exploded view (each region moved apart and traced on its own) |
 | `RenderSkies/` | One frame of the renderer under the cloudy sky, over a mirror floor that reflects it (shadows, ambient occlusion) |
 | `RenderPhysical/` | The same frame in the physical view, the solid in a metal and in a clear finish (reflections and refractions followed) |
 | `MeshCSG/`    | A mesh standing on a table, joined by a plain union through a tape and by a smooth union through a tape and fused: rays and renderer frames |

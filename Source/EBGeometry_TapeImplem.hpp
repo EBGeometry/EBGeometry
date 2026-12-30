@@ -4275,6 +4275,73 @@ Tape<T, UserPrimitives...>::regionFunction(const uint32_t a_region, const Vec3T<
 }
 
 template <class T, class... UserPrimitives>
+EBGEOMETRY_HOST_DEVICE
+inline T
+Tape<T, UserPrimitives...>::listedSolid(const uint32_t  a_region,
+                                        const uint32_t* a_later,
+                                        const uint32_t  a_numLater,
+                                        const Vec3T<T>& a_point,
+                                        uint32_t&       a_nearest) const noexcept
+{
+  T later = Math::Limits<T>::max();
+
+  a_nearest = 0U;
+
+  // From the top down, as laterSolid() goes, so that of two equal solids the later is named.
+  for (uint32_t i = a_numLater; i > 0U; i--) {
+    const uint32_t j = a_later[i - 1U];
+
+    EBGEOMETRY_EXPECT(j > a_region && j <= this->numRegionOperands());
+
+    const T value = this->regionSolid(j, this->sharedMasks(a_region, j), a_point);
+
+    if (value < later) {
+      later     = value;
+      a_nearest = j;
+    }
+  }
+
+  return later;
+}
+
+template <class T, class... UserPrimitives>
+EBGEOMETRY_HOST_DEVICE
+EBGEOMETRY_DEVICE_NOINLINE
+inline T
+Tape<T, UserPrimitives...>::signedDistance(const Vec3T<T>& a_point,
+                                           const uint32_t  a_region,
+                                           const uint32_t* a_later,
+                                           const uint32_t  a_numLater) const noexcept
+{
+  const uint32_t n = this->numRegionOperands();
+
+  EBGEOMETRY_EXPECT(a_region >= 1U && a_region <= Math::max(n, 1U));
+
+  // An object with no Overlay is region 1, with no later regions.
+  if (n == 0U) {
+    return this->wholeValue(a_point);
+  }
+
+  // As regionFunction(), with the listed later solids in place of all of them. The caller lists only the later
+  // regions that can bound this one near the points it asks about (the exploded view: those whose boxes overlap it).
+  uint32_t nearest = 0U;
+
+  const T own = this->regionSolid(a_region, 0U, a_point);
+
+  if constexpr (hasFeature<TapeFeature::Weld>) {
+    if (m_layout.m_interfaceTolerance > T(0)) {
+      const T later = this->listedSolid(a_region, a_later, a_numLater, a_point, nearest);
+
+      return Math::max(this->weldedSolid(a_region, own, later, nearest, a_point), -later);
+    }
+  }
+
+  const T later = this->listedSolid(a_region, a_later, a_numLater, a_point, nearest);
+
+  return Math::max(own, -later);
+}
+
+template <class T, class... UserPrimitives>
 template <class Visit>
 EBGEOMETRY_HOST_DEVICE
 inline void
@@ -4662,6 +4729,215 @@ Tape<T, UserPrimitives...>::firstRegionChange(const RayT<T>&       a_ray,
 
       result.m_surface.m_ownerRegion      = from;
       result.m_surface.m_neighborRegion   = to;
+      result.m_surface.m_ownerMaterial    = this->getMaterialOf(result.m_surface.m_ownerRegion);
+      result.m_surface.m_neighborMaterial = this->getMaterialOf(result.m_surface.m_neighborRegion);
+
+      return result;
+    }
+
+    start = first.m_t + nudge;
+  }
+
+  return result;
+}
+
+template <class T, class... UserPrimitives>
+EBGEOMETRY_HOST_DEVICE
+EBGEOMETRY_DEVICE_NOINLINE
+inline SurfaceHitT<T>
+Tape<T, UserPrimitives...>::firstRegionSurface(const RayT<T>&       a_ray,
+                                               const T              a_tMin,
+                                               const T              a_tMax,
+                                               const uint32_t       a_region,
+                                               const uint32_t*      a_later,
+                                               const uint32_t       a_numLater,
+                                               const RayOptions<T>& a_options) const noexcept
+{
+  const void* base = this->base();
+
+  const uint32_t n = this->numRegionOperands();
+
+  EBGEOMETRY_EXPECT(a_region >= 1U && a_region <= Math::max(n, 1U));
+
+  // An object with no Overlay is region 1, its surface the object's: firstRegionChange()'s crossings, seen from the
+  // region (its normal points from the region left into the region entered).
+  if (n == 0U) {
+    SurfaceHitT<T> result = this->firstRegionChange(a_ray, a_tMin, a_tMax, a_options);
+
+    if (result.m_hit.hit()) {
+      if (result.m_hit.m_entering) {
+        result.m_hit.m_normal = -result.m_hit.m_normal;
+      }
+
+      result.m_surface.m_ownerRegion      = 1U;
+      result.m_surface.m_neighborRegion   = 0U;
+      result.m_surface.m_ownerMaterial    = this->getMaterialOf(1U);
+      result.m_surface.m_neighborMaterial = this->getMaterialOf(0U);
+    }
+
+    return result;
+  }
+
+  // The nudge past a crossing, as firstRegionChange()'s.
+  const BoundingVolumes::AABBT<T> box = m_layout.m_boundingVolume;
+
+  const T diagonal = (box.getHighCorner() - box.getLowCorner()).length();
+  const T scale    = (a_options.m_scale > T(0))                               ? a_options.m_scale
+                     : (diagonal > T(0) && diagonal < Math::Limits<T>::max()) ? diagonal
+                                                                              : T(1);
+  const T nudge    = T(0.01) * a_options.m_tolerance * scale;
+
+  // The solid program of a region (with all its masks), as firstRegionChange() traces it.
+  const auto solidOf = [this, base](const uint32_t a_k) {
+    const uint32_t record = m_layout.m_regionPrograms.at(base, a_k);
+
+    return m_layout.m_regionPrograms.at(base, record + 1U + m_layout.m_regionPrograms.at(base, record));
+  };
+
+  // With no later region counted, the region is its solid: every crossing of it enters or leaves the region, as the
+  // trace says, and nothing is evaluated to tell the sides apart (a mesh's distance costs more than its trace).
+  if (a_numLater == 0U) {
+    SurfaceHitT<T> result;
+
+    uint32_t      part = SurfaceRef<T>::None;
+    const HitT<T> hit  = this->tracePart(solidOf(a_region), a_ray, a_tMin + nudge, a_tMax, a_options, part);
+
+    result.m_hit = hit;
+
+    if (hit.hit()) {
+      const LeafRef<T> leaf = this->tracedLeaf(solidOf(a_region), hit.m_primitive, hit.m_point);
+
+      result.m_surface = this->surfaceOf(leaf, (leaf.m_leaf == hit.m_primitive) ? part : SurfaceRef<T>::None);
+
+      result.m_surface.m_ownerRegion      = a_region;
+      result.m_surface.m_neighborRegion   = 0U;
+      result.m_surface.m_ownerMaterial    = this->getMaterialOf(a_region);
+      result.m_surface.m_neighborMaterial = this->getMaterialOf(0U);
+    }
+
+    return result;
+  }
+
+  // Whether a point is in the region, as signedDistance(point, region, later) has it; nothing is evaluated outside
+  // the object's box, which bounds every solid.
+  const auto inside = [&](const Vec3T<T>& a_point) {
+    const Vec3T<T> lo = box.getLowCorner();
+    const Vec3T<T> hi = box.getHighCorner();
+
+    for (int k = 0; k < 3; k++) {
+      if (a_point[k] < lo[k] - nudge || a_point[k] > hi[k] + nudge) {
+        return false;
+      }
+    }
+
+    return this->signedDistance(a_point, a_region, a_later, a_numLater) < T(0);
+  };
+
+  SurfaceHitT<T> result;
+
+  // A crossing that leaves the region as it was (a crossing of the region's solid inside a listed later one, or of a
+  // later one outside the region's solid) changes nothing: the search goes on past it.
+  T start = a_tMin + nudge;
+
+  for (uint32_t tries = 0; tries < 16U && start < a_tMax; tries++) {
+    const bool from = inside(a_ray.m_origin + start * a_ray.m_direction);
+
+    // The first crossing of the region's solid or of a listed later one; on a tie, the later, as region() names it.
+    HitT<T>  first;
+    uint32_t program = solidOf(a_region);
+    uint32_t crossed = a_region;
+
+    first = this->traceProgram(program, a_ray, start, a_tMax, a_options);
+
+    if (!first.hit()) {
+      first.m_t = a_tMax;
+    }
+
+    for (uint32_t i = 0; i < a_numLater; i++) {
+      const uint32_t j = a_later[i];
+
+      // Each listed later solid, traced only up to the first crossing so far.
+      const uint32_t solid = solidOf(j);
+      const HitT<T>  hit   = this->traceProgram(solid, a_ray, start, first.m_t, a_options);
+
+      if (hit.hit() && (!first.hit() || hit.m_t <= first.m_t)) {
+        first   = hit;
+        program = solid;
+        crossed = j;
+      }
+    }
+
+    if (!first.hit()) {
+      result.m_hit = first;
+
+      return result;
+    }
+
+    bool to = inside(first.m_point + nudge * a_ray.m_direction);
+
+    // A marched crossing stops short of the surface, as in firstRegionChange(): where the nudge stays on the near
+    // side, the crossing is found by halving a step past it, and reported there.
+    if (to == from) {
+      const auto valueAt = [&](const T a_along) {
+        return this->template evaluate<MaxCallDepth, T>(
+          program, first.m_point + a_along * a_ray.m_direction, base, this->location());
+      };
+
+      const T    v0      = valueAt(T(0));
+      const bool outside = v0 > T(0);
+
+      if (std::abs(v0) > nudge) {
+        const T reach = Math::max(T(100) * a_options.m_tolerance * scale, T(4) * std::abs(v0));
+
+        T    lo      = T(0);
+        T    hi      = std::abs(v0);
+        bool flipped = false;
+
+        while (hi <= reach) {
+          if ((valueAt(hi) > T(0)) != outside) {
+            flipped = true;
+
+            break;
+          }
+
+          lo = hi;
+          hi = T(2) * hi;
+        }
+
+        if (flipped) {
+          for (int halving = 0; halving < 48 && hi - lo > nudge; halving++) {
+            const T mid = T(0.5) * (lo + hi);
+
+            if ((valueAt(mid) > T(0)) != outside) {
+              hi = mid;
+            }
+            else {
+              lo = mid;
+            }
+          }
+
+          to = inside(first.m_point + (hi + nudge) * a_ray.m_direction);
+
+          if (to != from) {
+            first.m_t += hi;
+            first.m_point = first.m_point + hi * a_ray.m_direction;
+          }
+        }
+      }
+    }
+
+    if (to != from) {
+      result.m_hit     = first;
+      result.m_surface = this->surfaceOf(this->tracedLeaf(program, first.m_primitive, first.m_point));
+
+      // The traced solid's normal points out of it: out of the region on its own solid, into it on a later one.
+      if (crossed != a_region) {
+        result.m_hit.m_normal = -first.m_normal;
+      }
+
+      result.m_hit.m_entering             = to;
+      result.m_surface.m_ownerRegion      = a_region;
+      result.m_surface.m_neighborRegion   = (crossed != a_region) ? crossed : 0U;
       result.m_surface.m_ownerMaterial    = this->getMaterialOf(result.m_surface.m_ownerRegion);
       result.m_surface.m_neighborMaterial = this->getMaterialOf(result.m_surface.m_neighborRegion);
 

@@ -682,6 +682,9 @@ instantiateFunctionTemplates()
       (void)ExprIndex<T>(Overlay(expr, expr)).checkLabels(Overlay(expr, expr), regions);
       (void)regions.firstRegionChange(RayT<T>{Vec3T<T>::zeros(), Vec3T<T>(T(1), T(0), T(0))}, T(0), T(1));
       (void)regions.firstRegionChange(Vec3T<T>::zeros(), Vec3T<T>::ones());
+      (void)regions.firstRegionSurface(
+        RayT<T>{Vec3T<T>::zeros(), Vec3T<T>(T(1), T(0), T(0))}, T(0), T(1), 1U, nullptr, 0U);
+      (void)regions.signedDistance(Vec3T<T>::zeros(), 1U, nullptr, 0U);
       (void)regions.firstSurface(RayT<T>{Vec3T<T>::zeros(), Vec3T<T>(T(1), T(0), T(0))}, T(0), T(1), subdomains, 0U);
     }
 

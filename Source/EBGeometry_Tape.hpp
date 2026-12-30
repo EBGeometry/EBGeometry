@@ -1344,6 +1344,25 @@ public:
   signedDistance(const Vec3T<T>& a_point, uint32_t a_region) const noexcept;
 
   /**
+   * @brief A region's implicit function with only some of the later regions counted: max(S_k, -min over the listed
+   * j of S_j), as signedDistance(point, region) is with every later region (welded to the listed ones only, in a tape
+   * that welds). Callable on a device.
+   * @param[in] a_point    Point.
+   * @param[in] a_region   The region, from 1 to getNumRegions() - 1.
+   * @param[in] a_later    The later regions counted, each above a_region, in increasing order (nullptr when
+   * a_numLater is 0); on a device, an array the device can read (in the pool, say).
+   * @param[in] a_numLater How many.
+   * @return The value.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline T
+  signedDistance(const Vec3T<T>& a_point,
+                 uint32_t        a_region,
+                 const uint32_t* a_later,
+                 uint32_t        a_numLater) const noexcept;
+
+  /**
    * @brief Every region's function at a point (signedDistance(point, region), the same values), in one pass: calls
    * a_visit(region, value) for each region, from the last one down to the background (0). Each operand's solid is
    * evaluated once, twice when the regions share masks, where asking signedDistance() region by region evaluates the
@@ -1438,6 +1457,37 @@ public:
                     T                    a_tMin,
                     T                    a_tMax,
                     const RayOptions<T>& a_options = RayOptions<T>()) const noexcept;
+
+  /**
+   * @brief The first point along a ray where it crosses one region's surface, with only some of the later regions
+   * counted: the region is taken as its solid less the later solids listed (max(S_k, -min over the listed j of S_j)),
+   * the regions not listed passed over as if absent. For a query that knows which regions can bound a region near a
+   * ray: the viewer's exploded view, which draws each region on its own, moved. Reported as firstRegionChange()
+   * reports a crossing, seen from the region: m_hit's normal points out of it, m_hit.m_entering whether the ray enters
+   * it, m_surface the surface crossed, its m_ownerRegion a_region and its m_neighborRegion the listed region on the
+   * other side (or the background). Each solid is traced exactly where its operands have ray forms, and marched where
+   * they do not. In a tape that welds (TapeFeature::Weld), the region is welded to the listed later solids only.
+   * Callable on a device.
+   * @param[in] a_ray      The ray, with a unit direction.
+   * @param[in] a_tMin     Start of the interval.
+   * @param[in] a_tMax     End of the interval.
+   * @param[in] a_region   The region, from 1 to getNumRegions() - 1.
+   * @param[in] a_later    The later regions counted, each above a_region, in increasing order (nullptr when
+   * a_numLater is 0); on a device, an array the device can read (in the pool, say).
+   * @param[in] a_numLater How many.
+   * @param[in] a_options  How to march the parts without a ray form.
+   * @return The crossing, or a miss.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline SurfaceHitT<T>
+  firstRegionSurface(const RayT<T>&       a_ray,
+                     T                    a_tMin,
+                     T                    a_tMax,
+                     uint32_t             a_region,
+                     const uint32_t*      a_later,
+                     uint32_t             a_numLater,
+                     const RayOptions<T>& a_options = RayOptions<T>()) const noexcept;
 
   /**
    * @brief The first change of region along a particle's step from one point to another (see
@@ -2253,6 +2303,24 @@ private:
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
   inline T
   regionFunction(uint32_t a_region, const Vec3T<T>& a_point) const noexcept;
+
+  /**
+   * @brief The least of the listed later regions' solids at a point, each without the masks it shares with a_region
+   * (laterSolid() over a list).
+   * @param[in]  a_region   Region.
+   * @param[in]  a_later    The later regions, each above a_region.
+   * @param[in]  a_numLater How many.
+   * @param[in]  a_point    Point.
+   * @param[out] a_nearest  The listed region giving it (the later of two equal ones); 0 for none.
+   * @return The value, or the largest T for none.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline T
+  listedSolid(uint32_t        a_region,
+              const uint32_t* a_later,
+              uint32_t        a_numLater,
+              const Vec3T<T>& a_point,
+              uint32_t&       a_nearest) const noexcept;
 
   /**
    * @brief A region's solid welded to the later regions': grown into a gap between the two narrower than the interface
