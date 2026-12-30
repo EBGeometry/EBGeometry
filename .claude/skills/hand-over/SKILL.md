@@ -49,12 +49,24 @@ body's *Performance* section.
 
 ## 5. A fully green CI
 
-Wait for the full matrix on the final head, `CI-passed` included (it also checks the receipt). Promotion cancels the
-draft-tier run of the same head, so `gh pr checks` briefly shows its jobs as failed (cancelled, with no duration and
-unexpanded matrix names). Watch the run promotion started instead: the newest `pull_request` run in
-`gh run list --branch <branch>`, followed with `gh run watch <id>`; cancelled jobs of a superseded run are not
-failures. A PR that is still a
-draft, or whose full run has not passed, has not been handed over.
+First check that promotion started a full run. Marking a PR ready right after a push can leave only the push's
+draft-tier run, with no full run for the head. A minute or so after `gh pr ready`, find the head's newest run
+(`gh run list --branch <branch> --event pull_request --limit 3`) and check that its full-tier jobs are not skipped:
+
+```bash
+gh run view <id> --json jobs --jq '.jobs[] | select(.name|test("CUDA|Windows|Intel")) | {name, conclusion}'
+```
+
+`skipped` means a draft-tier run; `null` means the job has not finished yet, which is not skipped. If they are
+skipped, or there is no such run, convert the PR to draft and mark it ready again (`gh pr ready --undo`,
+then `gh pr ready`), which starts the full run. That recovers a promotion that did not take; it is not a second one.
+
+Then wait for the full matrix on the final head, `CI-passed` included (it also checks the receipt). Promotion cancels
+the draft-tier run of the same head, so `gh pr checks` briefly shows its jobs as failed (cancelled, with no duration
+and unexpanded matrix names). Watch the full run instead, followed with `gh run watch <id>`; cancelled jobs of a
+superseded run are not failures.
+
+A PR that is still a draft, or whose full run has not passed, has not been handed over.
 
 ## 6. The summary
 
