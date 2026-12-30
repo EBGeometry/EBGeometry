@@ -50,14 +50,15 @@ body's *Performance* section.
 ## 5. A fully green CI
 
 First check that promotion started a full run. Marking a PR ready right after a push can leave only the push's
-draft-tier run, with no full run for the head. Find the head's newest `pull_request` run (`gh run list --branch
-<branch>`) and, once it has started, check that its full-tier jobs are not skipped:
+draft-tier run, with no full run for the head. A minute or so after `gh pr ready`, find the head's newest run
+(`gh run list --branch <branch> --event pull_request --limit 3`) and check that its full-tier jobs are not skipped:
 
 ```bash
 gh run view <id> --json jobs --jq '.jobs[] | select(.name|test("CUDA|Windows|Intel")) | {name, conclusion}'
 ```
 
-If they are skipped, or there is no such run, convert the PR to draft and mark it ready again (`gh pr ready --undo`,
+`skipped` means a draft-tier run; `null` means the job has not finished yet, which is not skipped. If they are
+skipped, or there is no such run, convert the PR to draft and mark it ready again (`gh pr ready --undo`,
 then `gh pr ready`), which starts the full run. That recovers a promotion that did not take; it is not a second one.
 
 Then wait for the full matrix on the final head, `CI-passed` included (it also checks the receipt). Promotion cancels
