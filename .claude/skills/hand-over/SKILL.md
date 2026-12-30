@@ -56,6 +56,11 @@ unexpanded matrix names). Watch the run promotion started instead: the newest `p
 failures. A PR that is still a
 draft, or whose full run has not passed, has not been handed over.
 
+**Check that the full run started.** Marking a PR ready right after a push can leave only the push's draft-tier run,
+with no full run for the head. After `gh pr ready`, find the head's newest `pull_request` run and check that its
+full-tier jobs (CUDA, Windows, Linux-Intel) are not skipped. If there is no such run, convert the PR to draft and mark
+it ready again (`gh pr ready --undo`, then `gh pr ready`), which starts one.
+
 ## 6. The summary
 
 In the session, briefly: that the PR is ready, what changed since the maintainer last looked, the optional review
