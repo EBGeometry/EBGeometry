@@ -923,6 +923,202 @@ colorSetting(const char* a_label, EBGeometry::Vec3T<T>& a_linear)
   return changed;
 }
 
+// The physical view's switches that cost time, set for a quick preview (one ray per pixel, two bounces, no ambient
+// occlusion) or for a final image (four by four rays per pixel, eight bounces, shadows and ambient occlusion).
+template <class T>
+void
+quality(EBGeometry::Render::Settings<T>& a_settings, const bool a_final)
+{
+  a_settings.m_supersampling = a_final ? 4U : 1U;
+  a_settings.m_bounces       = a_final ? 8U : 2U;
+  a_settings.m_shadows       = true;
+  a_settings.m_occlusion     = a_final;
+}
+
+// One light of the physical view (Render::Light) as its fields, those of its kind only; true when one changed.
+template <class T>
+bool
+lightFields(EBGeometry::Render::Light<T>& a_light)
+{
+  using namespace EBGeometry;
+
+  bool changed = ImGui::Checkbox("On", &a_light.m_on);
+
+  std::vector<std::string> kinds;
+
+  for (uint8_t k = 0; k < Render::NumLightKinds; k++) {
+    kinds.emplace_back(Render::lightKindName(Render::LightKind(k)));
+  }
+
+  int kind = static_cast<int>(a_light.m_kind);
+
+  if (combo("Kind", kind, kinds)) {
+    a_light.m_kind = static_cast<Render::LightKind>(kind);
+
+    // A rectangle needs a size to be seen and to soften its shadows.
+    if (a_light.m_kind == Render::LightKind::Area && (a_light.m_width <= T(0) || a_light.m_height <= T(0))) {
+      a_light.m_width  = T(1);
+      a_light.m_height = T(1);
+    }
+
+    changed = true;
+  }
+
+  changed = vector("Position", a_light.m_position) || changed;
+
+  if (a_light.m_kind != Render::LightKind::Point) {
+    Vec3T<T> aim = a_light.m_direction;
+
+    if (vector("Direction", aim) && aim.length2() > T(0)) {
+      a_light.m_direction = aim;
+      changed             = true;
+    }
+  }
+
+  changed = colorSetting("Color", a_light.m_color) || changed;
+  changed = slider("Intensity", a_light.m_intensity, 0.0F, 5.0F) || changed;
+
+  if (a_light.m_kind == Render::LightKind::Area) {
+    changed = drag("Width", a_light.m_width, 0.01F) || changed;
+    changed = drag("Height", a_light.m_height, 0.01F) || changed;
+
+    a_light.m_width  = std::max(a_light.m_width, T(0));
+    a_light.m_height = std::max(a_light.m_height, T(0));
+  }
+  else {
+    changed = drag("Radius (0: a point)", a_light.m_radius, 0.005F) || changed;
+
+    a_light.m_radius = std::max(a_light.m_radius, T(0));
+  }
+
+  if (a_light.m_kind == Render::LightKind::Spot) {
+    changed = slider("Cone (degrees)", a_light.m_cone, 1.0F, 90.0F, "%.0f") || changed;
+    changed = slider("Softness", a_light.m_softness, 0.0F, 1.0F) || changed;
+  }
+
+  // Repeated in a row, and in rows of a grid, within the renderer's most copies.
+  int copies = static_cast<int>(a_light.m_copies);
+  int rows   = static_cast<int>(a_light.m_rows);
+
+  const int most = static_cast<int>(Render::Settings<T>::MaxLightCopies);
+
+  if (ImGui::SliderInt("Copies", &copies, 1, most / rows)) {
+    a_light.m_copies = static_cast<uint32_t>(copies);
+    changed          = true;
+  }
+
+  if (a_light.m_copies > 1U) {
+    changed = vector("Step", a_light.m_step) || changed;
+  }
+
+  if (ImGui::SliderInt("Rows", &rows, 1, most / static_cast<int>(a_light.m_copies))) {
+    a_light.m_rows = static_cast<uint32_t>(rows);
+    changed        = true;
+  }
+
+  if (a_light.m_rows > 1U) {
+    changed = vector("Row step", a_light.m_rowStep) || changed;
+  }
+
+  return changed;
+}
+
+// The physical view's lights: the key light as a sun fixed in the scene or turning with the camera, its color, and the
+// lights besides it, each added, changed, turned off or removed. A new light is placed above and in front of what the
+// camera looks at; true when anything changed.
+template <class T>
+bool
+lights(EBGeometry::Render::Settings<T>& a_settings, const EBGeometry::Render::Camera<T>& a_camera)
+{
+  using namespace EBGeometry;
+
+  bool changed = false;
+
+  // The sun: its direction is typed in the scene's frame when it is fixed there, the camera's otherwise.
+  bool fixed = !a_settings.m_lightFromCamera;
+
+  if (ImGui::Checkbox("Sun fixed in the scene", &fixed)) {
+    a_settings.m_lightFromCamera = !fixed;
+    changed                      = true;
+  }
+
+  changed = vector("Sun direction", a_settings.m_light) || changed;
+  changed = colorSetting("Sun color", a_settings.m_lightColor) || changed;
+  changed = slider("Sun size", a_settings.m_lightSize, 0.0F, 0.5F, "%.3f") || changed;
+
+  ImGui::Separator();
+
+  uint32_t removed = Render::Settings<T>::MaxLights;
+
+  for (uint32_t i = 0; i < a_settings.m_numLights; i++) {
+    Render::Light<T>& light = a_settings.m_lights[i];
+
+    ImGui::PushID(static_cast<int>(i));
+
+    const std::string title = "Light " + std::to_string(i + 1) + ": " + Render::lightKindName(light.m_kind) +
+                              (light.m_on ? "" : " (off)") + "###light";
+
+    if (ImGui::TreeNode(title.c_str())) {
+      changed = lightFields(light) || changed;
+
+      if (ImGui::Button("Remove")) {
+        removed = i;
+      }
+
+      ImGui::TreePop();
+    }
+
+    ImGui::PopID();
+  }
+
+  if (removed < a_settings.m_numLights) {
+    for (uint32_t i = removed; i + 1 < a_settings.m_numLights; i++) {
+      a_settings.m_lights[i] = a_settings.m_lights[i + 1];
+    }
+
+    a_settings.m_numLights--;
+    changed = true;
+  }
+
+  // A new light: above and in front of the target, a little to the side, aimed at it.
+  if (a_settings.m_numLights < Render::Settings<T>::MaxLights) {
+    static int kind = 0;
+
+    std::vector<std::string> kinds;
+
+    for (uint8_t k = 0; k < Render::NumLightKinds; k++) {
+      kinds.emplace_back(Render::lightKindName(Render::LightKind(k)));
+    }
+
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6.0F);
+    (void)combo("##kind", kind, kinds);
+    ImGui::SameLine();
+
+    if (ImGui::Button("Add a light")) {
+      const Vec3T<T> eye    = a_camera.eye();
+      const Vec3T<T> target = a_camera.m_target;
+      const T        reach  = (eye - target).length();
+      const Vec3T<T> up = (a_camera.m_up.length2() > T(0)) ? a_camera.m_up / a_camera.m_up.length() : Vec3T<T>(0, 1, 0);
+      const Vec3T<T> toward = (eye - target) / std::max(reach, T(1e-30));
+      const Vec3T<T> side   = cross(up, toward);
+
+      Render::Light<T> light;
+
+      light.m_kind      = static_cast<Render::LightKind>(kind);
+      light.m_position  = target + (T(0.5) * reach) * (toward + up + T(0.5) * side);
+      light.m_direction = target - light.m_position;
+      light.m_radius    = (light.m_kind == Render::LightKind::Area) ? T(0) : T(0.02) * reach;
+      light.m_width     = (light.m_kind == Render::LightKind::Area) ? T(0.4) * reach : T(0);
+      light.m_height    = (light.m_kind == Render::LightKind::Area) ? T(0.25) * reach : T(0);
+
+      a_settings.m_lights[a_settings.m_numLights++] = light;
+      changed                                       = true;
+    }
+  }
+
+  return changed;
+}
+
 } // namespace PanelsDetail
 
 // The render settings: the view, the coloring, the look, the light and the camera's projection.
@@ -1046,6 +1242,31 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     changed                  = true;
   }
 
+  // The physical view's quality at once: a quick preview, or a final image, each a set of the switches that cost time.
+  if (settings.m_viewMode == Render::ViewMode::Physical) {
+    if (ImGui::Button("Preview")) {
+      PanelsDetail::quality(settings, false);
+      changed = true;
+    }
+
+    ImGui::SameLine();
+
+    if (ImGui::Button("Final")) {
+      PanelsDetail::quality(settings, true);
+      changed = true;
+    }
+
+    ImGui::SameLine();
+    ImGui::TextUnformatted("quality");
+
+    int bounces = static_cast<int>(settings.m_bounces);
+
+    if (ImGui::SliderInt("Bounces", &bounces, 0, static_cast<int>(Render::Settings<T>::MaxBounces))) {
+      settings.m_bounces = static_cast<uint32_t>(bounces);
+      changed            = true;
+    }
+  }
+
   // The physical view's exposure, in stops, and how its light is mapped onto the screen.
   if (settings.m_viewMode == Render::ViewMode::Physical) {
     changed = PanelsDetail::slider("Exposure", settings.m_exposure, -3.0F, 3.0F, "%+.1f stops") || changed;
@@ -1094,6 +1315,11 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     changed = PanelsDetail::resetTo("specular", settings.m_specular, defaults.m_specular) || changed;
     changed = PanelsDetail::slider("Tightness", settings.m_shininess, 2.0F, 512.0F, "%.0f") || changed;
     changed = PanelsDetail::resetTo("shininess", settings.m_shininess, defaults.m_shininess) || changed;
+  }
+
+  // The physical view's lighting: the key light as a sun in the scene, and the lights besides it.
+  if (settings.m_viewMode == Render::ViewMode::Physical && PanelsDetail::section("Lights")) {
+    changed = PanelsDetail::lights(settings, camera) || changed;
   }
 
   if (changed) {

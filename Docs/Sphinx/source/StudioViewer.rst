@@ -45,7 +45,10 @@ The panes stand side by side around the frame:
     labeled from the details once clicked (see `Labeling surfaces`_).
   * *View*: the render settings (the view, what colors the regions, the look, the sky and its cloud cover, the floor's
     style or no floor, shadows, ambient occlusion, how much a mirror floor reflects, the rays per pixel, the physical
-    view's exposure and tone map, the light, the camera typed or dragged and what a drag orbits about (the point each
+    view's quality (*Preview* and *Final* set the rays per pixel, the bounces and the shadows at once), bounces,
+    exposure and tone map, the light, the physical view's lights (the sun fixed in the scene or turning with the
+    camera, its color and size, and up to eight points, spots and softboxes, each added, turned off, changed or removed,
+    alone or repeated in a row or a grid), the camera typed or dragged and what a drag orbits about (the point each
     drag grabs, or a pivot at the model's center), the GPU), and under them, for a model with regions, the exploded
     view (on or off, and how far the regions move apart; *Put together* turns it off).
   * *Analyze*: looking into the model and measuring it. The section plane: the slice view, where the plane cuts, the

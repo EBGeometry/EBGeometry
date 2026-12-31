@@ -1176,42 +1176,93 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
     }
   }
 
-  // The lights, the sun and the floor's color and reflectance, as the view block gives them.
+  // The sun, the sky's and the fill light's strengths, and the floor's color and reflectance, where they differ from
+  // what the look gives (the defaults, for what no look sets).
+  Render::Settings<T> base;
+
+  Render::setLook(base, look ? *look : Render::Look::Sky);
+
+  if (!a_settings.m_lightFromCamera) {
+    text += ", sun = " + vectorT(a_settings.m_light);
+  }
+  if (!(a_settings.m_lightColor == settings.m_lightColor)) {
+    text += ", sun_color = " + vectorT(a_settings.m_lightColor);
+  }
+  if (a_settings.m_lightIntensity != settings.m_lightIntensity) {
+    text += ", sun_intensity = " + number(double(a_settings.m_lightIntensity));
+  }
+  if (a_settings.m_lightSize != base.m_lightSize) {
+    text += ", sun_size = " + number(double(a_settings.m_lightSize));
+  }
+  if (a_settings.m_ambient != settings.m_ambient) {
+    text += ", ambient = " + number(double(a_settings.m_ambient));
+  }
+  if (a_settings.m_fillIntensity != settings.m_fillIntensity) {
+    text += ", fill = " + number(double(a_settings.m_fillIntensity));
+  }
+  if (!(a_settings.m_floorColor == base.m_floorColor)) {
+    text += ", floor_color = " + vectorT(a_settings.m_floorColor);
+  }
+  if (a_settings.m_floorReflectance != base.m_floorReflectance) {
+    text += ", floor_reflectance = " + number(double(a_settings.m_floorReflectance));
+  }
+
+  // The lights, by the names the view block gave them in its order, and light1, light2, ... for those added since.
+  std::vector<std::string> names;
+
   for (const std::string& key : view.keys()) {
-    static const char* const lighting[] = {
-      "sun", "sun_color", "sun_intensity", "sun_size", "ambient", "fill", "floor_color", "floor_reflectance"};
+    if (key.rfind("light.", 0) == 0 && key.find('.', 6) == std::string::npos) {
+      names.push_back(key.substr(6));
+    }
+  }
 
-    const bool named = std::find_if(std::begin(lighting), std::end(lighting), [&key](const char* a_name) {
-                         return key == a_name;
-                       }) != std::end(lighting);
+  const Render::Light<T> plain;
 
-    if (!named && key.rfind("light.", 0) != 0) {
-      continue;
+  for (uint32_t i = 0; i < a_settings.m_numLights; i++) {
+    std::string name = (i < names.size()) ? names[i] : std::string();
+
+    for (uint32_t k = i + 1; name.empty(); k++) {
+      const std::string candidate = "light" + std::to_string(k);
+
+      if (std::find(names.begin(), names.end(), candidate) == names.end()) {
+        name = candidate;
+        names.push_back(candidate);
+      }
     }
 
-    const Language::Properties::Value* value = view.find(key);
+    const Render::Light<T>& light = a_settings.m_lights[i];
+    const std::string       field = ", light." + name + ".";
 
-    switch (value->m_type) {
-    case Language::Properties::Type::Number: {
-      text += ", " + key + " = " + number(value->m_number);
+    text += ", light." + name + " = \"" + Render::lightKindName(light.m_kind) + "\"";
+    text += field + "position = " + vectorT(light.m_position);
 
-      break;
+    if (light.m_kind != Render::LightKind::Point) {
+      text += field + "direction = " + vectorT(light.m_direction);
     }
-    case Language::Properties::Type::Vector: {
-      text += ", " + key + " = " + vector(value->m_vector);
-
-      break;
+    if (!(light.m_color == plain.m_color)) {
+      text += field + "color = " + vectorT(light.m_color);
     }
-    case Language::Properties::Type::String: {
-      text += ", " + key + " = \"" + value->m_string + "\"";
-
-      break;
+    if (light.m_intensity != plain.m_intensity) {
+      text += field + "intensity = " + number(double(light.m_intensity));
     }
-    default: {
-      text += ", " + key + " = " + (value->m_number != 0.0 ? "true" : "false");
-
-      break;
+    if (light.m_kind == Render::LightKind::Area) {
+      text += field + "width = " + number(double(light.m_width)) + field + "height = " + number(double(light.m_height));
     }
+    else if (light.m_radius != plain.m_radius) {
+      text += field + "radius = " + number(double(light.m_radius));
+    }
+    if (light.m_kind == Render::LightKind::Spot) {
+      text +=
+        field + "cone = " + number(double(light.m_cone)) + field + "softness = " + number(double(light.m_softness));
+    }
+    if (light.m_copies > 1U) {
+      text += field + "copies = " + std::to_string(light.m_copies) + field + "step = " + vectorT(light.m_step);
+    }
+    if (light.m_rows > 1U) {
+      text += field + "rows = " + std::to_string(light.m_rows) + field + "row_step = " + vectorT(light.m_rowStep);
+    }
+    if (!light.m_on) {
+      text += field + "on = false";
     }
   }
 
