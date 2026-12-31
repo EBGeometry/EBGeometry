@@ -2447,3 +2447,63 @@ TEMPLATE_TEST_CASE("Language: spheres(file) is a cloud of spheres read from a fi
   CHECK_THAT(error("ebg 1\nobject spheres(\"data/short.txt\")\n"),
              Catch::Matchers::ContainsSubstring("short.txt:1: expected four numbers"));
 }
+
+TEMPLATE_TEST_CASE("Language: the view block takes lights and the sun, and warns about a light it cannot read",
+                   "[Language]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string model =
+    "ebg 1\nmaterial red\nobject overlay {\n  region r1 = sphere((0, 0, 0), 1) material red\n}\n";
+
+  // A softbox, a spot and a row of lamps, and the sun: no warning.
+  const auto clean = Language::parse<T>(
+    model + "view { sun = (-1, 2, 1), sun_color = (1, 0.9, 0.8), sun_intensity = 0.8, sun_size = 0.1, ambient = 0.2, "
+            "fill = 0, floor_color = (0.3, 0.3, 0.3), floor_reflectance = 0.1, light.box = \"area\", "
+            "light.box.position = (0, 3, 2), light.box.direction = (0, -1, -0.5), light.box.width = 2, "
+            "light.box.height = 1, light.key = \"spot\", light.key.cone = 20, light.key.softness = 0.5, "
+            "light.key.on = false, light.row = \"point\", light.row.radius = 0.05, light.row.copies = 4, "
+            "light.row.step = (0.5, 0, 0), light.row.rows = 2, light.row.row_step = (0, 0, 0.5), "
+            "light.row.color = (1, 0.5, 0.2), light.row.intensity = 0.3 }\n",
+    "test.ebg",
+    pool);
+
+  CHECK(clean.warnings().empty());
+
+  // Each mistake a warning, pointing to what was meant.
+  const auto wrong =
+    Language::parse<T>(model + "view {\n  light.a = \"spto\"\n  light.b = \"point\"\n  light.b.radis = 1\n"
+                               "  light.b.radius = (1, 0, 0)\n  light.c.position = (0, 0, 0)\n}\n",
+                       "test.ebg",
+                       pool);
+
+  const auto& warnings = wrong.warnings();
+
+  REQUIRE(warnings.size() == 4U);
+  CHECK_THAT(warnings[0].m_message,
+             Catch::Matchers::ContainsSubstring("'light.a' is a kind of light: \"point\", \"spot\" or \"area\" "
+                                                "(did you mean 'spot'?)"));
+  CHECK(warnings[0].m_span.m_line == 7U);
+  CHECK_THAT(warnings[1].m_message,
+             Catch::Matchers::ContainsSubstring("'radis' is no field of a light (did you mean 'radius'?)"));
+  CHECK_THAT(warnings[2].m_message, Catch::Matchers::ContainsSubstring("'light.b.radius' is a number"));
+  CHECK_THAT(warnings[3].m_message,
+             Catch::Matchers::ContainsSubstring("'light.c.position' sets a field of no light: name it first, "
+                                                "light.c = \"point\""));
+
+  // A ninth light is not used.
+  std::string many = model + "view {";
+
+  for (int k = 0; k < 9; k++) {
+    many += std::string(k > 0 ? ", " : " ") + "light.l" + std::to_string(k) + " = \"point\"";
+  }
+
+  const auto nine = Language::parse<T>(many + " }\n", "test.ebg", pool);
+
+  REQUIRE(nine.warnings().size() == 1U);
+  CHECK_THAT(nine.warnings()[0].m_message,
+             Catch::Matchers::ContainsSubstring("at most 8 lights; 'light.l8' and the lights after it are not used"));
+}

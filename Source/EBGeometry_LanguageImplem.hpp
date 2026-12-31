@@ -653,6 +653,34 @@ finishFields()
 }
 
 /**
+ * @brief The fields of a light in the view block (light.NAME.FIELD), with the type each takes: what a viewer reads into
+ * a Render::Light.
+ * @return The fields' names and types.
+ */
+inline const std::vector<std::pair<std::string, Properties::Type>>&
+lightFields()
+{
+  using Type = Properties::Type;
+
+  static const std::vector<std::pair<std::string, Type>> fields{{"position", Type::Vector},
+                                                                {"direction", Type::Vector},
+                                                                {"color", Type::Vector},
+                                                                {"intensity", Type::Number},
+                                                                {"radius", Type::Number},
+                                                                {"width", Type::Number},
+                                                                {"height", Type::Number},
+                                                                {"cone", Type::Number},
+                                                                {"softness", Type::Number},
+                                                                {"copies", Type::Number},
+                                                                {"step", Type::Vector},
+                                                                {"rows", Type::Number},
+                                                                {"row_step", Type::Vector},
+                                                                {"on", Type::Bool}};
+
+  return fields;
+}
+
+/**
  * @brief Set one field of a finish by its name (see finishFields()).
  * @param[in,out] a_finish The finish.
  * @param[in]     a_field  The field's name.
@@ -5183,24 +5211,13 @@ private:
   void
   checkView()
   {
-    static const std::vector<std::string> keys{"camera",
-                                               "target",
-                                               "up",
-                                               "yaw",
-                                               "pitch",
-                                               "distance",
-                                               "field_of_view",
-                                               "orthographic",
-                                               "look",
-                                               "background",
-                                               "backdrop",
-                                               "cloud_cover",
-                                               "floor",
-                                               "floor_style",
-                                               "mode",
-                                               "exposure",
-                                               "tone",
-                                               "units"};
+    static const std::vector<std::string> keys{
+      "camera",   "target",        "up",           "yaw",         "pitch",
+      "distance", "field_of_view", "orthographic", "look",        "background",
+      "backdrop", "cloud_cover",   "floor",        "floor_style", "mode",
+      "exposure", "tone",          "sun",          "sun_color",   "sun_intensity",
+      "sun_size", "ambient",       "fill",         "floor_color", "floor_reflectance",
+      "units"};
 
     const ExprIndex<T>& index = *m_model.m_index;
 
@@ -5224,8 +5241,28 @@ private:
 
     const Properties& view = m_model.m_view;
 
+    // The lights the view block names (light.NAME), in its order: a viewer uses the first eight.
+    std::vector<std::string> lights;
+
+    for (const std::string& key : view.keys()) {
+      if (key.rfind("light.", 0) == 0 && key.find('.', 6) == std::string::npos) {
+        lights.push_back(key.substr(6));
+
+        if (lights.size() == 9U) {
+          this->warning(view.find(key)->m_span,
+                        "view: at most 8 lights; '" + key + "' and the lights after it are not used");
+        }
+      }
+    }
+
     for (const std::string& key : view.keys()) {
       const Span& where = view.find(key)->m_span;
+
+      if (key.rfind("light.", 0) == 0) {
+        this->checkLight(key, lights);
+
+        continue;
+      }
 
       if (key.rfind("color.", 0) == 0) {
         const std::string name = key.substr(6);
@@ -5321,7 +5358,7 @@ private:
 
       this->warning(where,
                     "view: '" + key + "' is no view key" + LanguageDetail::suggest(key, keys) +
-                      ", or color.NAME, finish.NAME or finish.NAME.FIELD");
+                      ", or color.NAME, finish.NAME, finish.NAME.FIELD, light.NAME or light.NAME.FIELD");
     }
   }
 
@@ -5379,6 +5416,66 @@ private:
     else if (value.m_type != Properties::Type::Number) {
       this->warning(value.m_span, "view: '" + a_key + "' is a number");
     }
+  }
+
+  /**
+   * @brief Warn about a light key of the view block a viewer would pass over: a light of no kind it knows, a field of a
+   * light the block does not name or that does not exist, or a value of the wrong kind.
+   * @param[in] a_key    The key, light.NAME or light.NAME.FIELD.
+   * @param[in] a_lights The lights the block names (light.NAME).
+   */
+  void
+  checkLight(const std::string& a_key, const std::vector<std::string>& a_lights)
+  {
+    const Properties::Value& value = *m_model.m_view.find(a_key);
+    const size_t             dot   = a_key.find('.', 6);
+    const std::string        name  = a_key.substr(6, dot == std::string::npos ? std::string::npos : dot - 6);
+
+    if (dot == std::string::npos) {
+      static const std::vector<std::string> kinds{"point", "spot", "area"};
+
+      if (value.m_type != Properties::Type::String ||
+          std::find(kinds.begin(), kinds.end(), value.m_string) == kinds.end()) {
+        this->warning(value.m_span,
+                      "view: '" + a_key + "' is a kind of light: \"point\", \"spot\" or \"area\"" +
+                        (value.m_type == Properties::Type::String ? LanguageDetail::suggest(value.m_string, kinds)
+                                                                  : std::string()));
+      }
+
+      return;
+    }
+
+    const std::string field = a_key.substr(dot + 1);
+
+    if (std::find(a_lights.begin(), a_lights.end(), name) == a_lights.end()) {
+      this->warning(value.m_span,
+                    "view: '" + a_key + "' sets a field of no light: name it first, light." + name + " = \"point\"" +
+                      (a_lights.empty() ? std::string() : LanguageDetail::suggest(name, a_lights)));
+
+      return;
+    }
+
+    const auto& fields = LanguageDetail::lightFields();
+
+    std::vector<std::string> names;
+
+    for (const auto& entry : fields) {
+      names.push_back(entry.first);
+
+      if (entry.first == field) {
+        if (value.m_type != entry.second) {
+          static const char* const kinds[] = {"a number", "a vector (x, y, z)", "a string", "true or false"};
+
+          this->warning(value.m_span, "view: '" + a_key + "' is " + kinds[static_cast<int>(entry.second)]);
+        }
+
+        return;
+      }
+    }
+
+    this->warning(value.m_span,
+                  "view: '" + a_key + "': '" + field + "' is no field of a light" +
+                    LanguageDetail::suggest(field, names));
   }
 
   /**

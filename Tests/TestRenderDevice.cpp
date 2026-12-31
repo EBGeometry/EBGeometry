@@ -569,10 +569,11 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the depth an
   CHECK(stats.m_raysPerSecond > 0.0);
 }
 
-TEMPLATE_TEST_CASE("Render: the device render matches the host's in the physical view: metal, clear, worn, brushed and "
-                   "dispersive finishes, over a mirror floor under the clouds, cut, exposed and tone mapped",
-                   "[Render][gpu]",
-                   EBGEOMETRY_TEST_PRECISIONS)
+TEMPLATE_TEST_CASE(
+  "Render: the device render matches the host's in the physical view: metal, clear, worn, brushed and "
+  "dispersive finishes, over a mirror floor under the clouds, cut, exposed and tone mapped, and lit by lights",
+  "[Render][gpu]",
+  EBGEOMETRY_TEST_PRECISIONS)
 {
   using T    = TestType;
   using Vec3 = Vec3T<T>;
@@ -596,7 +597,7 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the physical
 
   const auto camera = Render::Camera<T>::fit(tape.computeBoundingVolume());
 
-  for (int variant = 0; variant < 4; variant++) {
+  for (int variant = 0; variant < 5; variant++) {
     Render::Settings<T> settings;
 
     settings.m_width         = 48;
@@ -610,8 +611,8 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the physical
     settings.m_backdrop = Render::Backdrop::Clouds;
 
     // The box takes the settings' finish, the sphere one of its own.
-    const char* box[]    = {"metal", "worn_metal", "brushed_metal", "satin"};
-    const char* sphere[] = {"polished_metal", "clear", "frosted", "clear"};
+    const char* box[]    = {"metal", "worn_metal", "brushed_metal", "satin", "glossy"};
+    const char* sphere[] = {"polished_metal", "clear", "frosted", "clear", "clear"};
 
     REQUIRE(Render::finishByName(box[variant], settings.m_finish));
     REQUIRE(Render::finishByName(sphere[variant], settings.m_finishes[1]));
@@ -625,6 +626,38 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the physical
     }
     if (variant == 2) {
       settings.m_exposure = T(-0.5);
+    }
+
+    // A softbox, a soft-edged spot with a radius, and a grid of lamps, under a warm key light.
+    if (variant == 4) {
+      settings.m_lightColor = Vec3(T(1), T(0.85), T(0.7));
+      settings.m_numLights  = 3;
+
+      Render::Light<T>& softbox = settings.m_lights[0];
+
+      softbox.m_kind      = Render::LightKind::Area;
+      softbox.m_position  = Vec3(T(-2), T(2), T(2));
+      softbox.m_direction = Vec3(T(1), T(-1), T(-1));
+      softbox.m_width     = T(1.5);
+      softbox.m_height    = T(1);
+
+      Render::Light<T>& spot = settings.m_lights[1];
+
+      spot.m_kind      = Render::LightKind::Spot;
+      spot.m_position  = Vec3(T(2), T(2.5), T(1));
+      spot.m_direction = Vec3(T(-1), T(-1.2), T(-0.5));
+      spot.m_radius    = T(0.1);
+      spot.m_cone      = T(25);
+      spot.m_color     = Vec3(T(0.4), T(0.6), T(1));
+
+      Render::Light<T>& grid = settings.m_lights[2];
+
+      grid.m_position = Vec3(T(-1), T(2), T(-2));
+      grid.m_radius   = T(0.05);
+      grid.m_copies   = 3;
+      grid.m_step     = Vec3(T(1), T(0), T(0));
+      grid.m_rows     = 2;
+      grid.m_rowStep  = Vec3(T(0), T(0), T(1));
     }
 
     if (variant == 3) {

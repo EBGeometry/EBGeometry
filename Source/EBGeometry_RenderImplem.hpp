@@ -581,6 +581,33 @@ timeStamp() noexcept
 }
 
 /**
+ * @brief Where each light of Settings::m_lights is sampled for one camera ray of ViewMode::Physical (see
+ * Shader::sampleLights()).
+ * @details Internal helper; not part of the public API. Kept apart from the Shader, which every view's kernel builds,
+ * so that only the physical view's kernel holds it.
+ * @tparam T Floating-point precision.
+ */
+template <class T>
+struct LightSamples
+{
+  /**
+   * @brief The point of each light that lights this ray's surfaces: on one copy of a repeated light, and over a
+   * sphere's disc or a rectangle for a light with a size.
+   */
+  Array<Vec3T<T>, Settings<T>::MaxLights> m_at;
+
+  /**
+   * @brief Each light's unit direction (Light::m_direction).
+   */
+  Array<Vec3T<T>, Settings<T>::MaxLights> m_aim;
+
+  /**
+   * @brief The middle of the shape's box, where the lights' intensities are given (Light::m_intensity).
+   */
+  Vec3T<T> m_middle;
+};
+
+/**
  * @brief Everything one pixel's rays share: the cut shape, the scene's scale, the floor, the light.
  * @details Internal helper; not part of the public API. Aligned to a cache line: built on the stack for each pixel, its
  * fields read for every ray, it otherwise straddles cache lines or not as each run's stack places it, and host renders
@@ -806,6 +833,77 @@ public:
   }
 
   /**
+   * @brief Where each light (Settings::m_lights) is sampled for one of a pixel's rays, in ViewMode::Physical.
+   * @details Ray a_sample of a_samples takes copy (a_sample + 7 i) mod n of light i's n copies, so that the pixel's
+   * rays cover the copies evenly, and a point of that copy: the ray's place in its pixel for a light of one copy,
+   * otherwise a point of a Hammersley set over the rays that share the copy, so that where a ray samples a copy does
+   * not follow where it is in the pixel. A sphere is sampled over the disc square to the direction from the middle of
+   * the scene, a rectangle over its area.
+   * @param[out] a_lights  The samples.
+   * @param[in]  a_dx      Where the ray is in its pixel, across (0 to 1).
+   * @param[in]  a_dy      Where the ray is in its pixel, down (0 to 1).
+   * @param[in]  a_sample  Which of the pixel's rays it is.
+   * @param[in]  a_samples How many rays the pixel has.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  inline void
+  sampleLights(LightSamples<T>& a_lights, const T a_dx, const T a_dy, const uint32_t a_sample, const uint32_t a_samples)
+    const noexcept
+  {
+    a_lights.m_middle = this->middle();
+
+    const uint32_t count =
+      (m_settings.m_numLights < Settings<T>::MaxLights) ? m_settings.m_numLights : Settings<T>::MaxLights;
+
+    for (uint32_t i = 0; i < count; i++) {
+      const Light<T>& light  = m_settings.m_lights[i];
+      const uint32_t  copies = this->copiesOf(light);
+      const uint32_t  copy   = (a_sample + 7U * i) % copies;
+      const uint32_t  share  = (a_samples + copies - 1U) / copies;
+      const uint32_t  index  = a_sample / copies;
+
+      // A point in the unit square: the ray's own, or the index-th of a Hammersley set of the rays sharing the copy.
+      T u = a_dx;
+      T v = a_dy;
+
+      if (copies > 1U) {
+        u = (T(index % share) + T(0.5)) / T(share);
+        v = radicalInverse(index % share);
+      }
+
+      if (a_samples <= 1U) {
+        u = T(0.5);
+        v = T(0.5);
+      }
+
+      const Vec3T<T> aim    = (light.m_direction.length2() > T(0)) ? unit(light.m_direction) : -m_up;
+      const uint32_t perRow = (light.m_copies > 0U) ? light.m_copies : 1U;
+      const Vec3T<T> center = light.m_position + T(copy % perRow) * light.m_step + T(copy / perRow) * light.m_rowStep;
+
+      Vec3T<T> across;
+      Vec3T<T> along;
+
+      a_lights.m_aim[i] = aim;
+
+      if (light.m_kind == LightKind::Area) {
+        this->lightAxes(aim, across, along);
+
+        a_lights.m_at[i] = center + ((u - T(0.5)) * light.m_width) * across + ((v - T(0.5)) * light.m_height) * along;
+      }
+      else {
+        const Vec3T<T> toward = center - a_lights.m_middle;
+
+        lightAxes((toward.length2() > T(0)) ? unit(toward) : m_up, across, along);
+
+        const T r   = light.m_radius * std::sqrt(u);
+        const T phi = T(2) * pi<T> * v;
+
+        a_lights.m_at[i] = center + (r * std::cos(phi)) * across + (r * std::sin(phi)) * along;
+      }
+    }
+  }
+
+  /**
    * @brief Where the next camera ray crosses the image, for a backdrop that changes across the view.
    * @param[in] a_x Across, from -width/height (left) to width/height (right).
    * @param[in] a_y Up, from -1 (bottom) to 1 (top).
@@ -851,18 +949,20 @@ public:
    * or 3 to refract every channel alike.
    * @param[in,out] a_result    Counts.
    * @param[out]    a_dispersed Whether the ray went through a dispersive solid: then only a_channel of the color holds.
+   * @param[in]     a_lights    Where the lights are sampled for this ray (see sampleLights()).
    * @return Linear RGB.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
   inline Vec3T<T>
-  shadePhysical(const Vec3T<T>& a_origin,
-                const Vec3T<T>& a_direction,
-                const T         a_near,
-                const T         a_dx,
-                const T         a_dy,
-                const uint32_t  a_channel,
-                PixelResult&    a_result,
-                bool&           a_dispersed) const noexcept
+  shadePhysical(const Vec3T<T>&        a_origin,
+                const Vec3T<T>&        a_direction,
+                const T                a_near,
+                const T                a_dx,
+                const T                a_dy,
+                const uint32_t         a_channel,
+                PixelResult&           a_result,
+                bool&                  a_dispersed,
+                const LightSamples<T>& a_lights) const noexcept
   {
     const RayT<T> ray{a_origin, a_direction};
     const HitT<T> hit = this->shown(ray, a_near);
@@ -887,7 +987,7 @@ public:
       }
     }
 
-    const Vec3T<T> color = this->physical(ray, a_near, hit, a_dx, a_dy, a_channel, a_dispersed);
+    const Vec3T<T> color = this->physical(ray, a_near, hit, a_dx, a_dy, a_channel, a_dispersed, a_lights);
     const T        front = onFloor ? tFloor : (hit.hit() ? hit.m_t : m_far);
 
     return m_onPlane ? this->drawOnPlane(ray, a_near, front, color) : color;
@@ -2542,7 +2642,7 @@ private:
     const T sun  = (g > T(0.99)) ? std::pow(g, T(900)) : T(0); // Below, the bright glow is too faint to show.
     const T glow = T(0.25) * g16 + T(2.5) * sun;
 
-    return sky + glow * Vec3T<T>(T(1), T(0.93), T(0.82));
+    return sky + glow * (Vec3T<T>(T(1), T(0.93), T(0.82)) * m_settings.m_lightColor);
   }
 
   /**
@@ -2591,17 +2691,36 @@ private:
    * @return The fraction of light, from 0 to 1.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
-  EBGEOMETRY_DEVICE_NOINLINE
   inline T
   physicalShadow(const Vec3T<T>& a_point, const Vec3T<T>& a_normal) const noexcept
   {
-    const RayT<T> ray{a_point + T(4) * m_eps * a_normal, m_light};
+    return this->shadowTowards(a_point, a_normal, m_light, T(2) * m_scale);
+  }
+
+  /**
+   * @brief How much of a light reaches a point along a direction, from up to a distance away (see physicalShadow()).
+   * @details Out of line on a device, where the key light and each of the lights call it.
+   * @param[in] a_point     Point.
+   * @param[in] a_normal    Unit normal there, on the side the light is to reach.
+   * @param[in] a_direction Unit direction towards the light.
+   * @param[in] a_reach     How far the light is.
+   * @return The fraction of light, from 0 to 1.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline T
+  shadowTowards(const Vec3T<T>& a_point,
+                const Vec3T<T>& a_normal,
+                const Vec3T<T>& a_direction,
+                const T         a_reach) const noexcept
+  {
+    const RayT<T> ray{a_point + T(4) * m_eps * a_normal, a_direction};
 
     T lit = T(1);
     T t   = T(0);
 
     for (int k = 0; k < 8 && lit > T(1e-3); k++) {
-      const HitT<T> hit = this->trace(ray, t, T(2) * m_scale);
+      const HitT<T> hit = this->trace(ray, t, a_reach);
 
       if (!hit.hit()) {
         break;
@@ -2713,14 +2832,37 @@ private:
   inline T
   microfacet(const Vec3T<T>& a_n, const Vec3T<T>& a_v, const T a_alpha, T& a_hv) const noexcept
   {
-    const T nl = dot(a_n, m_light);
+    return this->microfacetFrom(a_n, a_v, a_alpha, a_hv, m_light, m_settings.m_lightIntensity);
+  }
+
+  /**
+   * @brief A light's microfacet highlight before its Fresnel term, from a direction and an intensity (see
+   * microfacet()).
+   * @param[in]  a_n         Unit normal, towards the eye.
+   * @param[in]  a_v         Unit direction towards the eye.
+   * @param[in]  a_alpha     Roughness squared.
+   * @param[out] a_hv        The cosine between the half vector and a_v.
+   * @param[in]  a_l         Unit direction towards the light.
+   * @param[in]  a_intensity The light's intensity at the point (the diffuse term's factor).
+   * @return The highlight's strength, 0 where the light is behind the surface.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline T
+  microfacetFrom(const Vec3T<T>& a_n,
+                 const Vec3T<T>& a_v,
+                 const T         a_alpha,
+                 T&              a_hv,
+                 const Vec3T<T>& a_l,
+                 const T         a_intensity) const noexcept
+  {
+    const T nl = dot(a_n, a_l);
     const T nv = Math::max(dot(a_n, a_v), T(1e-4));
 
     if (nl <= T(0)) {
       return T(0);
     }
 
-    const Vec3T<T> h   = unit(m_light + a_v);
+    const Vec3T<T> h   = unit(a_l + a_v);
     const T        nh  = Math::max(dot(a_n, h), T(0));
     const T        a2  = a_alpha * a_alpha;
     const T        dd  = nh * nh * (a2 - T(1)) + T(1);
@@ -2732,7 +2874,7 @@ private:
     a_hv = dot(h, a_v);
 
     // The diffuse term is albedo times intensity times the cosine: the light's irradiance is pi times its intensity.
-    return pi<T> * m_settings.m_lightIntensity * d * vis * nl;
+    return pi<T> * a_intensity * d * vis * nl;
   }
 
   /**
@@ -2887,7 +3029,302 @@ private:
     const T ao   = m_settings.m_occlusion ? this->occlusion(a_point, a_normal) : T(1);
     const T fill = m_settings.m_fillIntensity * Math::max(T(0), dot(a_normal, m_fill));
 
-    return (m_settings.m_lightIntensity * diff + m_settings.m_ambient * sky * ao + fill) * a_albedo;
+    return ((m_settings.m_lightIntensity * diff) * m_settings.m_lightColor +
+            (m_settings.m_ambient * sky * ao + fill) * Vec3T<T>::ones()) *
+           a_albedo;
+  }
+
+  /**
+   * @brief The middle of the shape's box, or a point the camera looks at for an unbounded shape: where the lights'
+   * intensities are given (Light::m_intensity).
+   * @return The point.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  middle() const noexcept
+  {
+    const bool bounded = std::isfinite(m_object.m_low[0]) && std::isfinite(m_object.m_high[0]);
+
+    return bounded ? T(0.5) * (m_object.m_low + m_object.m_high) : m_eye + m_scale * m_forward;
+  }
+
+  /**
+   * @brief How many copies a light has (Light::m_copies times Light::m_rows), at least 1.
+   * @param[in] a_light The light.
+   * @return The count.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline uint32_t
+  copiesOf(const Light<T>& a_light) noexcept
+  {
+    const uint32_t copies = (a_light.m_copies > 0U) ? a_light.m_copies : 1U;
+    const uint32_t rows   = (a_light.m_rows > 0U) ? a_light.m_rows : 1U;
+
+    return copies * rows;
+  }
+
+  /**
+   * @brief Two unit axes square to a direction: a_across level (square to the up axis), unless the direction is along
+   * the up axis, and a_along square to both. A rectangle's width and height lie along them (Light::m_width).
+   * @param[in]  a_direction Unit direction.
+   * @param[out] a_across    The first axis.
+   * @param[out] a_along     The second axis.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  inline void
+  lightAxes(const Vec3T<T>& a_direction, Vec3T<T>& a_across, Vec3T<T>& a_along) const noexcept
+  {
+    const Vec3T<T> side = cross(m_up, a_direction);
+
+    a_across = (side.length2() > T(1e-8)) ? unit(side) : m_first;
+    a_along  = cross(a_direction, a_across);
+  }
+
+  /**
+   * @brief The van der Corput radical inverse of an index in base 2, from 0 to 1: the second coordinate of a Hammersley
+   * set.
+   * @param[in] a_index The index.
+   * @return The value.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  radicalInverse(uint32_t a_index) noexcept
+  {
+    a_index = (a_index << 16U) | (a_index >> 16U);
+    a_index = ((a_index & 0x00FF00FFU) << 8U) | ((a_index & 0xFF00FF00U) >> 8U);
+    a_index = ((a_index & 0x0F0F0F0FU) << 4U) | ((a_index & 0xF0F0F0F0U) >> 4U);
+    a_index = ((a_index & 0x33333333U) << 2U) | ((a_index & 0xCCCCCCCCU) >> 2U);
+    a_index = ((a_index & 0x55555555U) << 1U) | ((a_index & 0xAAAAAAAAU) >> 1U);
+
+    return T(a_index) * T(2.3283064365386963e-10);
+  }
+
+  /**
+   * @brief How strongly a light shines along a direction, from 0 to 1: a spot's cone, fading out towards its edge, and
+   * a rectangle's cosine to its face; 1 for a point.
+   * @param[in] a_light The light.
+   * @param[in] a_aim   Its unit direction.
+   * @param[in] a_out   Unit direction from the light.
+   * @return The factor.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  emission(const Light<T>& a_light, const Vec3T<T>& a_aim, const Vec3T<T>& a_out) noexcept
+  {
+    const T c = dot(a_aim, a_out);
+
+    if (a_light.m_kind == LightKind::Area) {
+      return Math::max(c, T(0));
+    }
+
+    if (a_light.m_kind == LightKind::Spot) {
+      const T edge  = std::cos(a_light.m_cone * pi<T> / T(180));
+      const T inner = std::cos((T(1) - Math::clamp(a_light.m_softness, T(0), T(1))) * a_light.m_cone * pi<T> / T(180));
+
+      if (c <= edge) {
+        return T(0);
+      }
+
+      if (c >= inner) {
+        return T(1);
+      }
+
+      const T x = (c - edge) / (inner - edge);
+
+      return x * x * (T(3) - T(2) * x);
+    }
+
+    return T(1);
+  }
+
+  /**
+   * @brief The light the lights (Settings::m_lights) give a surface point towards the eye, in ViewMode::Physical:
+   * diffuse by an albedo, and a highlight, each through what shadows it.
+   * @details Each light from where it is sampled for the ray (sampleLights()): one copy of a repeated light stands for
+   * all of them, so it counts as many times. Out of line on a device, where the physical view calls it at each kind of
+   * surface.
+   * @param[in] a_point  Point.
+   * @param[in] a_normal Unit normal, towards the eye.
+   * @param[in] a_v      Unit direction towards the eye.
+   * @param[in] a_albedo The diffuse albedo, already weighed by what the surface reflects or lets through.
+   * @param[in] a_alpha  Roughness squared.
+   * @param[in] a_f0     Reflectance looking straight at the surface, for an opaque surface's highlight.
+   * @param[in] a_ior    A transmissive solid's index, for its highlight by the exact Fresnel term, or 0 for a_f0's.
+   * @param[in] a_shine  Whether there is a highlight.
+   * @param[in] a_lights Where the lights are sampled.
+   * @return Linear RGB.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline Vec3T<T>
+  lightsAt(const Vec3T<T>&        a_point,
+           const Vec3T<T>&        a_normal,
+           const Vec3T<T>&        a_v,
+           const Vec3T<T>&        a_albedo,
+           const T                a_alpha,
+           const Vec3T<T>&        a_f0,
+           const T                a_ior,
+           const bool             a_shine,
+           const LightSamples<T>& a_lights) const noexcept
+  {
+    Vec3T<T> sum = Vec3T<T>::zeros();
+
+    const uint32_t count =
+      (m_settings.m_numLights < Settings<T>::MaxLights) ? m_settings.m_numLights : Settings<T>::MaxLights;
+
+    for (uint32_t i = 0; i < count; i++) {
+      const Light<T>& light = m_settings.m_lights[i];
+
+      if (!light.m_on) {
+        continue;
+      }
+
+      const Vec3T<T> d  = a_lights.m_at[i] - a_point;
+      const T        r2 = Math::max(d.length2(), T(1e-12) * m_scale * m_scale);
+      const T        r  = std::sqrt(r2);
+      const Vec3T<T> l  = d / r;
+      const T        nl = dot(a_normal, l);
+
+      if (nl <= T(0)) {
+        continue;
+      }
+
+      const T d0 = (light.m_position - a_lights.m_middle).length2();
+      const T e  = light.m_intensity * T(copiesOf(light)) * (d0 / r2) * emission(light, a_lights.m_aim[i], -l);
+
+      if (e <= T(0)) {
+        continue;
+      }
+
+      const T lit = m_settings.m_shadows ? this->shadowTowards(a_point, a_normal, l, r) : T(1);
+
+      if (lit <= T(0)) {
+        continue;
+      }
+
+      Vec3T<T> c = (e * nl) * a_albedo;
+
+      if (a_shine) {
+        T       hv = T(0);
+        const T m  = this->microfacetFrom(a_normal, a_v, a_alpha, hv, l, e);
+
+        if (m > T(0)) {
+          c += (a_ior > T(0)) ? (m * fresnel(T(1), a_ior, Math::clamp(hv, T(0), T(1)))) * Vec3T<T>::ones()
+                              : m * schlick(a_f0, hv);
+        }
+      }
+
+      sum += lit * (c * light.m_color);
+    }
+
+    return sum;
+  }
+
+  /**
+   * @brief The nearest light a ray sees within an interval, and its light (ViewMode::Physical): a sphere, or the front
+   * of a rectangle, of any copy; a point is never seen.
+   * @details A sphere whose light falls off as m_intensity d0^2 / r^2 has the radiance m_intensity d0^2 / (pi R^2), and
+   * a rectangle facing the point, m_intensity d0^2 / (width height): what makes the light seen agree with the light
+   * cast.
+   * @param[in]  a_ray    Ray, with a unit direction.
+   * @param[in]  a_from   Where along it to start looking.
+   * @param[in]  a_until  Where to stop.
+   * @param[in]  a_lights Where the lights are sampled (their directions and the middle of the scene).
+   * @param[out] a_glow   The light's radiance, when one is seen.
+   * @return Whether one is seen.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline bool
+  seesLight(const RayT<T>& a_ray, const T a_from, const T a_until, const LightSamples<T>& a_lights, Vec3T<T>& a_glow)
+    const noexcept
+  {
+    T    best  = a_until;
+    bool found = false;
+
+    const uint32_t count =
+      (m_settings.m_numLights < Settings<T>::MaxLights) ? m_settings.m_numLights : Settings<T>::MaxLights;
+
+    for (uint32_t i = 0; i < count; i++) {
+      const Light<T>& light = m_settings.m_lights[i];
+      const bool      area  = light.m_kind == LightKind::Area;
+
+      if (!light.m_on || (area ? (light.m_width <= T(0) || light.m_height <= T(0)) : light.m_radius <= T(0))) {
+        continue;
+      }
+
+      const Vec3T<T> aim    = a_lights.m_aim[i];
+      const T        d0     = (light.m_position - a_lights.m_middle).length2();
+      const uint32_t copies = copiesOf(light);
+      const uint32_t perRow = (light.m_copies > 0U) ? light.m_copies : 1U;
+
+      Vec3T<T> across;
+      Vec3T<T> along;
+
+      if (area) {
+        this->lightAxes(aim, across, along);
+      }
+
+      for (uint32_t k = 0; k < copies; k++) {
+        const Vec3T<T> center = light.m_position + T(k % perRow) * light.m_step + T(k / perRow) * light.m_rowStep;
+
+        T t = T(-1);
+
+        if (area) {
+          const T facing = dot(a_ray.m_direction, aim);
+
+          if (facing < T(0)) {
+            t = dot(center - a_ray.m_origin, aim) / facing;
+
+            const Vec3T<T> q = a_ray.at(t) - center;
+
+            t =
+              (std::abs(dot(q, across)) <= T(0.5) * light.m_width && std::abs(dot(q, along)) <= T(0.5) * light.m_height)
+                ? t
+                : T(-1);
+          }
+        }
+        else {
+          const Vec3T<T> oc   = a_ray.m_origin - center;
+          const T        b    = dot(oc, a_ray.m_direction);
+          const T        disc = b * b - (oc.length2() - light.m_radius * light.m_radius);
+
+          t = (disc >= T(0)) ? -b - std::sqrt(disc) : T(-1);
+        }
+
+        if (t > a_from && t < best) {
+          const T size = area ? light.m_width * light.m_height : pi<T> * light.m_radius * light.m_radius;
+
+          best   = t;
+          found  = true;
+          a_glow = (light.m_intensity * d0 / size * emission(light, aim, -a_ray.m_direction)) * light.m_color;
+        }
+      }
+    }
+
+    return found;
+  }
+
+  /**
+   * @brief What a ray sees beyond the last surface the physical view follows it to: the nearest light it meets, or the
+   * backdrop.
+   * @param[in] a_origin    Where the ray starts.
+   * @param[in] a_direction Unit direction.
+   * @param[in] a_lights    Where the lights are sampled.
+   * @return Linear RGB.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  beyond(const Vec3T<T>& a_origin, const Vec3T<T>& a_direction, const LightSamples<T>& a_lights) const noexcept
+  {
+    Vec3T<T> glow = Vec3T<T>::zeros();
+
+    if (m_settings.m_numLights > 0U &&
+        this->seesLight(RayT<T>{a_origin, a_direction}, T(0), Math::Limits<T>::infinity(), a_lights, glow)) {
+      return glow;
+    }
+
+    return this->background(a_direction);
   }
 
   /**
@@ -2909,18 +3346,20 @@ private:
    * @param[in]  a_dy        Where the ray is in its pixel, down (0 to 1).
    * @param[in]  a_channel   The channel followed through a dispersive solid, or 3 for none.
    * @param[out] a_dispersed Whether the ray went through a dispersive solid.
+   * @param[in]  a_lights    Where the lights are sampled for this ray (see sampleLights()).
    * @return Linear RGB, exposed and tone mapped (see toneMapped()).
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
   EBGEOMETRY_DEVICE_NOINLINE
   inline Vec3T<T>
-  physical(const RayT<T>& a_ray,
-           const T        a_near,
-           const HitT<T>& a_hit,
-           const T        a_dx,
-           const T        a_dy,
-           const uint32_t a_channel,
-           bool&          a_dispersed) const noexcept
+  physical(const RayT<T>&         a_ray,
+           const T                a_near,
+           const HitT<T>&         a_hit,
+           const T                a_dx,
+           const T                a_dy,
+           const uint32_t         a_channel,
+           bool&                  a_dispersed,
+           const LightSamples<T>& a_lights) const noexcept
   {
     RayT<T>  ray    = a_ray;
     HitT<T>  hit    = a_hit;
@@ -2928,6 +3367,11 @@ private:
     Vec3T<T> color  = Vec3T<T>::zeros();
     Vec3T<T> weight = Vec3T<T>::ones();
     T        before = T(0);
+
+    // Whether the ray has met the shape: the lights are seen only after it has, in the shape's reflections and
+    // refractions, not by the camera itself nor in the floor, as a studio's lights are out of shot.
+    bool       touched = false;
+    const bool lights  = m_settings.m_numLights > 0U;
 
     a_dispersed = false;
 
@@ -2942,6 +3386,17 @@ private:
       const T        tFloor = (m_hasFloor && down < T(0)) ? (m_floorLevel - dot(ray.m_origin, m_up)) / down : T(-1);
       const bool     floor  = tFloor > seeing && (!hit.hit() || tFloor < hit.m_t);
       const bool     last   = bounce == bounces;
+
+      if (lights && touched) {
+        const T  until = floor ? tFloor : (hit.hit() ? hit.m_t : Math::Limits<T>::infinity());
+        Vec3T<T> glow  = Vec3T<T>::zeros();
+
+        if (this->seesLight(ray, seeing, until, a_lights, glow)) {
+          color += weight * glow;
+
+          break;
+        }
+      }
 
       if (!hit.hit() && !floor) {
         color += weight * this->background(dir);
@@ -2965,7 +3420,12 @@ private:
           break;
         }
 
-        const Vec3T<T> own = this->diffuse(p, m_up, this->floorAlbedo(p, before + tFloor), lit);
+        const Vec3T<T> albedo = this->floorAlbedo(p, before + tFloor);
+        Vec3T<T>       own    = this->diffuse(p, m_up, albedo, lit);
+
+        if (lights) {
+          own += this->lightsAt(p, m_up, -dir, albedo, T(1), Vec3T<T>::zeros(), T(0), false, a_lights);
+        }
 
         if (m_settings.m_floorStyle != FloorStyle::Mirror || last) {
           color += weight * (fade * own + (T(1) - fade) * under);
@@ -2991,6 +3451,8 @@ private:
 
       const Vec3T<T> p = hit.m_point;
       const Vec3T<T> v = -dir;
+
+      touched = true;
 
       Vec3T<T>  n      = (hit.m_normal.length2() > T(0)) ? hit.m_normal : this->normal(p);
       Finish<T> finish = this->finishOf(hit.m_primitive);
@@ -3094,12 +3556,17 @@ private:
         if (entering) {
           const T lit = m_settings.m_shadows ? this->physicalShadow(p, nf) : T(1);
 
-          color += weight * (lit * this->clearHighlight(nf, v, alpha, ior));
+          color += weight * (lit * this->clearHighlight(nf, v, alpha, ior) * m_settings.m_lightColor);
+
+          if (lights) {
+            color +=
+              weight * this->lightsAt(p, nf, v, Vec3T<T>::zeros(), alpha, Vec3T<T>::zeros(), ior, true, a_lights);
+          }
         }
 
         if (total) {
           if (last) {
-            color += weight * this->background(mirror);
+            color += weight * this->beyond(p + T(4) * m_eps * nf, mirror, a_lights);
 
             break;
           }
@@ -3107,13 +3574,18 @@ private:
           ray = RayT<T>{p + T(4) * m_eps * nf, mirror};
         }
         else {
-          color += weight * fr * this->background(mirror);
+          color += weight * fr * this->beyond(p + T(4) * m_eps * nf, mirror, a_lights);
 
           // What is not reflected: the opaque part lit as a diffuse surface, the rest goes through.
           if (trans < T(1)) {
-            const T lit = m_settings.m_shadows ? this->physicalShadow(p, nf) : T(1);
+            const T        lit  = m_settings.m_shadows ? this->physicalShadow(p, nf) : T(1);
+            const Vec3T<T> part = ((T(1) - fr) * (T(1) - trans)) * albedo;
 
-            color += weight * ((T(1) - fr) * (T(1) - trans)) * this->diffuse(p, nf, albedo, lit);
+            color += weight * this->diffuse(p, nf, part, lit);
+
+            if (lights) {
+              color += weight * this->lightsAt(p, nf, v, part, alpha, Vec3T<T>::zeros(), T(0), false, a_lights);
+            }
           }
 
           weight = ((T(1) - fr) * trans) * weight;
@@ -3122,9 +3594,9 @@ private:
           const Vec3T<T> blurred = tilted(through, rough * rough, a_dx, a_dy);
           const Vec3T<T> onward  = (dot(blurred, nf) < T(0)) ? blurred : through;
 
-          // The last bounce: what goes through sees the backdrop beyond.
+          // The last bounce: what goes through sees the backdrop beyond, or a light.
           if (last) {
-            color += weight * this->background(onward);
+            color += weight * this->beyond(p - T(4) * m_eps * nf, onward, a_lights);
 
             break;
           }
@@ -3142,11 +3614,17 @@ private:
         const Vec3T<T> kS   = (T(1) - T(0.7) * rough * rough) * fr;
         const T        most = Math::max(fr[0], Math::max(fr[1], fr[2]));
 
+        const Vec3T<T> part = ((T(1) - metallic) * (T(1) - most)) * albedo;
+
         if (metallic < T(1)) {
-          color += weight * (((T(1) - metallic) * (T(1) - most)) * this->diffuse(p, nf, albedo, lit));
+          color += weight * this->diffuse(p, nf, part, lit);
         }
 
-        color += weight * (lit * this->highlight(nf, v, alpha, f0));
+        color += weight * (lit * this->highlight(nf, v, alpha, f0) * m_settings.m_lightColor);
+
+        if (lights) {
+          color += weight * this->lightsAt(p, nf, v, part, alpha, f0, T(0), true, a_lights);
+        }
 
         // The reflection, tilted by roughness over the pixel's rays, kept above the surface.
         const Vec3T<T> mirror = dir + (T(2) * cosI) * nf;
@@ -3154,7 +3632,7 @@ private:
         const Vec3T<T> out    = (dot(bent, nf) > T(0)) ? bent : mirror;
 
         if (last) {
-          color += weight * kS * this->background(out);
+          color += weight * kS * this->beyond(p + T(4) * m_eps * nf, out, a_lights);
 
           break;
         }
@@ -3909,6 +4387,29 @@ literal(const ViewMode a_mode)
 }
 
 /**
+ * @brief A kind of light as a C++ literal.
+ * @details Internal helper; not part of the public API.
+ * @param[in] a_kind Kind.
+ * @return The enumerator's qualified name.
+ */
+EBGEOMETRY_HOST
+inline std::string
+literal(const LightKind a_kind)
+{
+  switch (a_kind) {
+  case LightKind::Spot: {
+    return "EBGeometry::Render::LightKind::Spot";
+  }
+  case LightKind::Area: {
+    return "EBGeometry::Render::LightKind::Area";
+  }
+  default: {
+    return "EBGeometry::Render::LightKind::Point";
+  }
+  }
+}
+
+/**
  * @brief A tone map as a C++ literal.
  * @details Internal helper; not part of the public API.
  * @param[in] a_toneMap Tone map.
@@ -4140,8 +4641,51 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   }
 
   field("settings", "m_bounces", a_settings.m_bounces, settings.m_bounces);
+  field("settings", "m_lightColor", a_settings.m_lightColor, settings.m_lightColor);
+  field("settings", "m_numLights", a_settings.m_numLights, settings.m_numLights);
+
+  // The lights in use, each field that differs from a light's defaults.
+  const Light<T> plain;
+
+  for (uint32_t i = 0; i < a_settings.m_numLights && i < Settings<T>::MaxLights; i++) {
+    const Light<T>&   light = a_settings.m_lights[i];
+    const std::string name  = "m_lights[" + std::to_string(i) + "]";
+
+    field("settings", (name + ".m_kind").c_str(), light.m_kind, plain.m_kind);
+    field("settings", (name + ".m_on").c_str(), light.m_on, plain.m_on);
+    field("settings", (name + ".m_position").c_str(), light.m_position, plain.m_position);
+    field("settings", (name + ".m_direction").c_str(), light.m_direction, plain.m_direction);
+    field("settings", (name + ".m_color").c_str(), light.m_color, plain.m_color);
+    field("settings", (name + ".m_intensity").c_str(), light.m_intensity, plain.m_intensity);
+    field("settings", (name + ".m_radius").c_str(), light.m_radius, plain.m_radius);
+    field("settings", (name + ".m_width").c_str(), light.m_width, plain.m_width);
+    field("settings", (name + ".m_height").c_str(), light.m_height, plain.m_height);
+    field("settings", (name + ".m_cone").c_str(), light.m_cone, plain.m_cone);
+    field("settings", (name + ".m_softness").c_str(), light.m_softness, plain.m_softness);
+    field("settings", (name + ".m_copies").c_str(), light.m_copies, plain.m_copies);
+    field("settings", (name + ".m_step").c_str(), light.m_step, plain.m_step);
+    field("settings", (name + ".m_rows").c_str(), light.m_rows, plain.m_rows);
+    field("settings", (name + ".m_rowStep").c_str(), light.m_rowStep, plain.m_rowStep);
+  }
 
   return code;
+}
+
+EBGEOMETRY_HOST
+inline const char*
+lightKindName(const LightKind a_kind) noexcept
+{
+  switch (a_kind) {
+  case LightKind::Spot: {
+    return "spot";
+  }
+  case LightKind::Area: {
+    return "area";
+  }
+  default: {
+    return "point";
+  }
+  }
 }
 
 EBGEOMETRY_HOST
@@ -4684,6 +5228,8 @@ struct PhysicalQuery
     Vec3T<T> sum   = Vec3T<T>::zeros();
     Vec3T<T> count = Vec3T<T>::zeros();
 
+    LightSamples<T> lights;
+
     for (uint32_t s = 0; s < n * n; s++) {
       const T dx = (T(s % n) + T(0.5)) / T(n);
       const T dy = (T(s / n) + T(0.5)) / T(n);
@@ -4712,7 +5258,12 @@ struct PhysicalQuery
       const uint32_t channel   = (n > 1U) ? (s % n + s / n) % 3U : 3U;
       bool           dispersed = false;
 
-      const Vec3T<T> color = shader.shadePhysical(origin, direction, nearClip, dx, dy, channel, result, dispersed);
+      if (settings.m_numLights > 0U) {
+        shader.sampleLights(lights, dx, dy, s, n * n);
+      }
+
+      const Vec3T<T> color =
+        shader.shadePhysical(origin, direction, nearClip, dx, dy, channel, result, dispersed, lights);
 
       if (dispersed) {
         sum[channel] += color[channel];
@@ -4950,6 +5501,43 @@ Renderer<T>::check(const Camera<T>& a_camera) const
     "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (%g, %u)",
     double(m_settings.m_exposure),
     unsigned(m_settings.m_toneMap));
+  EBGEOMETRY_REQUIRE(m_settings.m_numLights <= Settings<T>::MaxLights,
+                     "Render::Renderer: there are at most %u lights (%u)",
+                     unsigned(Settings<T>::MaxLights),
+                     unsigned(m_settings.m_numLights));
+
+  for (uint32_t i = 0; i < m_settings.m_numLights; i++) {
+    const Light<T>& light = m_settings.m_lights[i];
+
+    EBGEOMETRY_REQUIRE(uint8_t(light.m_kind) < NumLightKinds && light.m_intensity >= T(0) && light.m_radius >= T(0) &&
+                         light.m_width >= T(0) && light.m_height >= T(0),
+                       "Render::Renderer: light %u's kind must be one of LightKind's, and its intensity and size must "
+                       "not be negative (%u, %g, %g, %g, %g)",
+                       unsigned(i),
+                       unsigned(light.m_kind),
+                       double(light.m_intensity),
+                       double(light.m_radius),
+                       double(light.m_width),
+                       double(light.m_height));
+    EBGEOMETRY_REQUIRE(light.m_kind == LightKind::Point || light.m_direction.length2() > T(0),
+                       "Render::Renderer: light %u, a spot or a rectangle, must have a direction",
+                       unsigned(i));
+    EBGEOMETRY_REQUIRE(light.m_kind != LightKind::Spot || (light.m_cone > T(0) && light.m_cone <= T(90) &&
+                                                           light.m_softness >= T(0) && light.m_softness <= T(1)),
+                       "Render::Renderer: light %u's cone must be above 0 and at most 90 degrees, and its softness "
+                       "from 0 to 1 (%g, %g)",
+                       unsigned(i),
+                       double(light.m_cone),
+                       double(light.m_softness));
+    EBGEOMETRY_REQUIRE(light.m_copies >= 1U && light.m_rows >= 1U &&
+                         uint64_t(light.m_copies) * uint64_t(light.m_rows) <= Settings<T>::MaxLightCopies,
+                       "Render::Renderer: light %u must have at least one copy and one row, and at most %u copies "
+                       "(%u x %u)",
+                       unsigned(i),
+                       unsigned(Settings<T>::MaxLightCopies),
+                       unsigned(light.m_copies),
+                       unsigned(light.m_rows));
+  }
   EBGEOMETRY_REQUIRE(m_settings.m_insideSaturation >= T(0) && m_settings.m_insideSaturation <= T(1) &&
                        m_settings.m_insideBrightness >= T(0) && m_settings.m_insideBrightness <= T(1),
                      "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (%g, %g)",

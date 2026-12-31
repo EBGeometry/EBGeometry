@@ -928,6 +928,62 @@ viewOf(const Language::Model<T>&        a_model,
   if (view.has("tone")) {
     a_settings.m_toneMap = Render::ToneMap(view.code("tone", {"shoulder", "filmic"}));
   }
+
+  // The key light as a direction in the scene (the sun), its color, strength and size; the sky's and the fill light's
+  // strengths; the floor's color and reflectance.
+  if (view.has("sun")) {
+    a_settings.m_light           = view.vector<T>("sun");
+    a_settings.m_lightFromCamera = false;
+  }
+
+  a_settings.m_lightColor     = view.vector<T>("sun_color", a_settings.m_lightColor);
+  a_settings.m_lightIntensity = T(std::max(0.0, view.number("sun_intensity", double(a_settings.m_lightIntensity))));
+  a_settings.m_lightSize      = T(std::max(0.0, view.number("sun_size", double(a_settings.m_lightSize))));
+  a_settings.m_ambient        = T(std::max(0.0, view.number("ambient", double(a_settings.m_ambient))));
+  a_settings.m_fillIntensity  = T(std::max(0.0, view.number("fill", double(a_settings.m_fillIntensity))));
+  a_settings.m_floorColor     = view.vector<T>("floor_color", a_settings.m_floorColor);
+  a_settings.m_floorReflectance =
+    T(std::clamp(view.number("floor_reflectance", double(a_settings.m_floorReflectance)), 0.0, 1.0));
+
+  // The lights (light.NAME = "point", "spot" or "area", with light.NAME.FIELD), the first eight in the block's order;
+  // a value out of the renderer's range (which the model's check warns about) is brought into it.
+  a_settings.m_numLights = 0;
+
+  for (const std::string& key : view.keys()) {
+    if (key.rfind("light.", 0) != 0 || key.find('.', 6) != std::string::npos ||
+        a_settings.m_numLights == Render::Settings<T>::MaxLights) {
+      continue;
+    }
+
+    const std::string field = key + ".";
+    const auto        count = [&view, &field](const char* a_name) {
+      return uint32_t(std::clamp(std::round(view.number(field + a_name, 1.0)), 1.0, 64.0));
+    };
+
+    Render::Light<T> light;
+
+    light.m_kind      = Render::LightKind(view.code(key, {"point", "spot", "area"}));
+    light.m_on        = view.flag(field + "on", light.m_on);
+    light.m_position  = view.vector<T>(field + "position", light.m_position);
+    light.m_direction = view.vector<T>(field + "direction", light.m_direction);
+    light.m_color     = view.vector<T>(field + "color", light.m_color);
+    light.m_intensity = T(std::max(0.0, view.number(field + "intensity", double(light.m_intensity))));
+    light.m_radius    = T(std::max(0.0, view.number(field + "radius", double(light.m_radius))));
+    light.m_width     = T(std::max(0.0, view.number(field + "width", double(light.m_width))));
+    light.m_height    = T(std::max(0.0, view.number(field + "height", double(light.m_height))));
+    light.m_cone      = T(std::clamp(view.number(field + "cone", double(light.m_cone)), 0.1, 90.0));
+    light.m_softness  = T(std::clamp(view.number(field + "softness", double(light.m_softness)), 0.0, 1.0));
+    light.m_copies    = count("copies");
+    light.m_rows      = std::min(count("rows"), Render::Settings<T>::MaxLightCopies / light.m_copies);
+    light.m_step      = view.vector<T>(field + "step", light.m_step);
+    light.m_rowStep   = view.vector<T>(field + "row_step", light.m_rowStep);
+
+    if (light.m_direction.length2() == T(0)) {
+      light.m_direction = Vec3T<T>(T(0), T(-1), T(0));
+    }
+
+    a_settings.m_lights[a_settings.m_numLights++] = light;
+  }
 }
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
@@ -1110,6 +1166,45 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
     }
     if (key.rfind("finish.", 0) == 0 && value->m_type == Language::Properties::Type::Number) {
       text += ", " + key + " = " + number(value->m_number);
+    }
+  }
+
+  // The lights, the sun and the floor's color and reflectance, as the view block gives them.
+  for (const std::string& key : view.keys()) {
+    static const char* const lighting[] = {
+      "sun", "sun_color", "sun_intensity", "sun_size", "ambient", "fill", "floor_color", "floor_reflectance"};
+
+    const bool named = std::find_if(std::begin(lighting), std::end(lighting), [&key](const char* a_name) {
+                         return key == a_name;
+                       }) != std::end(lighting);
+
+    if (!named && key.rfind("light.", 0) != 0) {
+      continue;
+    }
+
+    const Language::Properties::Value* value = view.find(key);
+
+    switch (value->m_type) {
+    case Language::Properties::Type::Number: {
+      text += ", " + key + " = " + number(value->m_number);
+
+      break;
+    }
+    case Language::Properties::Type::Vector: {
+      text += ", " + key + " = " + vector(value->m_vector);
+
+      break;
+    }
+    case Language::Properties::Type::String: {
+      text += ", " + key + " = \"" + value->m_string + "\"";
+
+      break;
+    }
+    default: {
+      text += ", " + key + " = " + (value->m_number != 0.0 ? "true" : "false");
+
+      break;
+    }
     }
   }
 
