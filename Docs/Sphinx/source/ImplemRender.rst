@@ -79,10 +79,10 @@ default.
    * - ``m_viewMode``, ``m_xrayOpacity``
      - What is drawn: ``ViewMode::Shaded`` (the default), ``Physical``, ``Depth``, ``XRay``, ``CostHit`` or
        ``CostCrossing`` (see :ref:`Chap:Rendering`); how opaque each surface is in an x-ray.
-   * - ``m_finish``, ``m_finishes``, ``m_hasFinish``, ``m_bounces``
+   * - ``m_finish``, ``m_finishes``, ``m_hasFinish``, ``m_bounces``, ``m_tracedGlass``
      - In the physical view: the finish of every surface, the finishes of the first ``Settings::PrimitiveColors``
-       keys that have their own (colored by primitive), and how many reflections and refractions a ray is followed
-       through (6). See `The physical view`_.
+       keys that have their own (colored by primitive), how many reflections and refractions a ray is followed
+       through (6), and whether what a clear solid reflects is traced too (off). See `The physical view`_.
    * - ``m_lightColor``, ``m_lights``, ``m_numLights``
      - In the physical view: the key light's color, and up to ``Settings::MaxLights`` (8) lights besides it, points,
        spots or rectangles, each alone or repeated in a row or a grid. See `The physical view`_.
@@ -299,10 +299,13 @@ the colors separate only with several rays per pixel; with one, as a viewer draw
 disperses.
 
 The section plane cuts the physical view as it cuts the shaded one: the cut face is opaque, in the cut color, with its
-key's finish, and the plane's contour, sheet and lines are drawn over it. Hidden primitives are seen through; the ghost
-of the removed side and the see-through surfaces are not drawn. Each ray follows one path: at a clear solid it goes
-through, and what the solid's surface reflects is taken from the backdrop alone, not from the floor or other objects
-beside it. Light is not bent on its way to a surface: a clear solid casts a lighter shadow, not a focused one. The
+key's finish, and the plane's contour, sheet and lines are drawn over it. Hidden primitives are seen through; the
+ghost of the removed side and the see-through surfaces are not drawn. Each ray follows one path: at a clear solid it
+goes through, and what the solid's surface reflects is taken from the backdrop alone, not from the floor or other
+objects beside it, unless ``m_tracedGlass`` is on: each of a pixel's rays then follows either the reflection or the
+refraction, a share of them reflecting (at least a quarter, so that a faint reflection is not left to one ray), so
+that its reflections show the floor, the shape and its own inside, at the cost of needing several rays per pixel to
+look even. Light is not bent on its way to a surface: a clear solid casts a lighter shadow, not a focused one. The
 finishes by key apply when colored by primitive; with another coloring, every surface takes ``m_finish``.
 ``m_bounces`` is followed up to ``Settings::MaxBounces`` (64).
 

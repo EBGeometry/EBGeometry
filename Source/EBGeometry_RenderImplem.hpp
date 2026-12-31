@@ -605,6 +605,18 @@ struct LightSamples
    * @brief The middle of the shape's box, where the lights' intensities are given (Light::m_intensity).
    */
   Vec3T<T> m_middle;
+
+  /**
+   * @brief Where the ray is among its pixel's rays, from 0 to 1: the rays' values spread evenly over [0, 1), rotated
+   * by an offset of the pixel's own, so that a choice made by comparing it with a probability (Settings::m_tracedGlass)
+   * splits the pixel's rays in that proportion.
+   */
+  T m_path;
+
+  /**
+   * @brief How many rays the pixel has (m_path's).
+   */
+  uint32_t m_paths;
 };
 
 /**
@@ -3388,6 +3400,10 @@ private:
     Vec3T<T> weight = Vec3T<T>::ones();
     T        before = T(0);
 
+    // The ray's place among the rays of its pixel that took the same path so far, and how many they are.
+    T path  = a_lights.m_path;
+    T paths = T(a_lights.m_paths);
+
     // Whether the ray has met the shape: the lights are seen only after it has, in the shape's reflections and
     // refractions, not by the camera itself nor in the floor, as a studio's lights are out of shot.
     bool       touched = false;
@@ -3594,7 +3610,33 @@ private:
           ray = RayT<T>{p + T(4) * m_eps * nf, mirror};
         }
         else {
-          color += weight * fr * this->beyond(p + T(4) * m_eps * nf, mirror, a_lights);
+          // Traced, before the last bounce, the ray follows the reflection or the refraction, a share of the rays
+          // that came this way reflecting, each path's weight divided by its share; otherwise the reflection sees
+          // what is beyond. The share is the reflectance kept between a quarter and three quarters, so that a faint
+          // reflection (a glass's few percent) is not left to one ray in many, and a whole number of those rays: the
+          // rays are spread evenly over [0, 1) by place (LightSamples::m_path), so exactly that many lie below it,
+          // and the pixel adds up to what the surface reflects and refracts without the noise of the weights. Each
+          // side's rays, their places stretched back over [0, 1), are spread evenly again for the next choice.
+          const bool traced = m_settings.m_tracedGlass && !last;
+
+          T share = Math::clamp(fr, T(0.25), T(0.75));
+
+          if (traced && paths >= T(2)) {
+            const T least = std::ceil(T(0.25) * paths);
+
+            share = Math::clamp(std::round(paths * fr), least, paths - least) / paths;
+          }
+
+          const bool reflect = traced && path < share;
+
+          if (traced) {
+            path  = reflect ? path / share : (path - share) / (T(1) - share);
+            paths = std::round(paths * (reflect ? share : T(1) - share));
+          }
+
+          if (!traced) {
+            color += weight * fr * this->beyond(p + T(4) * m_eps * nf, mirror, a_lights);
+          }
 
           // What is not reflected: the opaque part lit as a diffuse surface, the rest goes through.
           if (trans < T(1)) {
@@ -3608,20 +3650,26 @@ private:
             }
           }
 
-          weight = ((T(1) - fr) * trans) * weight;
-
-          const Vec3T<T> through = unit(eta * dir + (eta * cosI - cosT) * nf);
-          const Vec3T<T> blurred = tilted(through, rough * rough, a_dx, a_dy);
-          const Vec3T<T> onward  = (dot(blurred, nf) < T(0)) ? blurred : through;
-
-          // The last bounce: what goes through sees the backdrop beyond, or a light.
-          if (last) {
-            color += weight * this->beyond(p - T(4) * m_eps * nf, onward, a_lights);
-
-            break;
+          if (reflect) {
+            weight = (fr / share) * weight;
+            ray    = RayT<T>{p + T(4) * m_eps * nf, mirror};
           }
+          else {
+            weight = ((traced ? (T(1) - fr) / (T(1) - share) : T(1) - fr) * trans) * weight;
 
-          ray = RayT<T>{p - T(4) * m_eps * nf, onward};
+            const Vec3T<T> through = unit(eta * dir + (eta * cosI - cosT) * nf);
+            const Vec3T<T> blurred = tilted(through, rough * rough, a_dx, a_dy);
+            const Vec3T<T> onward  = (dot(blurred, nf) < T(0)) ? blurred : through;
+
+            // The last bounce: what goes through sees the backdrop beyond, or a light.
+            if (last) {
+              color += weight * this->beyond(p - T(4) * m_eps * nf, onward, a_lights);
+
+              break;
+            }
+
+            ray = RayT<T>{p - T(4) * m_eps * nf, onward};
+          }
         }
       }
       else {
@@ -4662,6 +4710,7 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   }
 
   field("settings", "m_bounces", a_settings.m_bounces, settings.m_bounces);
+  field("settings", "m_tracedGlass", a_settings.m_tracedGlass, settings.m_tracedGlass);
   field("settings", "m_lightColor", a_settings.m_lightColor, settings.m_lightColor);
   field("settings", "m_numLights", a_settings.m_numLights, settings.m_numLights);
 
@@ -5282,6 +5331,22 @@ struct PhysicalQuery
       if (settings.m_numLights > 0U) {
         shader.sampleLights(lights, dx, dy, s, n * n);
       }
+
+      // The ray's place among the pixel's rays, rotated by an offset hashed from the pixel's index (in 24 bits, exact
+      // in either precision), so that neighboring pixels' rays do not choose alike.
+      uint32_t key = a_index * 0x9E3779B9U;
+
+      key ^= key >> 16U;
+      key *= 0x7FEB352DU;
+      key ^= key >> 15U;
+      key *= 0x846CA68BU;
+      key ^= key >> 16U;
+
+      const T offset = T(key >> 8U) / T(16777216);
+      const T place  = (T(s) + T(0.5)) / T(n * n) + offset;
+
+      lights.m_path  = place - std::floor(place);
+      lights.m_paths = n * n;
 
       const Vec3T<T> color =
         shader.shadePhysical(origin, direction, nearClip, dx, dy, channel, result, dispersed, lights);

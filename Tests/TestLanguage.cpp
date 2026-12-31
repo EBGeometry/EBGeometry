@@ -790,6 +790,44 @@ TEMPLATE_TEST_CASE("Language: the view block takes smooth_normals as true or fal
   }
 }
 
+TEMPLATE_TEST_CASE("Language: the view block takes the rays per pixel, the bounces and traced glass, and warns about "
+                   "values out of the renderer's ranges",
+                   "[Language]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string model =
+    "ebg 1\nmaterial red\nobject overlay {\n  region r1 = sphere((0, 0, 0), 1) material red\n}\n";
+
+  CHECK(Language::parse<T>(model + "view { supersampling = 15, bounces = 0, traced_glass = true }\n", "test.ebg", pool)
+          .warnings()
+          .empty());
+  CHECK(Language::parse<T>(model + "view { supersampling = 1, bounces = 64, traced_glass = false }\n", "test.ebg", pool)
+          .warnings()
+          .empty());
+
+  const std::pair<const char*, const char*> bad[] = {
+    {"supersampling = 0", "supersampling is a whole number from 1 to 15"},
+    {"supersampling = 16", "supersampling is a whole number from 1 to 15"},
+    {"supersampling = 2.5", "supersampling is a whole number from 1 to 15"},
+    {"bounces = -1", "bounces is a whole number from 0 to 64"},
+    {"bounces = 65", "bounces is a whole number from 0 to 64"},
+    {"bounces = \"many\"", "bounces is a whole number from 0 to 64"},
+    {"traced_glass = 1", "traced_glass is true or false"}};
+
+  for (const auto& [key, message] : bad) {
+    INFO(key);
+
+    const auto parsed = Language::parse<T>(model + "view { " + key + " }\n", "test.ebg", pool);
+
+    REQUIRE(parsed.warnings().size() == 1U);
+    CHECK_THAT(parsed.warnings()[0].m_message, Catch::Matchers::ContainsSubstring(std::string("view: ") + message));
+  }
+}
+
 TEMPLATE_TEST_CASE("Language: deep models, files read twice, meshes used twice and empty selectors",
                    "[Language]",
                    EBGEOMETRY_TEST_PRECISIONS)

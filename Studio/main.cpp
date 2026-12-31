@@ -915,6 +915,14 @@ viewOf(const Language::Model<T>&        a_model,
 
   a_settings.m_rays.m_smoothNormals = view.flag("smooth_normals", a_settings.m_rays.m_smoothNormals);
 
+  // The rays per pixel and the physical view's bounces, brought into the renderer's ranges (which check warns about),
+  // and whether it traces what clear solids reflect.
+  a_settings.m_supersampling =
+    uint32_t(std::clamp(view.number("supersampling", double(a_settings.m_supersampling)), 1.0, 15.0));
+  a_settings.m_bounces = uint32_t(
+    std::clamp(view.number("bounces", double(a_settings.m_bounces)), 0.0, double(Render::Settings<T>::MaxBounces)));
+  a_settings.m_tracedGlass = view.flag("traced_glass", a_settings.m_tracedGlass);
+
   // The view the model opens in, among those that show it rather than what tracing it costs.
   if (view.has("mode")) {
     const Render::ViewMode modes[] = {
@@ -1131,6 +1139,16 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   }
   if (!a_settings.m_rays.m_smoothNormals) {
     text += ", smooth_normals = false";
+  }
+  // The rays per pixel when more than the one the window starts with, and the physical view's bounces and traced glass.
+  if (a_settings.m_supersampling > 1U) {
+    text += ", supersampling = " + std::to_string(a_settings.m_supersampling);
+  }
+  if (a_settings.m_bounces != settings.m_bounces) {
+    text += ", bounces = " + std::to_string(a_settings.m_bounces);
+  }
+  if (a_settings.m_tracedGlass) {
+    text += ", traced_glass = true";
   }
   // The view shown, when it is one a model opens in (see viewOf()) other than the shaded one: a cost view, which no
   // model opens in, is left out.
@@ -2970,6 +2988,16 @@ viewModel(const Options& a_options, Studio::Session& session, Studio::Window& wi
   // The window keeps the user's choices of how to render (by default one ray per pixel, with shadows and ambient
   // occlusion), which the viewer starts with.
   window.renderChoices(settings);
+
+  // Rays per pixel the model's view block asks for take the place of the window's.
+  if (current->m_model->view().has("supersampling")) {
+    Render::Camera<T>   unused;
+    Render::Settings<T> asked;
+
+    viewOf(*current->m_model, *current->m_regions, current->m_part, unused, asked);
+
+    settings.m_supersampling = asked.m_supersampling;
+  }
 
   // The backdrop and the floor go with the theme (a dark grid under a dark theme, a light one under a light theme),
   // unless the model's view block gives its own.

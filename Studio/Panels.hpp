@@ -1267,6 +1267,9 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
       changed            = true;
     }
 
+    // What clear solids reflect traced as what they refract (needs several rays per pixel to look even).
+    changed = ImGui::Checkbox("Traced glass", &settings.m_tracedGlass) || changed;
+
     asked = ImGui::Button("Render image");
 
     ImGui::SameLine();

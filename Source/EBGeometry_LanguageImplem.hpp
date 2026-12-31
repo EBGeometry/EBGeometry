@@ -5211,13 +5211,36 @@ private:
   void
   checkView()
   {
-    static const std::vector<std::string> keys{
-      "camera",   "target",        "up",           "yaw",         "pitch",
-      "distance", "field_of_view", "orthographic", "look",        "background",
-      "backdrop", "cloud_cover",   "floor",        "floor_style", "mode",
-      "exposure", "tone",          "sun",          "sun_color",   "sun_intensity",
-      "sun_size", "ambient",       "fill",         "floor_color", "floor_reflectance",
-      "units",    "smooth_normals"};
+    static const std::vector<std::string> keys{"camera",
+                                               "target",
+                                               "up",
+                                               "yaw",
+                                               "pitch",
+                                               "distance",
+                                               "field_of_view",
+                                               "orthographic",
+                                               "look",
+                                               "background",
+                                               "backdrop",
+                                               "cloud_cover",
+                                               "floor",
+                                               "floor_style",
+                                               "mode",
+                                               "exposure",
+                                               "tone",
+                                               "sun",
+                                               "sun_color",
+                                               "sun_intensity",
+                                               "sun_size",
+                                               "ambient",
+                                               "fill",
+                                               "floor_color",
+                                               "floor_reflectance",
+                                               "units",
+                                               "smooth_normals",
+                                               "supersampling",
+                                               "bounces",
+                                               "traced_glass"};
 
     const ExprIndex<T>& index = *m_model.m_index;
 
@@ -5301,10 +5324,28 @@ private:
         continue;
       }
 
-      // Whether a triangle mesh is shaded as the smooth surface it approximates.
-      if (key == "smooth_normals") {
+      // Whether a triangle mesh is shaded as the smooth surface it approximates, and whether the physical view traces
+      // what a clear solid reflects.
+      if (key == "smooth_normals" || key == "traced_glass") {
         if (view.find(key)->m_type != Properties::Type::Bool) {
-          this->warning(where, "view: smooth_normals is true or false");
+          this->warning(where, "view: " + key + " is true or false");
+        }
+
+        continue;
+      }
+
+      // The rays per pixel along each axis, and the physical view's most bounces: whole numbers in the renderer's
+      // ranges.
+      if (key == "supersampling" || key == "bounces") {
+        const Properties::Value& value = *view.find(key);
+
+        const int low  = (key == "supersampling") ? 1 : 0;
+        const int high = (key == "supersampling") ? 15 : int(Render::Settings<double>::MaxBounces);
+
+        if (value.m_type != Properties::Type::Number || !(value.m_number >= low && value.m_number <= high) ||
+            value.m_number != std::floor(value.m_number)) {
+          this->warning(
+            where, "view: " + key + " is a whole number from " + std::to_string(low) + " to " + std::to_string(high));
         }
 
         continue;
