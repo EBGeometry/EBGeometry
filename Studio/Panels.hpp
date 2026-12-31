@@ -1011,10 +1011,17 @@ lightFields(EBGeometry::Render::Light<T>& a_light)
     changed = vector("Step", a_light.m_step) || changed;
   }
 
-  if (ImGui::SliderInt("Rows", &rows, 1, most / static_cast<int>(a_light.m_copies))) {
-    a_light.m_rows = static_cast<uint32_t>(rows);
+  // At the most copies there is room for one row only: the slider is shown, but off.
+  const int mostRows = most / static_cast<int>(a_light.m_copies);
+
+  ImGui::BeginDisabled(mostRows <= 1);
+
+  if (ImGui::SliderInt("Rows", &rows, 1, (mostRows > 1) ? mostRows : 2)) {
+    a_light.m_rows = static_cast<uint32_t>(std::min(rows, mostRows));
     changed        = true;
   }
+
+  ImGui::EndDisabled();
 
   if (a_light.m_rows > 1U) {
     changed = vector("Row step", a_light.m_rowStep) || changed;
@@ -1023,9 +1030,9 @@ lightFields(EBGeometry::Render::Light<T>& a_light)
   return changed;
 }
 
-// The physical view's lights: the key light as a sun fixed in the scene or turning with the camera, its color, and the
-// lights besides it, each added, changed, turned off or removed. A new light is placed above and in front of what the
-// camera looks at; true when anything changed.
+// The physical view's lights: the key light's direction when it is a sun fixed in the scene (the Light section turns
+// it with the camera or not), its color and size, and the lights besides it, each added, changed, turned off or
+// removed. A new light is placed above and in front of what the camera looks at; true when anything changed.
 template <class T>
 bool
 lights(EBGeometry::Render::Settings<T>& a_settings, const EBGeometry::Render::Camera<T>& a_camera)
@@ -1034,15 +1041,19 @@ lights(EBGeometry::Render::Settings<T>& a_settings, const EBGeometry::Render::Ca
 
   bool changed = false;
 
-  // The sun: its direction is typed in the scene's frame when it is fixed there, the camera's otherwise.
-  bool fixed = !a_settings.m_lightFromCamera;
+  // The sun's direction in the scene, when it is fixed there (a model's view block holds no other); never zero.
+  if (!a_settings.m_lightFromCamera) {
+    Vec3T<T> sun = a_settings.m_light;
 
-  if (ImGui::Checkbox("Sun fixed in the scene", &fixed)) {
-    a_settings.m_lightFromCamera = !fixed;
-    changed                      = true;
+    if (vector("Sun direction", sun) && sun.length2() > T(0)) {
+      a_settings.m_light = sun;
+      changed            = true;
+    }
+  }
+  else {
+    ImGui::TextDisabled("The sun follows the camera (Light)");
   }
 
-  changed = vector("Sun direction", a_settings.m_light) || changed;
   changed = colorSetting("Sun color", a_settings.m_lightColor) || changed;
   changed = slider("Sun size", a_settings.m_lightSize, 0.0F, 0.5F, "%.3f") || changed;
 
