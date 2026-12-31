@@ -1095,11 +1095,14 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
       const Render::Backdrop   lookSky   = base.m_backdrop;
       const Render::FloorStyle lookFloor = base.m_floorStyle;
 
-      base.m_backdrop   = a_settings.m_backdrop;
-      base.m_cloudCover = a_settings.m_cloudCover;
-      base.m_floorStyle = a_settings.m_floorStyle;
-      base.m_floor      = a_settings.m_floor;
-      base.m_background = a_settings.m_background;
+      base.m_backdrop         = a_settings.m_backdrop;
+      base.m_cloudCover       = a_settings.m_cloudCover;
+      base.m_floorStyle       = a_settings.m_floorStyle;
+      base.m_floor            = a_settings.m_floor;
+      base.m_background       = a_settings.m_background;
+      base.m_floorColor       = a_settings.m_floorColor;
+      base.m_floorReflectance = a_settings.m_floorReflectance;
+      base.m_lightSize        = a_settings.m_lightSize;
 
       if (Render::toCode(Render::Camera<T>(), base) != Render::toCode(Render::Camera<T>(), a_settings)) {
         continue;
