@@ -1340,6 +1340,16 @@ TEMPLATE_TEST_CASE("Render: in the physical view, caustics focus the light a cle
   CHECK(differing(plain, focused) < plain.m_pixels.size() / 4);
 
   CHECK(Render::toCode(camera, settings).find("m_caustics = true") != std::string::npos);
+
+  // A map so small that the floor away from it lies further in cells than an integer reaches: the floor there takes
+  // nothing from it, as without caustics.
+  settings.m_causticExtent = T(1e-9);
+
+  Render::Image tiny;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, tiny);
+
+  CHECK(tiny.at(1, size - 2) == plain.at(1, size - 2));
 }
 
 TEMPLATE_TEST_CASE("Render: in the physical view, wear and brushing change a surface, and a key without a finish of "

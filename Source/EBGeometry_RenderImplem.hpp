@@ -940,6 +940,9 @@ public:
   inline uint32_t
   causticRays() const noexcept
   {
+    static_assert(Settings<T>::MaxLights < 255U,
+                  "the caustic pass's ray count, at most 4096^2 per light, fits 32 bits");
+
     const uint32_t lights =
       (m_settings.m_numLights < Settings<T>::MaxLights) ? m_settings.m_numLights : Settings<T>::MaxLights;
 
@@ -1012,7 +1015,7 @@ public:
 
       // Where on the light: one of its copies, and a point of its rectangle or of its sphere's disc.
       const uint32_t copies = copiesOf(light);
-      const uint32_t copy   = k % copies;
+      const uint32_t copy   = uint32_t(hash01(a_index, 5U) * T(copies)) % copies;
       const uint32_t perRow = (light.m_copies > 0U) ? light.m_copies : 1U;
       const Vec3T<T> center = light.m_position + T(copy % perRow) * light.m_step + T(copy / perRow) * light.m_rowStep;
       const Vec3T<T> aim    = (light.m_direction.length2() > T(0)) ? unit(light.m_direction) : -m_up;
@@ -1066,7 +1069,7 @@ public:
         return;
       }
 
-      LightSamples<T> at;
+      LightSamples<T> at{};
 
       at.m_middle = middle;
 
@@ -1191,7 +1194,13 @@ public:
 
     (void)this->causticCell(a_point, u, v);
 
-    const int32_t n  = int32_t(m_settings.m_causticSize);
+    // Off the map (most of a floor reaching far), nothing: tested before the cell is taken as an integer.
+    const T n = T(m_settings.m_causticSize);
+
+    if (!(u > T(-3) && u < n + T(3) && v > T(-3) && v < n + T(3))) {
+      return Vec3T<T>::zeros();
+    }
+
     const int32_t ci = int32_t(std::floor(u));
     const int32_t cj = int32_t(std::floor(v));
 
@@ -1208,7 +1217,7 @@ public:
 
         norm += w;
 
-        if (i < 0 || j < 0 || i >= n || j >= n || w <= T(0)) {
+        if (i < 0 || j < 0 || i >= int32_t(n) || j >= int32_t(n) || w <= T(0)) {
           continue;
         }
 
@@ -3003,7 +3012,8 @@ private:
    * @brief How much of the light reaches a point along a ray towards it (ViewMode::Physical): a transmissive solid lets
    * some through, an opaque one none, a hidden one all.
    * @details Up to eight surfaces along the ray, each by its finish's transmission and a loss at its surfaces; the
-   * light is not bent (no caustics). Out of line on a device.
+   * light is not bent: the light a clear solid focuses reaches only the floor, through the caustic map
+   * (Settings::m_caustics). Out of line on a device.
    * @param[in] a_point  Point.
    * @param[in] a_normal Unit normal there, on the side the light is to reach.
    * @return The fraction of light, from 0 to 1.
@@ -3422,15 +3432,21 @@ private:
     T u = T(0);
     T v = T(0);
 
-    const T        cell = this->causticCell(a_point, u, v);
-    const int32_t  n    = int32_t(m_settings.m_causticSize);
-    const T        fu   = u - T(0.5);
-    const T        fv   = v - T(0.5);
-    const T        iu   = std::floor(fu);
-    const T        iv   = std::floor(fv);
-    const T        au   = fu - iu;
-    const T        av   = fv - iv;
-    const Vec3T<T> e    = (T(1) / (cell * cell)) * a_flux;
+    const T       cell = this->causticCell(a_point, u, v);
+    const int32_t n    = int32_t(m_settings.m_causticSize);
+
+    // Off the map, nothing: tested before the cell is taken as an integer.
+    if (!(u > T(-1) && u < T(n) + T(1) && v > T(-1) && v < T(n) + T(1))) {
+      return;
+    }
+
+    const T        fu = u - T(0.5);
+    const T        fv = v - T(0.5);
+    const T        iu = std::floor(fu);
+    const T        iv = std::floor(fv);
+    const T        au = fu - iu;
+    const T        av = fv - iv;
+    const Vec3T<T> e  = (T(1) / (cell * cell)) * a_flux;
 
     for (int32_t k = 0; k < 4; k++) {
       const int32_t i = int32_t(iu) + (k & 1);
@@ -6275,7 +6291,12 @@ Renderer<T>::causticMapOnHost(const PixelQuery<T, S>& a_query, const std::atomic
   const size_t   cells    = size_t(3) * size_t(n) * size_t(n);
   const uint32_t rays     = probe.causticRays();
   const uint32_t hardware = std::thread::hardware_concurrency();
-  const uint32_t threads  = Math::max(1U, (m_settings.m_threads > 0U) ? m_settings.m_threads : hardware);
+  const uint32_t asked    = Math::max(1U, (m_settings.m_threads > 0U) ? m_settings.m_threads : hardware);
+
+  // As many maps as fit in a budget of a gigabyte, so that a large map does not take a map's memory per thread.
+  constexpr size_t budget  = size_t(1) << 30U;
+  const size_t     fitting = budget / (cells * sizeof(float));
+  const uint32_t   threads = uint32_t(Math::max(size_t(1), Math::min(size_t(asked), fitting)));
 
   // Each thread into a map of its own, its share of the rays interleaved with the others', the maps summed after.
   std::vector<std::vector<float>> maps(threads);
@@ -6439,24 +6460,30 @@ Renderer<T>::renderFrameOnDevice(const S&                 a_deviceShape,
       const size_t   bytes = sizeof(float) * size_t(3) * size_t(n) * size_t(n);
       const uint32_t rays  = RenderDetail::Shader<T, S>(a_deviceShape, query.m_view, m_settings).causticRays();
 
-      float* map = nullptr;
+      // The map, freed however the frame ends.
+      struct DeviceMap
+      {
+        float* m_data = nullptr;
 
-      EBGEOMETRY_GPU_CHECK(GPU::memAlloc(reinterpret_cast<void**>(&map), bytes));
+        ~DeviceMap()
+        {
+          if (m_data != nullptr) {
+            (void)GPU::memFree(m_data);
+          }
+        }
+      } map;
+
+      EBGEOMETRY_GPU_CHECK(GPU::memAlloc(reinterpret_cast<void**>(&map.m_data), bytes));
 
       {
         const std::vector<float> zeros(bytes / sizeof(float), 0.0F);
 
-        EBGEOMETRY_GPU_CHECK(GPU::memcpy(map, zeros.data(), bytes, GPU::MemcpyHostToDevice));
+        EBGEOMETRY_GPU_CHECK(GPU::memcpy(map.m_data, zeros.data(), bytes, GPU::MemcpyHostToDevice));
       }
 
-      GPU::parallelFor(size_t(rays), RenderDetail::CausticQuery<T, S>{query, map});
+      GPU::parallelFor(size_t(rays), RenderDetail::CausticQuery<T, S>{query, map.m_data});
 
-      const Stats stats =
-        this->renderFrameWith(RenderDetail::PhysicalQuery<T, S>{query, map}, a_image, a_cancel, a_rowsDone);
-
-      EBGEOMETRY_GPU_CHECK(GPU::memFree(map));
-
-      return stats;
+      return this->renderFrameWith(RenderDetail::PhysicalQuery<T, S>{query, map.m_data}, a_image, a_cancel, a_rowsDone);
     }
 
     return this->renderFrameWith(RenderDetail::PhysicalQuery<T, S>{query}, a_image, a_cancel, a_rowsDone);

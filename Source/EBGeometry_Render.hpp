@@ -1118,7 +1118,8 @@ struct Settings
   uint32_t m_causticRays = 512;
 
   /**
-   * @brief The caustic map's cells along each side, from 1 to 4096.
+   * @brief The caustic map's cells along each side, from 1 to 4096. A host render fills a map per thread (3 floats
+   * per cell each), on as many threads as fit in a gigabyte.
    */
   uint32_t m_causticSize = 256;
 
