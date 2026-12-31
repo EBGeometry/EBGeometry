@@ -211,12 +211,13 @@ Besides the key light (``m_light``, in ``m_lightColor``), the physical view take
 of them. A light is a point (``LightKind::Point``), a spot lighting a cone that fades out at its edge (``Spot``), or a
 rectangle facing one way, a softbox (``Area``); a point or a spot with a radius is a sphere. A light is placed in the
 scene, and its intensity is given where it matters: it is how brightly it lights a surface facing it at the middle of
-the shape's box, on the key light's scale, falling off with the square of the distance. Repeated along a step, and
-along a second one for a grid (``m_copies``, ``m_step``, ``m_rows``, ``m_rowStep``), it is one light of many copies,
-a row of ceiling lamps, say, at about the cost of one. A light with a size softens its shadows over a pixel's rays, as
-the copies of a repeated one share them, and is seen in what the shape reflects and refracts, though not by the
-camera itself nor in the floor, as a studio's lights are out of shot. Each light costs about one shadow ray per
-surface lit, and a light turned off (``m_on``) costs nothing:
+the shape's box, on the key light's scale, falling off with the square of the distance. Repeated along a step, and along
+a second one for a grid (``m_copies``, ``m_step``, ``m_rows``, ``m_rowStep``), it is one light of many copies, a row of
+ceiling lamps, say, at about the cost of one; each copy is as bright as the first, and a repeated light needs several
+rays per pixel to look even, as each ray sees one copy. A light below the floor lights nothing. A light with a size
+softens its shadows over a pixel's rays, as the copies of a repeated one share them, and is seen in what the shape
+reflects and refracts, though not by the camera itself nor in the floor, as a studio's lights are out of shot. Each
+light costs about one shadow ray per surface lit, and a light turned off (``m_on``) costs nothing:
 
 .. code-block:: c++
 

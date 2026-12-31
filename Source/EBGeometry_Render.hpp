@@ -458,12 +458,15 @@ struct Light
 
   /**
    * @brief How brightly one copy lights a surface at the middle of the shape's box, facing it, on the key light's scale
-   * (Settings::m_lightIntensity); not negative.
+   * (Settings::m_lightIntensity); not negative. It is measured at the first copy's distance from the middle, and every
+   * copy is as bright; a light closer to the middle than a tenth of the scene's scale is taken as that far. A light
+   * below the floor lights nothing.
    */
   T m_intensity = T(1);
 
   /**
-   * @brief A point's or a spot's radius, not negative: 0, a point, which casts hard shadows and is never seen.
+   * @brief A point's or a spot's radius, not negative: 0, a point, which casts hard shadows and is never seen (a spot
+   * then shows only in what it lights).
    */
   T m_radius = T(0);
 

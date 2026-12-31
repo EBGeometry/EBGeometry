@@ -1693,6 +1693,79 @@ TEMPLATE_TEST_CASE("Render: in the physical view, a polished metal reflects a li
   CHECK(lit.at(1, 1) == none.at(1, 1));
 }
 
+TEMPLATE_TEST_CASE("Render: in the physical view, a light at the middle of the shape's box still lights it",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  // A ring around its box's middle, seen from above at an angle, lit by a point at the middle, its far inner side in
+  // view.
+  const TorusSDF<T> ring(Vec3::zeros(), T(1), T(0.3));
+  const auto        camera = Render::Camera<T>::fit(ring.computeBoundingVolume());
+
+  constexpr uint32_t size = 32;
+
+  Render::Settings<T> settings = lightsOnly<T>(size);
+  Render::Light<T>    light;
+
+  light.m_position = Vec3::zeros();
+
+  settings.m_lights[0] = light;
+  settings.m_numLights = 1;
+
+  Render::Image lit;
+
+  (void)Render::Renderer<T>(settings).render(ring, camera, lit);
+
+  CHECK(channelSum(lit, 1) > long(size) * 50);
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a light below the floor is not seen in a reflection",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume(), Render::View::Front);
+
+  constexpr uint32_t size = 32;
+
+  // A mirror sphere on a floor, whose last reflection sees what is beyond it; its lower half reflects the floor.
+  Render::Settings<T> settings = lightsOnly<T>(size);
+
+  REQUIRE(Render::finishByName("polished_metal", settings.m_finish));
+
+  settings.m_floor   = true;
+  settings.m_bounces = 0;
+
+  Render::Image none;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, none);
+
+  // A softbox under the floor, facing up.
+  Render::Light<T> below;
+
+  below.m_kind      = Render::LightKind::Area;
+  below.m_position  = Vec3(T(0), T(-3), T(0));
+  below.m_direction = Vec3(T(0), T(1), T(0));
+  below.m_width     = T(6);
+  below.m_height    = T(6);
+  below.m_intensity = T(4);
+
+  settings.m_lights[0] = below;
+  settings.m_numLights = 1;
+
+  Render::Image lit;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, lit);
+
+  CHECK(differing(lit, none) == 0);
+}
+
 TEMPLATE_TEST_CASE("Render: toCode() writes the lights in use and the key light's color",
                    "[Render]",
                    EBGEOMETRY_TEST_PRECISIONS)

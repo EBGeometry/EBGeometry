@@ -5466,6 +5466,11 @@ private:
         if (value.m_type != entry.second) {
           static const char* const kinds[] = {"a number", "a vector (x, y, z)", "a string", "true or false"};
 
+          static_assert(
+            static_cast<int>(Properties::Type::Number) == 0 && static_cast<int>(Properties::Type::Vector) == 1 &&
+              static_cast<int>(Properties::Type::String) == 2 && static_cast<int>(Properties::Type::Bool) == 3,
+            "the names follow Properties::Type's order");
+
           this->warning(value.m_span, "view: '" + a_key + "' is " + kinds[static_cast<int>(entry.second)]);
         }
 

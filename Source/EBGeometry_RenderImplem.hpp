@@ -3175,7 +3175,8 @@ private:
     for (uint32_t i = 0; i < count; i++) {
       const Light<T>& light = m_settings.m_lights[i];
 
-      if (!light.m_on) {
+      // The floor hides a light below it from everything it shades.
+      if (!light.m_on || (m_hasFloor && dot(a_lights.m_at[i], m_up) < m_floorLevel)) {
         continue;
       }
 
@@ -3189,7 +3190,7 @@ private:
         continue;
       }
 
-      const T d0 = (light.m_position - a_lights.m_middle).length2();
+      const T d0 = this->referenceDistance2(light, a_lights);
       const T e  = light.m_intensity * T(copiesOf(light)) * (d0 / r2) * emission(light, a_lights.m_aim[i], -l);
 
       if (e <= T(0)) {
@@ -3218,6 +3219,21 @@ private:
     }
 
     return sum;
+  }
+
+  /**
+   * @brief The squared distance at which a light gives its intensity (ViewMode::Physical): from its first copy to the
+   * middle of the shape's box, and at least a tenth of the scene's scale, so that a light placed at the middle
+   * still lights it.
+   * @param[in] a_light  Light.
+   * @param[in] a_lights Where the lights are sampled (the middle of the scene).
+   * @return The squared distance.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline T
+  referenceDistance2(const Light<T>& a_light, const LightSamples<T>& a_lights) const noexcept
+  {
+    return Math::max((a_light.m_position - a_lights.m_middle).length2(), T(0.01) * m_scale * m_scale);
   }
 
   /**
@@ -3254,7 +3270,7 @@ private:
       }
 
       const Vec3T<T> aim    = a_lights.m_aim[i];
-      const T        d0     = (light.m_position - a_lights.m_middle).length2();
+      const T        d0     = this->referenceDistance2(light, a_lights);
       const uint32_t copies = copiesOf(light);
       const uint32_t perRow = (light.m_copies > 0U) ? light.m_copies : 1U;
 
@@ -3306,8 +3322,8 @@ private:
   }
 
   /**
-   * @brief What a ray sees beyond the last surface the physical view follows it to: the nearest light it meets, or the
-   * backdrop.
+   * @brief What a ray sees beyond the last surface the physical view follows it to: the nearest light it meets above
+   * the floor, or the backdrop.
    * @param[in] a_origin    Where the ray starts.
    * @param[in] a_direction Unit direction.
    * @param[in] a_lights    Where the lights are sampled.
@@ -3319,8 +3335,12 @@ private:
   {
     Vec3T<T> glow = Vec3T<T>::zeros();
 
-    if (m_settings.m_numLights > 0U &&
-        this->seesLight(RayT<T>{a_origin, a_direction}, T(0), Math::Limits<T>::infinity(), a_lights, glow)) {
+    // The floor hides what is below it.
+    const T down   = dot(a_direction, m_up);
+    const T tFloor = (m_hasFloor && down < T(0)) ? (m_floorLevel - dot(a_origin, m_up)) / down : T(-1);
+    const T until  = (tFloor > T(0)) ? tFloor : Math::Limits<T>::infinity();
+
+    if (m_settings.m_numLights > 0U && this->seesLight(RayT<T>{a_origin, a_direction}, T(0), until, a_lights, glow)) {
       return glow;
     }
 

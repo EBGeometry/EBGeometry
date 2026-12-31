@@ -171,11 +171,11 @@ The view block
        softbox); at most eight, in the order they are written
    * - ``light.NAME.FIELD = x``
      - one field of a light: ``position``, ``direction`` (which way a spot or a rectangle shines) and ``color`` as
-       vectors; ``intensity`` (how brightly it lights a surface facing it at the middle of the object, 1 by
-       default), ``radius`` (a point's or a spot's), ``width`` and ``height`` (a rectangle's), ``cone`` (a spot's,
-       in degrees from its axis) and ``softness`` (how much of the cone fades, from 0 to 1); ``copies`` along
-       ``step = (x, y, z)``, and ``rows`` along ``row_step``, to repeat it in a row or a grid (at most 64 copies);
-       ``on = false`` to keep it but turn it off
+       vectors; ``intensity`` (how brightly it lights a surface facing it at the middle of the object, 1 by default),
+       ``radius`` (a point's or a spot's; without one it is never seen, only what it lights), ``width`` and ``height``
+       (a rectangle's), ``cone`` (a spot's, in degrees from its axis) and ``softness`` (how much of the cone fades, from
+       0 to 1); ``copies`` along ``step = (x, y, z)``, and ``rows`` along ``row_step``, to repeat it in a row or a grid
+       (at most 64 copies); ``on = false`` to keep it but turn it off
    * - ``exposure = 0.5``
      - the physical view's exposure in stops, from -32 to 32 (0 by default): +1 doubles its light, -1 halves it
    * - ``tone = "NAME"``
