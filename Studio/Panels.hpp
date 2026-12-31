@@ -923,18 +923,6 @@ colorSetting(const char* a_label, EBGeometry::Vec3T<T>& a_linear)
   return changed;
 }
 
-// The physical view's switches that cost time, set for a quick preview (one ray per pixel, two bounces, no ambient
-// occlusion) or for a final image (four by four rays per pixel, eight bounces, shadows and ambient occlusion).
-template <class T>
-void
-quality(EBGeometry::Render::Settings<T>& a_settings, const bool a_final)
-{
-  a_settings.m_supersampling = a_final ? 4U : 1U;
-  a_settings.m_bounces       = a_final ? 8U : 2U;
-  a_settings.m_shadows       = true;
-  a_settings.m_occlusion     = a_final;
-}
-
 // One light of the physical view (Render::Light) as its fields, those of its kind only; true when one changed.
 template <class T>
 bool
@@ -1132,9 +1120,10 @@ lights(EBGeometry::Render::Settings<T>& a_settings, const EBGeometry::Render::Ca
 
 } // namespace PanelsDetail
 
-// The render settings: the view, the coloring, the look, the light and the camera's projection.
+// The render settings: the view, the coloring, the look, the light and the camera's projection. Answers whether the
+// final image was asked for (Render image).
 template <class S>
-void
+bool
 renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 {
   using namespace EBGeometry;
@@ -1246,29 +1235,27 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
       PanelsDetail::resetTo("floor reflection", settings.m_floorReflectance, defaults.m_floorReflectance) || changed;
   }
 
+  const bool physical = settings.m_viewMode == Render::ViewMode::Physical;
+  bool       asked    = false;
+
+  // The rays per pixel along each side: the frame's, except in the physical view, whose live frames trace one and
+  // leave the rest to the final image below.
   int rays = static_cast<int>(settings.m_supersampling);
 
-  if (ImGui::SliderInt("Rays per pixel (side)", &rays, 1, 8)) {
+  if (!physical && ImGui::SliderInt("Rays per pixel (side)", &rays, 1, 8)) {
     settings.m_supersampling = static_cast<uint32_t>(rays);
     changed                  = true;
   }
 
-  // The physical view's quality at once: a quick preview, or a final image, each a set of the switches that cost time.
-  if (settings.m_viewMode == Render::ViewMode::Physical) {
-    if (ImGui::Button("Preview")) {
-      PanelsDetail::quality(settings, false);
-      changed = true;
+  // The physical view's final image: what only it is worth waiting for, and the button that renders it (F12) in the
+  // background, into a window of its own.
+  if (physical) {
+    ImGui::SeparatorText("Final image");
+
+    if (ImGui::SliderInt("Rays per pixel (side)", &rays, 1, 15)) {
+      settings.m_supersampling = static_cast<uint32_t>(rays);
+      changed                  = true;
     }
-
-    ImGui::SameLine();
-
-    if (ImGui::Button("Final")) {
-      PanelsDetail::quality(settings, true);
-      changed = true;
-    }
-
-    ImGui::SameLine();
-    ImGui::TextUnformatted("quality");
 
     int bounces = static_cast<int>(settings.m_bounces);
 
@@ -1276,6 +1263,12 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
       settings.m_bounces = static_cast<uint32_t>(bounces);
       changed            = true;
     }
+
+    asked = ImGui::Button("Render image");
+
+    ImGui::SameLine();
+    ImGui::TextDisabled("F12");
+    ImGui::Separator();
   }
 
   // The physical view's exposure, in stops, and how its light is mapped onto the screen.
@@ -1436,6 +1429,8 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
   if (ImGui::Checkbox("Render on the GPU (G)", &device)) {
     a_viewer.key(Render::Key::G, Render::Modifiers());
   }
+
+  return asked;
 }
 
 // The grid lines and rulers over the frame: on or off, and their look.
