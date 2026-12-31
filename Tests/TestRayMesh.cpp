@@ -511,3 +511,65 @@ TEMPLATE_TEST_CASE("Ray: a ray through an edge or vertex that faces share hits t
   check(polygons, "MeshSDF");
   check(flat, "FlatMeshSDF");
 }
+
+TEMPLATE_TEST_CASE("Ray: with smooth normals, a triangle mesh's crossing has the normal interpolated from its vertices",
+                   "[Ray]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const auto soup = icosahedron<T>();
+
+  REQUIRE(soup.getFacets().size() == 20U);
+
+  Pool pool(hostMemoryResource());
+
+  const TriMeshSDF<T, 4, 4> mesh(soup.convertToTriangles(), pool, BVH::Construction::SAH, 4);
+
+  RayOptions<T> smooth;
+
+  smooth.m_smoothNormals = true;
+
+  // Rays from outside towards points near the center, and from the center outwards.
+  std::vector<RayT<T>> rays = deviceRays<T>();
+
+  for (const Vec3& target : EBGeometryTestGPU::queryGrid<T>(-Vec3::ones(), Vec3::ones(), 4)) {
+    if (target.length() > T(0)) {
+      rays.push_back(RayT<T>{T(0.1) * target, normalized(target)});
+    }
+  }
+
+  size_t crossed = 0;
+
+  for (const RayT<T>& ray : rays) {
+    const HitT<T> face  = firstHit(mesh, ray, T(0), T(10));
+    const HitT<T> round = firstHit(mesh, ray, T(0), T(10), smooth);
+
+    REQUIRE(face.hit() == round.hit());
+
+    if (!face.hit()) {
+      continue;
+    }
+
+    crossed++;
+
+    // The same crossing, and the same side.
+    CHECK(round.m_t == face.m_t);
+    CHECK(round.m_primitive == face.m_primitive);
+    CHECK(round.m_entering == face.m_entering);
+
+    // Without the option, the face's normal: the same for every crossing of a face, at its middle's direction.
+    const auto& triangle = soup.getFacets()[face.m_primitive];
+    const Vec3  middle   = (soup.getVertexCoordinates()[triangle[0]] + soup.getVertexCoordinates()[triangle[1]] +
+                         soup.getVertexCoordinates()[triangle[2]]) /
+                        T(3);
+
+    CHECK_THAT(dot(face.m_normal, normalized(middle)), Catch::Matchers::WithinAbs(1.0, looseMargin<T>()));
+
+    // With it, the direction from the center to the crossing.
+    CHECK_THAT(dot(round.m_normal, normalized(round.m_point)), Catch::Matchers::WithinAbs(1.0, looseMargin<T>()));
+  }
+
+  CHECK(crossed > rays.size() / 2);
+}

@@ -49,7 +49,8 @@ struct RayForm<TriMeshSDF<T, K, W>>
    * @param[in] a_ray     Ray, with a unit direction.
    * @param[in] a_tMin    Start of the interval.
    * @param[in] a_tMax    End of the interval.
-   * @param[in] a_options Unused: the crossing is found exactly.
+   * @param[in] a_options The crossing is found exactly; RayOptions::m_smoothNormals asks for the normal
+   * interpolated from the mesh's vertex normals instead of the face's.
    * @return The crossing, with its face id and normal, or a miss.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
@@ -492,6 +493,55 @@ struct NearestCrossings
   }
 };
 
+/**
+ * @brief The normal of a triangle mesh at a point of one of its triangles, interpolated from the triangle's vertex
+ * pseudonormals by the point's barycentric coordinates (RayOptions::m_smoothNormals).
+ * @details The interpolated normal is kept only when it lies on the same side of the ray as the face's normal, so that
+ * whether the ray enters or leaves does not change; a degenerate triangle, or a normal that vanishes, keeps the face's.
+ * Out of line on a device: every kernel tracing a TriMeshSDF reaches it, smooth normals asked for or not, and
+ * inlined it would add its registers to all of them.
+ * @param[in] a_group  The triangle's leaf group.
+ * @param[in] a_lane   The triangle's lane in the group.
+ * @param[in] a_point  The point, on the triangle.
+ * @param[in] a_ray    Direction of the ray that hit it.
+ * @param[in] a_face   The face's unit normal.
+ * @return The unit normal.
+ */
+template <class T, class Group>
+[[nodiscard]] EBGEOMETRY_HOST_DEVICE
+EBGEOMETRY_DEVICE_NOINLINE
+inline Vec3T<T>
+smoothNormal(const Group&    a_group,
+             const uint32_t  a_lane,
+             const Vec3T<T>& a_point,
+             const Vec3T<T>& a_ray,
+             const Vec3T<T>& a_face) noexcept
+{
+  const Vec3T<T> a   = a_group.getVertex(a_lane, 0);
+  const Vec3T<T> e1  = a_group.getVertex(a_lane, 1) - a;
+  const Vec3T<T> e2  = a_group.getVertex(a_lane, 2) - a;
+  const Vec3T<T> q   = a_point - a;
+  const T        d11 = dot(e1, e1);
+  const T        d12 = dot(e1, e2);
+  const T        d22 = dot(e2, e2);
+  const T        q1  = dot(q, e1);
+  const T        q2  = dot(q, e2);
+  const T        den = d11 * d22 - d12 * d12;
+
+  if (!(den > T(0))) {
+    return a_face;
+  }
+
+  const T        w1     = Math::clamp((d22 * q1 - d12 * q2) / den, T(0), T(1));
+  const T        w2     = Math::clamp((d11 * q2 - d12 * q1) / den, T(0), T(1) - w1);
+  const T        w0     = T(1) - w1 - w2;
+  const Vec3T<T> smooth = w0 * a_group.getVertexNormal(a_lane, 0) + w1 * a_group.getVertexNormal(a_lane, 1) +
+                          w2 * a_group.getVertexNormal(a_lane, 2);
+  const T length = smooth.length();
+
+  return (length > T(0) && (dot(a_ray, smooth) < T(0)) == (dot(a_ray, a_face) < T(0))) ? smooth / length : a_face;
+}
+
 } // namespace RayDetail
 
 template <class T, size_t K, size_t W>
@@ -501,18 +551,20 @@ RayForm<TriMeshSDF<T, K, W>>::firstHit(const TriMeshSDF<T, K, W>& a_shape,
                                        const RayT<T>&             a_ray,
                                        const T                    a_tMin,
                                        const T                    a_tMax,
-                                       const RayOptions<T>& /*a_options*/) noexcept
+                                       const RayOptions<T>&       a_options) noexcept
 {
   // The state is the nearest crossing so far; it starts at the far end, so that the walk's bound (the
-  // state's distance) leaves out every box beyond it.
+  // state's distance) leaves out every box beyond it. The group and lane find the triangle again for a smooth normal.
   struct Nearest
   {
     T        m_t;
     uint32_t m_face;
     Vec3T<T> m_normal;
+    uint32_t m_group;
+    uint32_t m_lane;
   };
 
-  Nearest nearest{a_tMax, UINT32_MAX, Vec3T<T>::zeros()};
+  Nearest nearest{a_tMax, UINT32_MAX, Vec3T<T>::zeros(), 0U, 0U};
 
   const auto bvh    = a_shape.getRoot();
   const auto groups = bvh.getPrimitives();
@@ -533,7 +585,7 @@ RayForm<TriMeshSDF<T, K, W>>::firstHit(const TriMeshSDF<T, K, W>& a_shape,
 
         if (t < Math::Limits<T>::infinity() &&
             RayDetail::replacesNearest(a_ray, t, face, a_state.m_t, a_state.m_face)) {
-          a_state = Nearest{t, face, group.getNormal(lane)};
+          a_state = Nearest{t, face, group.getNormal(lane), static_cast<uint32_t>(i), lane};
         }
       }
     }
@@ -555,6 +607,11 @@ RayForm<TriMeshSDF<T, K, W>>::firstHit(const TriMeshSDF<T, K, W>& a_shape,
     hit.m_normal    = nearest.m_normal;
     hit.m_entering  = dot(a_ray.m_direction, nearest.m_normal) < T(0);
     hit.m_exact     = true;
+
+    if (a_options.m_smoothNormals) {
+      hit.m_normal = RayDetail::smoothNormal<T>(
+        groups[nearest.m_group], nearest.m_lane, hit.m_point, a_ray.m_direction, nearest.m_normal);
+    }
   }
 
   return hit;

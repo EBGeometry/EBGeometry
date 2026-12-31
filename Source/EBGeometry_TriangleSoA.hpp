@@ -291,6 +291,20 @@ public:
     return Vec3T<T>(m_vx[a_vertex][a_lane], m_vy[a_vertex][a_lane], m_vz[a_vertex][a_lane]);
   }
 
+  /**
+   * @brief The normal of vertex a_vertex of the triangle in lane a_lane: the mesh's pseudonormal there, which signs a
+   * distance whose closest point is that vertex.
+   * @param[in] a_lane   Lane index, below W.
+   * @param[in] a_vertex Vertex index, below 3.
+   * @return The normal.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  getVertexNormal(size_t a_lane, size_t a_vertex) const noexcept
+  {
+    return Vec3T<T>(m_vnx[a_vertex][a_lane], m_vny[a_vertex][a_lane], m_vnz[a_vertex][a_lane]);
+  }
+
 protected:
   /**
    * @brief Signed distance from a_point to the single triangle stored in lane a_lane.

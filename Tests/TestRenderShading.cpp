@@ -1766,6 +1766,56 @@ TEMPLATE_TEST_CASE("Render: in the physical view, a light below the floor is not
   CHECK(differing(lit, none) == 0);
 }
 
+TEMPLATE_TEST_CASE("Render: a triangle mesh is shaded with smooth normals by default, and face by face without them",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  // The library's ray queries keep the face's normal unless asked; the renderer asks.
+  CHECK(!RayOptions<T>().m_smoothNormals);
+  CHECK(Render::Settings<T>().m_rays.m_smoothNormals);
+
+  Pool       pool(hostMemoryResource());
+  const auto mesh = Parser::readIntoTriMeshSDF<T, 4, 4>(
+    std::string(EBGEOMETRY_TEST_DATA_DIR) + "/dodecahedron.obj", pool, BVH::Construction::SAH);
+  const auto camera = Render::Camera<T>::fit(mesh.computeBoundingVolume());
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  settings.m_shadows   = false;
+  settings.m_occlusion = false;
+
+  Render::Image smooth;
+
+  (void)Render::Renderer<T>(settings).render(mesh, camera, smooth);
+
+  settings.m_rays.m_smoothNormals = false;
+
+  Render::Image flat;
+
+  (void)Render::Renderer<T>(settings).render(mesh, camera, flat);
+
+  // Face by face, each face is one shade (the highlight aside), so the mesh shows few colors; smooth, the shade turns
+  // across each face, in many more.
+  const auto shades = [](const Render::Image& a_image) {
+    std::vector<uint32_t> seen(a_image.m_pixels.begin(), a_image.m_pixels.end());
+
+    std::sort(seen.begin(), seen.end());
+
+    return size_t(std::unique(seen.begin(), seen.end()) - seen.begin());
+  };
+
+  CHECK(differing(smooth, flat) > size_t(size));
+  CHECK(shades(smooth) > 2 * shades(flat));
+
+  // toCode() writes the option only when it is off.
+  CHECK(Render::toCode(camera, settings).find("m_rays.m_smoothNormals = false") != std::string::npos);
+  CHECK(Render::toCode(camera, Render::Settings<T>()).find("m_smoothNormals") == std::string::npos);
+}
+
 TEMPLATE_TEST_CASE("Render: toCode() writes the lights in use and the key light's color",
                    "[Render]",
                    EBGEOMETRY_TEST_PRECISIONS)

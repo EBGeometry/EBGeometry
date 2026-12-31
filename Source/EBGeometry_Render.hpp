@@ -521,6 +521,20 @@ template <class T>
 struct Settings
 {
   /**
+   * @brief Ray options with smooth normals, the renderer's default (m_rays).
+   * @return The options.
+   */
+  static RayOptions<T>
+  smoothRays() noexcept
+  {
+    RayOptions<T> options;
+
+    options.m_smoothNormals = true;
+
+    return options;
+  }
+
+  /**
    * @brief Image width in pixels.
    */
   uint32_t m_width = 960;
@@ -985,9 +999,11 @@ struct Settings
 
   /**
    * @brief How rays march (see firstHit()). A scale of 0 takes the shape's box diagonal, or the camera
-   * distance for an unbounded shape.
+   * distance for an unbounded shape. Unlike a RayOptions of its own, it asks for smooth normals
+   * (RayOptions::m_smoothNormals): a triangle mesh approximating a smooth surface is shaded as one, which a glass or
+   * mirror finish needs most, as it shows each face's normal in what it refracts and reflects.
    */
-  RayOptions<T> m_rays;
+  RayOptions<T> m_rays = smoothRays();
 
   /**
    * @brief What the render shows.

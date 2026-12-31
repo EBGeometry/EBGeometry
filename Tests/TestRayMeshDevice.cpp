@@ -117,3 +117,31 @@ TEMPLATE_TEST_CASE("Ray: at an edge or vertex that faces share, a device hits th
                      evaluateOnHost<T>(HitFace<T, L>{flat}, rays),
                      T(0));
 }
+
+TEMPLATE_TEST_CASE("Ray: a device gives a triangle mesh's smooth normals as the host does",
+                   "[Ray][gpu]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  using namespace EBGeometryTestGPU;
+
+  if (!deviceAvailable()) {
+    SKIP("no GPU device available");
+  }
+
+  Pool pool(hostMemoryResource());
+
+  const TriMeshSDF<T, 4, 4> mesh(icosahedron<T>().convertToTriangles(), pool, BVH::Construction::SAH, 4);
+
+  pool.freeze();
+
+  const Pool device = Pool::mirror(pool, deviceTestResource());
+
+  using M = TriMeshSDF<T, 4, 4>;
+
+  const std::vector<RayT<T>> rays = deviceRays<T>();
+
+  requireSameResults(evaluateOnDevice<T>(SmoothAlignment<T, M>{mesh.rebasedView(device)}, rays),
+                     evaluateOnHost<T>(SmoothAlignment<T, M>{mesh}, rays));
+}

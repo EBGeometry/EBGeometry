@@ -1228,6 +1228,9 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
   ImGui::SameLine();
   changed = ImGui::Checkbox("Ambient occlusion", &settings.m_occlusion) || changed;
 
+  // A triangle mesh shaded as the smooth surface it approximates, or face by face.
+  changed = ImGui::Checkbox("Smooth normals", &settings.m_rays.m_smoothNormals) || changed;
+
   // How much a mirror floor (the mirror look) reflects.
   if (settings.m_floor && settings.m_floorStyle == Render::FloorStyle::Mirror) {
     changed = PanelsDetail::slider("Floor reflection", settings.m_floorReflectance, 0.0F, 1.0F) || changed;

@@ -913,6 +913,8 @@ viewOf(const Language::Model<T>&        a_model,
 
   a_settings.m_floor = view.flag("floor", a_settings.m_floor);
 
+  a_settings.m_rays.m_smoothNormals = view.flag("smooth_normals", a_settings.m_rays.m_smoothNormals);
+
   // The view the model opens in, among those that show it rather than what tracing it costs.
   if (view.has("mode")) {
     const Render::ViewMode modes[] = {
@@ -1126,6 +1128,9 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   }
   if (!a_settings.m_floor) {
     text += ", floor = false";
+  }
+  if (!a_settings.m_rays.m_smoothNormals) {
+    text += ", smooth_normals = false";
   }
   // The view shown, when it is one a model opens in (see viewOf()) other than the shaded one: a cost view, which no
   // model opens in, is left out.
