@@ -1012,8 +1012,9 @@ copyBackdrop(const Render::Settings<T>& a_from, Render::Settings<T>& a_to)
   a_to.m_lightSize        = a_from.m_lightSize;
 }
 
-// The look whose backdrop and floor the settings have, the floor being on or off and the plain background aside; none
-// when they were changed by hand.
+// The look whose backdrop and floor the settings have, the floor being on or off, the plain background, and what the
+// view block sets over a look on its own (the floor's color and reflectance, the sun's size) aside; none when they were
+// changed by hand.
 std::optional<Render::Look>
 lookOf(const Render::Settings<T>& a_settings)
 {
@@ -1022,8 +1023,11 @@ lookOf(const Render::Settings<T>& a_settings)
 
     Render::setLook(look, Render::Look(k));
 
-    look.m_floor      = a_settings.m_floor;
-    look.m_background = a_settings.m_background;
+    look.m_floor            = a_settings.m_floor;
+    look.m_background       = a_settings.m_background;
+    look.m_floorColor       = a_settings.m_floorColor;
+    look.m_floorReflectance = a_settings.m_floorReflectance;
+    look.m_lightSize        = a_settings.m_lightSize;
 
     if (a_settings.m_backdrop == Render::Backdrop::Plain) {
       look.m_backdrop = Render::Backdrop::Plain;
