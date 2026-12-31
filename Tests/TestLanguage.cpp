@@ -802,6 +802,10 @@ TEMPLATE_TEST_CASE("Language: the view block takes the rays per pixel, the bounc
   const std::string model =
     "ebg 1\nmaterial red\nobject overlay {\n  region r1 = sphere((0, 0, 0), 1) material red\n}\n";
 
+  CHECK(
+    Language::parse<T>(model + "view { caustics = true, caustic_rays = 4096, caustic_size = 1 }\n", "test.ebg", pool)
+      .warnings()
+      .empty());
   CHECK(Language::parse<T>(model + "view { supersampling = 15, bounces = 0, traced_glass = true }\n", "test.ebg", pool)
           .warnings()
           .empty());
@@ -816,7 +820,10 @@ TEMPLATE_TEST_CASE("Language: the view block takes the rays per pixel, the bounc
     {"bounces = -1", "bounces is a whole number from 0 to 64"},
     {"bounces = 65", "bounces is a whole number from 0 to 64"},
     {"bounces = \"many\"", "bounces is a whole number from 0 to 64"},
-    {"traced_glass = 1", "traced_glass is true or false"}};
+    {"traced_glass = 1", "traced_glass is true or false"},
+    {"caustics = 0", "caustics is true or false"},
+    {"caustic_rays = 0", "caustic_rays is a whole number from 1 to 4096"},
+    {"caustic_size = 4097", "caustic_size is a whole number from 1 to 4096"}};
 
   for (const auto& [key, message] : bad) {
     INFO(key);

@@ -617,6 +617,11 @@ struct LightSamples
    * @brief How many rays the pixel has (m_path's).
    */
   uint32_t m_paths;
+
+  /**
+   * @brief The frame's caustic map (Settings::m_caustics), RGB irradiance per cell, row by row; null for none.
+   */
+  const float* m_caustics;
 };
 
 /**
@@ -913,6 +918,307 @@ public:
         a_lights.m_at[i] = center + (r * std::cos(phi)) * across + (r * std::sin(phi)) * along;
       }
     }
+  }
+
+  /**
+   * @brief Whether a caustic pass would reach anything (Settings::m_caustics): a floor under a bounded shape.
+   * @return Whether it would.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline bool
+  causticsShown() const noexcept
+  {
+    return m_hasFloor && std::isfinite((m_object.m_high - m_object.m_low).length());
+  }
+
+  /**
+   * @brief How many rays the caustic pass sends: Settings::m_causticRays squared from the key light and from each of
+   * the lights.
+   * @return The count.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline uint32_t
+  causticRays() const noexcept
+  {
+    const uint32_t lights =
+      (m_settings.m_numLights < Settings<T>::MaxLights) ? m_settings.m_numLights : Settings<T>::MaxLights;
+
+    return (lights + 1U) * m_settings.m_causticRays * m_settings.m_causticRays;
+  }
+
+  /**
+   * @brief Follow one ray of the caustic pass from a light through the solids that let light through, and add its
+   * light to the map where it reaches the floor, if it went through one (Settings::m_caustics).
+   * @details The key light's rays are parallel, over a square across the shape's bounding sphere, each turned within
+   * the sun's size; a light's start on it (one of its copies, a point of its sphere's disc or of its rectangle) and go
+   * out evenly over the cone around the bounding sphere, carrying its light in that direction (its spot's cone, its
+   * rectangle's cosine, falling off as Light::m_intensity says). At a clear surface a ray reflects or refracts, by the
+   * reflectance as a probability, and an opaque one stops it. The ray's light is what crosses a unit area square to it
+   * on the key light's scale, so that the map holds irradiance as diffuse() takes it. Out of line on a device, called
+   * by the pass's kernel only.
+   * @param[in]     a_index Ray index, below causticRays(): the light (index / m_causticRays^2), then the ray.
+   * @param[in,out] a_map   The map: RGB per cell, row by row, Settings::m_causticSize cells along each side.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline void
+  causticRay(const uint32_t a_index, float* a_map) const noexcept
+  {
+    const uint32_t side   = m_settings.m_causticRays;
+    const uint32_t per    = side * side;
+    const uint32_t source = a_index / per;
+    const uint32_t k      = a_index % per;
+    const T        su     = (T(k % side) + hash01(a_index, 1U)) / T(side);
+    const T        sv     = (T(k / side) + hash01(a_index, 2U)) / T(side);
+    const Vec3T<T> middle = this->middle();
+    const T        rho    = T(0.5) * (m_object.m_high - m_object.m_low).length();
+
+    if (!this->causticsShown() || !(rho > T(0))) {
+      return;
+    }
+
+    RayT<T>  ray{middle, m_up};
+    Vec3T<T> weight = Vec3T<T>::zeros();
+
+    if (source == 0U) {
+      // The key light, over a square across the bounding sphere, each ray turned within the sun's size.
+      if (m_settings.m_lightIntensity <= T(0)) {
+        return;
+      }
+
+      Vec3T<T> t1;
+      Vec3T<T> t2;
+
+      lightAxes(m_baseLight, t1, t2);
+
+      const Vec3T<T> l = unit(m_baseLight + m_settings.m_lightSize * ((hash01(a_index, 3U) - T(0.5)) * t1 +
+                                                                      (hash01(a_index, 4U) - T(0.5)) * t2));
+
+      ray    = RayT<T>{middle + (T(3) * rho) * l + (T(2) * rho) * ((su - T(0.5)) * t1 + (sv - T(0.5)) * t2), -l};
+      weight = (m_settings.m_lightIntensity * T(4) * rho * rho / T(per)) * m_settings.m_lightColor;
+    }
+    else {
+      const uint32_t i = source - 1U;
+
+      if (i >= m_settings.m_numLights || i >= Settings<T>::MaxLights) {
+        return;
+      }
+
+      const Light<T>& light = m_settings.m_lights[i];
+
+      if (!light.m_on || light.m_intensity <= T(0)) {
+        return;
+      }
+
+      // Where on the light: one of its copies, and a point of its rectangle or of its sphere's disc.
+      const uint32_t copies = copiesOf(light);
+      const uint32_t copy   = k % copies;
+      const uint32_t perRow = (light.m_copies > 0U) ? light.m_copies : 1U;
+      const Vec3T<T> center = light.m_position + T(copy % perRow) * light.m_step + T(copy / perRow) * light.m_rowStep;
+      const Vec3T<T> aim    = (light.m_direction.length2() > T(0)) ? unit(light.m_direction) : -m_up;
+      const T        h3     = hash01(a_index, 3U);
+      const T        h4     = hash01(a_index, 4U);
+
+      Vec3T<T> across;
+      Vec3T<T> along;
+      Vec3T<T> from = center;
+
+      if (light.m_kind == LightKind::Area) {
+        this->lightAxes(aim, across, along);
+
+        from = center + ((h3 - T(0.5)) * light.m_width) * across + ((h4 - T(0.5)) * light.m_height) * along;
+      }
+      else {
+        const Vec3T<T> toward = center - middle;
+
+        lightAxes((toward.length2() > T(0)) ? unit(toward) : m_up, across, along);
+
+        const T r   = light.m_radius * std::sqrt(h3);
+        const T phi = T(2) * pi<T> * h4;
+
+        from = center + (r * std::cos(phi)) * across + (r * std::sin(phi)) * along;
+      }
+
+      // Evenly over the cone around the bounding sphere, or every direction from within it.
+      const Vec3T<T> axis = middle - from;
+      const T        d    = axis.length();
+
+      if (!(d > T(0))) {
+        return;
+      }
+
+      const T        cosC  = (d > rho) ? std::sqrt(Math::max(T(1) - (rho * rho) / (d * d), T(0))) : T(-1);
+      const T        c     = T(1) - su * (T(1) - cosC);
+      const T        s     = std::sqrt(Math::max(T(1) - c * c, T(0)));
+      const T        phi   = T(2) * pi<T> * sv;
+      const T        omega = T(2) * pi<T> * (T(1) - cosC);
+      const Vec3T<T> a     = axis / d;
+
+      Vec3T<T> t1;
+      Vec3T<T> t2;
+
+      lightAxes(a, t1, t2);
+
+      const Vec3T<T> out = unit(c * a + (s * std::cos(phi)) * t1 + (s * std::sin(phi)) * t2);
+      const T        e   = emission(light, aim, out);
+
+      if (e <= T(0)) {
+        return;
+      }
+
+      LightSamples<T> at;
+
+      at.m_middle = middle;
+
+      const T d0 = this->referenceDistance2(light, at);
+
+      ray    = RayT<T>{from, out};
+      weight = (light.m_intensity * T(copies) * d0 * omega * e / T(per)) * light.m_color;
+    }
+
+    bool     passed  = false;
+    uint32_t channel = 3U;
+    T        reach   = (ray.m_origin - middle).length() + T(2) * rho;
+
+    for (uint32_t event = 0; event < 16U; event++) {
+      HitT<T> hit = this->trace(ray, T(0), reach);
+
+      for (uint32_t h = 1; h < Renderer<T>::MaxCrossings && hit.hit() && m_settings.hides(hit.m_primitive); h++) {
+        hit = this->trace(ray, this->past(hit), reach);
+      }
+
+      if (hit.hit() && m_settings.hides(hit.m_primitive)) {
+        hit = HitT<T>{};
+      }
+
+      const T down   = dot(ray.m_direction, m_up);
+      const T tFloor = (down < T(0)) ? (m_floorLevel - dot(ray.m_origin, m_up)) / down : T(-1);
+
+      if (tFloor > T(0) && (!hit.hit() || tFloor < hit.m_t)) {
+        if (passed) {
+          this->deposit(ray.at(tFloor), weight, a_map);
+        }
+
+        return;
+      }
+
+      if (!hit.hit()) {
+        return;
+      }
+
+      const Finish<T> finish   = this->finishOf(hit.m_primitive);
+      const T         metallic = Math::clamp(finish.m_metallic, T(0), T(1));
+      const T         trans    = Math::clamp(finish.m_transmission, T(0), T(1)) * (T(1) - metallic);
+
+      if (trans <= T(0)) {
+        return;
+      }
+
+      const Vec3T<T> p        = hit.m_point;
+      const Vec3T<T> n        = (hit.m_normal.length2() > T(0)) ? hit.m_normal : this->normal(p);
+      const Vec3T<T> dir      = ray.m_direction;
+      const bool     entering = dot(n, dir) < T(0);
+      const Vec3T<T> nf       = entering ? n : -n;
+      const Vec3T<T> albedo =
+        (m_settings.m_colorBy == ColorBy::Primitive) ? this->keyColor(hit.m_primitive) : m_settings.m_color;
+
+      // Tinted by the solid's color over the length inside, as physical() tints what it sees through one.
+      if (!entering) {
+        const T length = hit.m_t / (T(0.2) * m_scale);
+
+        for (int j = 0; j < 3; j++) {
+          weight[j] *= std::pow(Math::max(albedo[j], T(1e-3)), length);
+        }
+      }
+
+      T ior = Math::max(finish.m_ior, T(1));
+
+      // A dispersive solid: the ray carries one channel from there on, so that the colors part.
+      if (finish.m_abbe > T(0)) {
+        if (channel == 3U) {
+          channel = a_index % 3U;
+
+          for (uint32_t j = 0; j < 3U; j++) {
+            weight[j] = (j == channel) ? T(3) * weight[j] : T(0);
+          }
+        }
+
+        ior = Math::max(channelIndex(ior, finish.m_abbe, channel), T(1));
+      }
+
+      const T        cosI   = Math::clamp(-dot(nf, dir), T(0), T(1));
+      const T        eta    = entering ? T(1) / ior : ior;
+      const T        sin2T  = eta * eta * (T(1) - cosI * cosI);
+      const Vec3T<T> mirror = dir + (T(2) * cosI) * nf;
+
+      if (sin2T >= T(1)) {
+        ray = RayT<T>{p + T(4) * m_eps * nf, mirror};
+      }
+      else if (hash01(a_index, 20U + event) < fresnel(entering ? T(1) : ior, entering ? ior : T(1), cosI)) {
+        ray = RayT<T>{p + T(4) * m_eps * nf, mirror};
+      }
+      else {
+        const T cosT = std::sqrt(T(1) - sin2T);
+
+        weight = trans * weight;
+        ray    = RayT<T>{p - T(4) * m_eps * nf, unit(eta * dir + (eta * cosI - cosT) * nf)};
+        passed = true;
+      }
+
+      reach = (ray.m_origin - middle).length() + T(2) * rho;
+
+      if (Math::max(weight[0], Math::max(weight[1], weight[2])) <= T(0)) {
+        return;
+      }
+    }
+  }
+
+  /**
+   * @brief The light bent onto the floor at a point by the solids that let light through (Settings::m_caustics), as
+   * irradiance on the key light's scale: the caustic map, filtered by a tent over five by five cells around the point
+   * to smooth the pass's noise. Out of line on a device.
+   * @param[in] a_point Point on the floor.
+   * @param[in] a_map   The map.
+   * @return Linear RGB.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline Vec3T<T>
+  causticAt(const Vec3T<T>& a_point, const float* a_map) const noexcept
+  {
+    T u = T(0);
+    T v = T(0);
+
+    (void)this->causticCell(a_point, u, v);
+
+    const int32_t n  = int32_t(m_settings.m_causticSize);
+    const int32_t ci = int32_t(std::floor(u));
+    const int32_t cj = int32_t(std::floor(v));
+
+    Vec3T<T> sum  = Vec3T<T>::zeros();
+    T        norm = T(0);
+
+    for (int32_t dj = -2; dj <= 2; dj++) {
+      for (int32_t di = -2; di <= 2; di++) {
+        const int32_t i = ci + di;
+        const int32_t j = cj + dj;
+        const T       x = std::abs(T(i) + T(0.5) - u) / T(2.5);
+        const T       y = std::abs(T(j) + T(0.5) - v) / T(2.5);
+        const T       w = Math::max(T(1) - x, T(0)) * Math::max(T(1) - y, T(0));
+
+        norm += w;
+
+        if (i < 0 || j < 0 || i >= n || j >= n || w <= T(0)) {
+          continue;
+        }
+
+        const float* c = a_map + 3 * (size_t(j) * size_t(n) + size_t(i));
+
+        sum += w * Vec3T<T>(T(c[0]), T(c[1]), T(c[2]));
+      }
+    }
+
+    return (norm > T(0)) ? sum / norm : sum;
   }
 
   /**
@@ -2716,6 +3022,8 @@ private:
    * @param[in] a_normal    Unit normal there, on the side the light is to reach.
    * @param[in] a_direction Unit direction towards the light.
    * @param[in] a_reach     How far the light is.
+   * @param[in] a_whole     Whether a solid that lets light through casts a whole shadow, as for the floor under a
+   *                        caustic map, which holds the light that comes through.
    * @return The fraction of light, from 0 to 1.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
@@ -2724,7 +3032,8 @@ private:
   shadowTowards(const Vec3T<T>& a_point,
                 const Vec3T<T>& a_normal,
                 const Vec3T<T>& a_direction,
-                const T         a_reach) const noexcept
+                const T         a_reach,
+                const bool      a_whole = false) const noexcept
   {
     const RayT<T> ray{a_point + T(4) * m_eps * a_normal, a_direction};
 
@@ -2741,7 +3050,9 @@ private:
       if (!m_settings.hides(hit.m_primitive)) {
         const Finish<T> f = this->finishOf(hit.m_primitive);
 
-        lit *= T(0.92) * Math::clamp(f.m_transmission, T(0), T(1)) * (T(1) - Math::clamp(f.m_metallic, T(0), T(1)));
+        lit *= a_whole
+                 ? T(0)
+                 : T(0.92) * Math::clamp(f.m_transmission, T(0), T(1)) * (T(1) - Math::clamp(f.m_metallic, T(0), T(1)));
       }
 
       t = this->past(hit);
@@ -3076,6 +3387,94 @@ private:
   }
 
   /**
+   * @brief Where a floor point is in the caustic map (Settings::m_caustics), in cells: across and along the floor's
+   * horizontal axes, from the corner of the square around the middle of the shape's box.
+   * @param[in]  a_point Point on the floor.
+   * @param[out] a_u     Across, in cells.
+   * @param[out] a_v     Along, in cells.
+   * @return The cell size.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  inline T
+  causticCell(const Vec3T<T>& a_point, T& a_u, T& a_v) const noexcept
+  {
+    const T        n      = T(m_settings.m_causticSize);
+    const T        cell   = T(2) * m_settings.m_causticExtent * m_scale / n;
+    const Vec3T<T> offset = a_point - this->middle();
+
+    a_u = dot(offset, m_first) / cell + T(0.5) * n;
+    a_v = dot(offset, m_second) / cell + T(0.5) * n;
+
+    return cell;
+  }
+
+  /**
+   * @brief Add a caustic ray's light where it reaches the floor, spread over the four nearest cells, as irradiance
+   * (per area of a cell); atomically on a device, where the pass's rays share one map.
+   * @param[in]     a_point Where it reaches the floor.
+   * @param[in]     a_flux  Its light.
+   * @param[in,out] a_map   The map.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  inline void
+  deposit(const Vec3T<T>& a_point, const Vec3T<T>& a_flux, float* a_map) const noexcept
+  {
+    T u = T(0);
+    T v = T(0);
+
+    const T        cell = this->causticCell(a_point, u, v);
+    const int32_t  n    = int32_t(m_settings.m_causticSize);
+    const T        fu   = u - T(0.5);
+    const T        fv   = v - T(0.5);
+    const T        iu   = std::floor(fu);
+    const T        iv   = std::floor(fv);
+    const T        au   = fu - iu;
+    const T        av   = fv - iv;
+    const Vec3T<T> e    = (T(1) / (cell * cell)) * a_flux;
+
+    for (int32_t k = 0; k < 4; k++) {
+      const int32_t i = int32_t(iu) + (k & 1);
+      const int32_t j = int32_t(iv) + (k >> 1);
+
+      if (i < 0 || j < 0 || i >= n || j >= n) {
+        continue;
+      }
+
+      const T w = ((k & 1) ? au : T(1) - au) * ((k >> 1) ? av : T(1) - av);
+
+      float* c = a_map + 3 * (size_t(j) * size_t(n) + size_t(i));
+
+      for (int32_t ch = 0; ch < 3; ch++) {
+#if defined(EBGEOMETRY_DEVICE_COMPILE)
+        atomicAdd(c + ch, float(w * e[ch]));
+#else
+        c[ch] += float(w * e[ch]);
+#endif
+      }
+    }
+  }
+
+  /**
+   * @brief A number from 0 to 1 from an index and a salt: a hash, for the caustic pass's rays.
+   * @param[in] a_x    Index.
+   * @param[in] a_salt Salt.
+   * @return The number, in steps of 2^-24.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  hash01(uint32_t a_x, const uint32_t a_salt) noexcept
+  {
+    a_x ^= a_salt * 0x9E3779B9U;
+    a_x ^= a_x >> 16U;
+    a_x *= 0x7FEB352DU;
+    a_x ^= a_x >> 15U;
+    a_x *= 0x846CA68BU;
+    a_x ^= a_x >> 16U;
+
+    return T(a_x >> 8U) / T(16777216);
+  }
+
+  /**
    * @brief Two unit axes square to a direction: a_across level (square to the up axis), unless the direction is along
    * the up axis, and a_along square to both. A rectangle's width and height lie along them (Light::m_width).
    * @param[in]  a_direction Unit direction.
@@ -3164,6 +3563,7 @@ private:
    * @param[in] a_ior    A transmissive solid's index, for its highlight by the exact Fresnel term, or 0 for a_f0's.
    * @param[in] a_shine  Whether there is a highlight.
    * @param[in] a_lights Where the lights are sampled.
+   * @param[in] a_whole  Whether a solid that lets light through casts a whole shadow (see shadowTowards()).
    * @return Linear RGB.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
@@ -3177,7 +3577,8 @@ private:
            const Vec3T<T>&        a_f0,
            const T                a_ior,
            const bool             a_shine,
-           const LightSamples<T>& a_lights) const noexcept
+           const LightSamples<T>& a_lights,
+           const bool             a_whole = false) const noexcept
   {
     Vec3T<T> sum = Vec3T<T>::zeros();
 
@@ -3209,7 +3610,7 @@ private:
         continue;
       }
 
-      const T lit = m_settings.m_shadows ? this->shadowTowards(a_point, a_normal, l, r) : T(1);
+      const T lit = m_settings.m_shadows ? this->shadowTowards(a_point, a_normal, l, r, a_whole) : T(1);
 
       if (lit <= T(0)) {
         continue;
@@ -3441,11 +3842,14 @@ private:
       }
 
       if (floor) {
-        // The floor fades, and its lines are drawn as wide, by the distance along the path from the eye.
-        const Vec3T<T> p     = ray.at(tFloor);
-        const Vec3T<T> under = this->background(dir);
-        const T        fade  = this->floorFade(before + tFloor);
-        const T        lit   = m_settings.m_shadows ? this->physicalShadow(p, m_up) : T(1);
+        // The floor fades, and its lines are drawn as wide, by the distance along the path from the eye. Under a
+        // caustic map, the light that comes through a clear solid is the map's (a floor showing only the shadow takes
+        // none).
+        const bool     caustic = a_lights.m_caustics != nullptr && m_settings.m_floorStyle != FloorStyle::ShadowOnly;
+        const Vec3T<T> p       = ray.at(tFloor);
+        const Vec3T<T> under   = this->background(dir);
+        const T        fade    = this->floorFade(before + tFloor);
+        const T lit = m_settings.m_shadows ? this->shadowTowards(p, m_up, m_light, T(2) * m_scale, caustic) : T(1);
 
         if (m_settings.m_floorStyle == FloorStyle::ShadowOnly) {
           const T ao   = m_settings.m_occlusion ? this->occlusion(p, m_up) : T(1);
@@ -3460,7 +3864,11 @@ private:
         Vec3T<T>       own    = this->diffuse(p, m_up, albedo, lit);
 
         if (lights) {
-          own += this->lightsAt(p, m_up, -dir, albedo, T(1), Vec3T<T>::zeros(), T(0), false, a_lights);
+          own += this->lightsAt(p, m_up, -dir, albedo, T(1), Vec3T<T>::zeros(), T(0), false, a_lights, caustic);
+        }
+
+        if (caustic) {
+          own += this->causticAt(p, a_lights.m_caustics) * albedo;
         }
 
         if (m_settings.m_floorStyle != FloorStyle::Mirror || last) {
@@ -4711,6 +5119,10 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
 
   field("settings", "m_bounces", a_settings.m_bounces, settings.m_bounces);
   field("settings", "m_tracedGlass", a_settings.m_tracedGlass, settings.m_tracedGlass);
+  field("settings", "m_caustics", a_settings.m_caustics, settings.m_caustics);
+  field("settings", "m_causticRays", a_settings.m_causticRays, settings.m_causticRays);
+  field("settings", "m_causticSize", a_settings.m_causticSize, settings.m_causticSize);
+  field("settings", "m_causticExtent", a_settings.m_causticExtent, settings.m_causticExtent);
   field("settings", "m_lightColor", a_settings.m_lightColor, settings.m_lightColor);
   field("settings", "m_numLights", a_settings.m_numLights, settings.m_numLights);
 
@@ -5251,6 +5663,40 @@ struct InspectQuery
 };
 
 /**
+ * @brief One ray of the physical view's caustic pass (Settings::m_caustics), added into a map.
+ * @details Internal helper; not part of the public API. The pass's kernel, apart from the frame's, so that the
+ * frame's kernels hold none of its code.
+ * @tparam T Floating-point precision.
+ * @tparam S Shape type.
+ */
+template <class T, class S>
+struct CausticQuery
+{
+  /**
+   * @brief The shape, the camera and the settings.
+   */
+  PixelQuery<T, S> m_base;
+
+  /**
+   * @brief The map, where the pass runs.
+   */
+  float* m_map;
+
+  /**
+   * @brief Send ray a_index (Shader::causticRay()).
+   * @param[in] a_index Ray index.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  inline void
+  operator()(const uint32_t& a_index) const noexcept
+  {
+    const Shader<T, S> shader(m_base.m_shape, m_base.m_view, m_base.m_settings);
+
+    shader.causticRay(a_index, m_map);
+  }
+};
+
+/**
  * @brief One pixel of a rendered image in ViewMode::Physical.
  * @details Internal helper; not part of the public API. A functor of its own, like InspectQuery, so that the other
  * views' kernels hold none of the physical view's code. The pixel's rays are averaged channel by channel: a ray through
@@ -5266,6 +5712,11 @@ struct PhysicalQuery
    * @brief The shape, the camera and the settings, as the shaded view's functor holds them.
    */
   PixelQuery<T, S> m_base;
+
+  /**
+   * @brief The frame's caustic map (Settings::m_caustics), where the frame is drawn; null for none.
+   */
+  const float* m_caustics = nullptr;
 
   /**
    * @brief Draw pixel a_index (row a_index / width, column a_index % width).
@@ -5299,6 +5750,8 @@ struct PhysicalQuery
     Vec3T<T> count = Vec3T<T>::zeros();
 
     LightSamples<T> lights;
+
+    lights.m_caustics = m_caustics;
 
     for (uint32_t s = 0; s < n * n; s++) {
       const T dx = (T(s % n) + T(0.5)) / T(n);
@@ -5587,6 +6040,14 @@ Renderer<T>::check(const Camera<T>& a_camera) const
     "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (%g, %u)",
     double(m_settings.m_exposure),
     unsigned(m_settings.m_toneMap));
+  EBGEOMETRY_REQUIRE(m_settings.m_causticRays >= 1U && m_settings.m_causticRays <= 4096U &&
+                       m_settings.m_causticSize >= 1U && m_settings.m_causticSize <= 4096U &&
+                       std::isfinite(m_settings.m_causticExtent) && m_settings.m_causticExtent > T(0),
+                     "Render::Renderer: the caustic pass's rays and map size must be from 1 to 4096, and its extent "
+                     "positive (%u, %u, %g)",
+                     unsigned(m_settings.m_causticRays),
+                     unsigned(m_settings.m_causticSize),
+                     double(m_settings.m_causticExtent));
   EBGEOMETRY_REQUIRE(m_settings.m_numLights <= Settings<T>::MaxLights,
                      "Render::Renderer: there are at most %u lights (%u)",
                      unsigned(Settings<T>::MaxLights),
@@ -5782,7 +6243,14 @@ Renderer<T>::render(const S&                 a_shape,
   const PixelQuery<T, S> query{a_shape, a_camera, m_settings};
 
   if (m_settings.m_viewMode == ViewMode::Physical) {
-    return this->renderOnHost(RenderDetail::PhysicalQuery<T, S>{query}, a_image, a_cancel, a_rowsDone);
+    // The caustic pass first, its map read by the frame's floor.
+    const std::vector<float> caustics =
+      m_settings.m_caustics ? this->causticMapOnHost(query, &a_cancel) : std::vector<float>();
+
+    return this->renderOnHost(RenderDetail::PhysicalQuery<T, S>{query, caustics.empty() ? nullptr : caustics.data()},
+                              a_image,
+                              a_cancel,
+                              a_rowsDone);
   }
 
   if (this->inspecting()) {
@@ -5790,6 +6258,62 @@ Renderer<T>::render(const S&                 a_shape,
   }
 
   return this->renderOnHost(query, a_image, a_cancel, a_rowsDone);
+}
+
+template <class T>
+template <class S>
+inline std::vector<float>
+Renderer<T>::causticMapOnHost(const PixelQuery<T, S>& a_query, const std::atomic<bool>* a_cancel) const
+{
+  const RenderDetail::Shader<T, S> probe(a_query.m_shape, a_query.m_view, m_settings);
+
+  if (!probe.causticsShown()) {
+    return std::vector<float>();
+  }
+
+  const uint32_t n        = m_settings.m_causticSize;
+  const size_t   cells    = size_t(3) * size_t(n) * size_t(n);
+  const uint32_t rays     = probe.causticRays();
+  const uint32_t hardware = std::thread::hardware_concurrency();
+  const uint32_t threads  = Math::max(1U, (m_settings.m_threads > 0U) ? m_settings.m_threads : hardware);
+
+  // Each thread into a map of its own, its share of the rays interleaved with the others', the maps summed after.
+  std::vector<std::vector<float>> maps(threads);
+  std::vector<std::thread>        pool;
+
+  const auto work = [&](const uint32_t a_thread) {
+    const RenderDetail::Shader<T, S> shader(a_query.m_shape, a_query.m_view, m_settings);
+
+    maps[a_thread].assign(cells, 0.0F);
+
+    for (uint32_t i = a_thread; i < rays; i += threads) {
+      if ((i / threads) % 4096U == 0U && a_cancel != nullptr && a_cancel->load(std::memory_order_relaxed)) {
+        return;
+      }
+
+      shader.causticRay(i, maps[a_thread].data());
+    }
+  };
+
+  pool.reserve(threads - 1U);
+
+  for (uint32_t t = 1; t < threads; t++) {
+    pool.emplace_back(work, t);
+  }
+
+  work(0U);
+
+  for (std::thread& thread : pool) {
+    thread.join();
+  }
+
+  for (uint32_t t = 1; t < threads; t++) {
+    for (size_t c = 0; c < cells; c++) {
+      maps[0][c] += maps[t][c];
+    }
+  }
+
+  return std::move(maps[0]);
 }
 
 template <class T>
@@ -5908,7 +6432,44 @@ Renderer<T>::renderFrameOnDevice(const S&                 a_deviceShape,
   const PixelQuery<T, S> query{a_deviceShape, a_camera, m_settings};
 
   if (m_settings.m_viewMode == ViewMode::Physical) {
+#if defined(EBGEOMETRY_CUDA) || defined(EBGEOMETRY_HIP)
+    // The caustic pass first, in a kernel of its own into one map on the device, which the frame's floor reads.
+    if (m_settings.m_caustics && RenderDetail::Shader<T, S>(a_deviceShape, query.m_view, m_settings).causticsShown()) {
+      const uint32_t n     = m_settings.m_causticSize;
+      const size_t   bytes = sizeof(float) * size_t(3) * size_t(n) * size_t(n);
+      const uint32_t rays  = RenderDetail::Shader<T, S>(a_deviceShape, query.m_view, m_settings).causticRays();
+
+      float* map = nullptr;
+
+      EBGEOMETRY_GPU_CHECK(GPU::memAlloc(reinterpret_cast<void**>(&map), bytes));
+
+      {
+        const std::vector<float> zeros(bytes / sizeof(float), 0.0F);
+
+        EBGEOMETRY_GPU_CHECK(GPU::memcpy(map, zeros.data(), bytes, GPU::MemcpyHostToDevice));
+      }
+
+      GPU::parallelFor(size_t(rays), RenderDetail::CausticQuery<T, S>{query, map});
+
+      const Stats stats =
+        this->renderFrameWith(RenderDetail::PhysicalQuery<T, S>{query, map}, a_image, a_cancel, a_rowsDone);
+
+      EBGEOMETRY_GPU_CHECK(GPU::memFree(map));
+
+      return stats;
+    }
+
     return this->renderFrameWith(RenderDetail::PhysicalQuery<T, S>{query}, a_image, a_cancel, a_rowsDone);
+#else
+    // Without a device, the pass runs on the host, as render() runs it.
+    const std::vector<float> caustics =
+      m_settings.m_caustics ? this->causticMapOnHost(query, a_cancel) : std::vector<float>();
+
+    return this->renderFrameWith(RenderDetail::PhysicalQuery<T, S>{query, caustics.empty() ? nullptr : caustics.data()},
+                                 a_image,
+                                 a_cancel,
+                                 a_rowsDone);
+#endif
   }
 
   if (this->inspecting()) {

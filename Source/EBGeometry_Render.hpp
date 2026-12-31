@@ -1101,6 +1101,34 @@ struct Settings
   bool m_tracedGlass = false;
 
   /**
+   * @brief In ViewMode::Physical, whether the floor receives the light that clear solids bend and focus onto it
+   * (caustics): before the frame, rays are sent from the key light and from each of m_lights towards the shape,
+   * followed through what lets light through, and gathered where they reach the floor, in a map of
+   * m_causticSize x m_causticSize cells over a square m_causticExtent scene scales from the middle of the shape's box
+   * each way. The floor's light from a light then passes no clear solid, as what comes through one is in the map. The
+   * map's light is noisy where few of the pass's rays land: more rays (m_causticRays) smooth it, at the cost of a
+   * longer pass, while the map's size sets how sharp a focus can be.
+   */
+  bool m_caustics = false;
+
+  /**
+   * @brief The caustic pass's rays from each light, along each side of a square (m_causticRays x m_causticRays per
+   * light), from 1 to 4096.
+   */
+  uint32_t m_causticRays = 512;
+
+  /**
+   * @brief The caustic map's cells along each side, from 1 to 4096.
+   */
+  uint32_t m_causticSize = 256;
+
+  /**
+   * @brief How far the caustic map reaches from the middle of the shape's box each way, in scene scales (the box's
+   * diagonal, or RayOptions::m_scale); positive.
+   */
+  T m_causticExtent = T(1);
+
+  /**
    * @brief Every entry of m_primitiveColors unset.
    * @return The table.
    */
@@ -1722,6 +1750,18 @@ private:
                Image&                   a_image,
                const std::atomic<bool>& a_cancel,
                std::atomic<uint32_t>*   a_rowsDone) const;
+
+  /**
+   * @brief The physical view's caustic pass on the host's threads (Settings::m_caustics), each into a map of its own,
+   * summed into one.
+   * @tparam S Shape type (see isShape).
+   * @param[in] a_query  The shape, the camera and the settings.
+   * @param[in] a_cancel Set (from another thread) to stop the pass, or null.
+   * @return The map: RGB per cell, row by row; empty when the pass reaches nothing (no floor, an unbounded shape).
+   */
+  template <class S>
+  inline std::vector<float>
+  causticMapOnHost(const PixelQuery<T, S>& a_query, const std::atomic<bool>* a_cancel) const;
 
   /**
    * @brief Render a shape through GPU::parallelFor(), stopping early when asked to, if it can be.

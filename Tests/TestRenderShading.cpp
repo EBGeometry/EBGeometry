@@ -1280,6 +1280,68 @@ TEMPLATE_TEST_CASE("Render: in the physical view, traced glass keeps the light t
   CHECK(Render::toCode(camera, settings).find("m_tracedGlass = true") != std::string::npos);
 }
 
+TEMPLATE_TEST_CASE("Render: in the physical view, caustics focus the light a clear solid bends onto the floor, and "
+                   "change nothing away from it",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  // A clear sphere over a plain floor, lit by a sun from above and to the side, seen from the front and above. A ball
+  // of index 1.5 focuses the sun about one and a half radii from its center, so the floor is put there (under a box
+  // reaching below the sphere), where the focus is beside the sphere and in view.
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+
+  Render::Camera<T> camera = Render::Camera<T>::fit(sphere.computeBoundingVolume(), Render::View::Front);
+
+  camera.m_pitch    = T(40);
+  camera.m_distance = T(1.4) * camera.m_distance;
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  settings.m_floor           = true;
+  settings.m_floorStyle      = Render::FloorStyle::Plain;
+  settings.m_floorBox        = BoundingVolumes::AABBT<T>(Vec3(T(-1), T(-1.4), T(-1)), Vec3::ones());
+  settings.m_shadows         = true;
+  settings.m_colorBy         = Render::ColorBy::Uniform;
+  settings.m_color           = Vec3(T(1), T(1), T(1));
+  settings.m_lightFromCamera = false;
+  settings.m_light           = Vec3(T(-0.4), T(1), T(0));
+  settings.m_lightIntensity  = T(0.5);
+  settings.m_ambient         = T(0.1);
+  settings.m_fillIntensity   = T(0);
+  settings.m_causticRays     = 256;
+  settings.m_causticSize     = 128;
+
+  REQUIRE(Render::finishByName("clear", settings.m_finish));
+
+  Render::Image plain;
+  Render::Image focused;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, plain);
+
+  settings.m_caustics = true;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, focused);
+
+  // Somewhere on the floor the focused light is far brighter than the light the sphere's shadow let through.
+  int brightest = 0;
+
+  for (size_t i = 0; i < plain.m_pixels.size(); i++) {
+    brightest = std::max(brightest, channels(focused.m_pixels[i]).g - channels(plain.m_pixels[i]).g);
+  }
+
+  CHECK(brightest > 60);
+
+  // Away from the sphere and its shadow, the floor is as it was, but for the little light the sphere's rim bends far.
+  CHECK(differing(plain, focused) < plain.m_pixels.size() / 4);
+
+  CHECK(Render::toCode(camera, settings).find("m_caustics = true") != std::string::npos);
+}
+
 TEMPLATE_TEST_CASE("Render: in the physical view, wear and brushing change a surface, and a key without a finish of "
                    "its own takes the settings' finish",
                    "[Render]",

@@ -146,6 +146,11 @@ The view block
    * - ``traced_glass = true``
      - the physical view traces what clear solids reflect (the floor, the object), not only the backdrop; it needs
        several rays per pixel to look even
+   * - ``caustics = true``
+     - the physical view's floor gets the light clear solids bend and focus onto it, from a pass before each frame
+   * - ``caustic_rays = 1024``, ``caustic_size = 512``
+     - the caustic pass's rays from each light along each side of a square (512 by default), and its map's cells
+       along each side (256 by default), each from 1 to 4096
    * - ``units = "mm"``
      - the length a model's numbers are in, as a viewer labels its rulers and readouts; the language itself has no
        units, and nothing is scaled by it
