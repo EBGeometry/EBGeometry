@@ -618,7 +618,8 @@ struct Settings
 
   /**
    * @brief In ViewMode::Physical, the exposure in stops: the light is scaled by 2^m_exposure before the tone map
-   * (m_toneMap), so +1 doubles it and -1 halves it. Finite; 0 leaves it as computed.
+   * (m_toneMap), so +1 doubles it and -1 halves it; from -32 to 32 (beyond, 2^m_exposure leaves single precision's
+   * range). 0 leaves it as computed.
    * @details It scales everything the camera sees, the backdrop included, as a camera's exposure would. The other
    * views ignore it.
    */

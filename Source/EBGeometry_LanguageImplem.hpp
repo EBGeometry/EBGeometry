@@ -5264,6 +5264,17 @@ private:
         continue;
       }
 
+      // The physical view's exposure, in stops: a number the renderer takes.
+      if (key == "exposure") {
+        const Properties::Value& value = *view.find(key);
+
+        if (value.m_type != Properties::Type::Number || !(value.m_number >= -32.0 && value.m_number <= 32.0)) {
+          this->warning(where, "view: exposure is a number of stops from -32 to 32");
+        }
+
+        continue;
+      }
+
       // The physical view's tone map, by name.
       if (key == "tone") {
         static const std::vector<std::string> tones{"shoulder", "filmic"};

@@ -4945,10 +4945,11 @@ Renderer<T>::check(const Camera<T>& a_camera) const
   EBGEOMETRY_REQUIRE(m_settings.m_shoulder >= T(0) && m_settings.m_shoulder <= T(1),
                      "Render::Renderer: the shoulder must be from 0 to 1 (%g)",
                      double(m_settings.m_shoulder));
-  EBGEOMETRY_REQUIRE(std::isfinite(m_settings.m_exposure) && uint8_t(m_settings.m_toneMap) < NumToneMaps,
-                     "Render::Renderer: the exposure must be finite, and the tone map one of ToneMap's (%g, %u)",
-                     double(m_settings.m_exposure),
-                     unsigned(m_settings.m_toneMap));
+  EBGEOMETRY_REQUIRE(
+    m_settings.m_exposure >= T(-32) && m_settings.m_exposure <= T(32) && uint8_t(m_settings.m_toneMap) < NumToneMaps,
+    "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (%g, %u)",
+    double(m_settings.m_exposure),
+    unsigned(m_settings.m_toneMap));
   EBGEOMETRY_REQUIRE(m_settings.m_insideSaturation >= T(0) && m_settings.m_insideSaturation <= T(1) &&
                        m_settings.m_insideBrightness >= T(0) && m_settings.m_insideBrightness <= T(1),
                      "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (%g, %g)",

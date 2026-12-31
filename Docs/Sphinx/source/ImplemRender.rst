@@ -84,11 +84,11 @@ default.
        keys that have their own (colored by primitive), and how many reflections and refractions a ray is followed
        through (6). See `The physical view`_.
    * - ``m_exposure``, ``m_toneMap``
-     - In the physical view: the exposure in stops (0; +1 doubles the light, -1 halves it), and how the exposed
-       light is mapped onto the screen: ``ToneMap::Shoulder`` (the default, the curve ``m_shoulder`` sets) or
-       ``Filmic``, a film-like curve with darker shadows and a long roll-off in the highlights, for scenes much brighter
-       in places than elsewhere (``toneMapName()`` gives their names). Both apply to everything the camera sees,
-       the backdrop included.
+     - In the physical view: the exposure in stops (0, from -32 to 32; +1 doubles the light, -1 halves it), and how
+       the exposed light is mapped onto the screen: ``ToneMap::Shoulder`` (the default, the curve ``m_shoulder``
+       sets) or ``Filmic``, a film-like curve with darker shadows and a long roll-off in the highlights, for scenes
+       much brighter in places than elsewhere, which also darkens white a little (``toneMapName()`` gives their
+       names). Both apply to everything the camera sees, the backdrop included.
    * - ``m_colorBy``, ``m_color``, ``m_primitiveColors``
      - How surfaces are colored: ``ColorBy::Normal`` (the default), ``Uniform`` (in ``m_color``) or
        ``Primitive``, by ``HitT::m_primitive`` (a tape's leaf, a mesh's face); ``m_primitiveColors`` gives the

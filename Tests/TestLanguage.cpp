@@ -715,7 +715,7 @@ TEMPLATE_TEST_CASE("Language: finishes in the view block, named or set field by 
 }
 
 TEMPLATE_TEST_CASE("Language: the view block takes the physical view's exposure and tone map, and warns about a tone "
-                   "map that does not exist",
+                   "map that does not exist and an exposure out of range",
                    "[Language]",
                    EBGEOMETRY_TEST_PRECISIONS)
 {
@@ -749,6 +749,17 @@ TEMPLATE_TEST_CASE("Language: the view block takes the physical view's exposure 
   CHECK_THAT(number.warnings()[0].m_message,
              Catch::Matchers::ContainsSubstring("view: tone is \"shoulder\" or \"filmic\""));
   CHECK_THAT(number.warnings()[0].m_message, !Catch::Matchers::ContainsSubstring("did you mean"));
+
+  // An exposure that is no number, or out of the renderer's range.
+  for (const char* exposure : {"\"bright\"", "40", "-33"}) {
+    INFO(exposure);
+
+    const auto bad = Language::parse<T>(model + "view { exposure = " + exposure + " }\n", "test.ebg", pool);
+
+    REQUIRE(bad.warnings().size() == 1U);
+    CHECK_THAT(bad.warnings()[0].m_message,
+               Catch::Matchers::ContainsSubstring("view: exposure is a number of stops from -32 to 32"));
+  }
 }
 
 TEMPLATE_TEST_CASE("Language: deep models, files read twice, meshes used twice and empty selectors",
