@@ -5699,8 +5699,13 @@ struct CausticQuery
   float* m_map;
 
   /**
-   * @brief Send ray a_index (Shader::causticRay()).
-   * @param[in] a_index Ray index.
+   * @brief The first ray of this launch: the pass runs in launches of a part of its rays each.
+   */
+  uint32_t m_first = 0;
+
+  /**
+   * @brief Send ray m_first + a_index (Shader::causticRay()).
+   * @param[in] a_index Ray index within the launch.
    */
   EBGEOMETRY_HOST_DEVICE
   inline void
@@ -5708,7 +5713,30 @@ struct CausticQuery
   {
     const Shader<T, S> shader(m_base.m_shape, m_base.m_view, m_base.m_settings);
 
-    shader.causticRay(a_index, m_map);
+    shader.causticRay(m_first + a_index, m_map);
+  }
+};
+
+/**
+ * @brief Zero an array of floats where it lives (the caustic map, before its pass).
+ * @details Internal helper; not part of the public API.
+ */
+struct ZeroQuery
+{
+  /**
+   * @brief The array.
+   */
+  float* m_data;
+
+  /**
+   * @brief Zero entry a_index.
+   * @param[in] a_index Entry.
+   */
+  EBGEOMETRY_HOST_DEVICE
+  inline void
+  operator()(const uint32_t& a_index) const noexcept
+  {
+    m_data[a_index] = 0.0F;
   }
 };
 
@@ -6475,13 +6503,21 @@ Renderer<T>::renderFrameOnDevice(const S&                 a_deviceShape,
 
       EBGEOMETRY_GPU_CHECK(GPU::memAlloc(reinterpret_cast<void**>(&map.m_data), bytes));
 
-      {
-        const std::vector<float> zeros(bytes / sizeof(float), 0.0F);
+      GPU::parallelFor(bytes / sizeof(float), RenderDetail::ZeroQuery{map.m_data});
 
-        EBGEOMETRY_GPU_CHECK(GPU::memcpy(map.m_data, zeros.data(), bytes, GPU::MemcpyHostToDevice));
+      // The pass in launches of a few million rays, so that a frame asked to stop does not wait for all of it, and
+      // a display's device is not held by one long launch.
+      constexpr uint32_t chunk = 1U << 22U;
+
+      for (uint32_t first = 0; first < rays; first += chunk) {
+        if (a_cancel != nullptr && a_cancel->load(std::memory_order_relaxed)) {
+          break;
+        }
+
+        const uint32_t count = (rays - first < chunk) ? rays - first : chunk;
+
+        GPU::parallelFor(size_t(count), RenderDetail::CausticQuery<T, S>{query, map.m_data, first});
       }
-
-      GPU::parallelFor(size_t(rays), RenderDetail::CausticQuery<T, S>{query, map.m_data});
 
       return this->renderFrameWith(RenderDetail::PhysicalQuery<T, S>{query, map.m_data}, a_image, a_cancel, a_rowsDone);
     }

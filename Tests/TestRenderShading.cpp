@@ -1352,6 +1352,56 @@ TEMPLATE_TEST_CASE("Render: in the physical view, caustics focus the light a cle
   CHECK(tiny.at(1, size - 2) == plain.at(1, size - 2));
 }
 
+TEMPLATE_TEST_CASE("Render: in the physical view, the caustic map brings back exactly the light a clear solid of "
+                   "index 1 lets through",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  // A clear white slab of index 1, which neither bends nor reflects, under a sun straight above, seen from above: under
+  // it, the floor's sunlight is all the map's (the slab's shadow is whole), so it must be as bright as the open floor.
+  const BoxSDF<T> slab(Vec3(T(-1), T(0.2), T(-1)), Vec3(T(1), T(0.4), T(1)));
+
+  Render::Camera<T> camera = Render::Camera<T>::fit(slab.computeBoundingVolume(), Render::View::Top);
+
+  camera.m_distance = T(2) * camera.m_distance;
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  settings.m_floor           = true;
+  settings.m_floorStyle      = Render::FloorStyle::Plain;
+  settings.m_shadows         = true;
+  settings.m_colorBy         = Render::ColorBy::Uniform;
+  settings.m_color           = Vec3(T(1), T(1), T(1));
+  settings.m_lightFromCamera = false;
+  settings.m_light           = Vec3(T(0), T(1), T(0));
+  settings.m_lightIntensity  = T(0.5);
+  settings.m_ambient         = T(0);
+  settings.m_fillIntensity   = T(0);
+  settings.m_caustics        = true;
+  settings.m_causticRays     = 1024;
+  settings.m_causticSize     = 128;
+
+  REQUIRE(Render::finishByName("clear", settings.m_finish));
+
+  settings.m_finish.m_ior = T(1);
+
+  Render::Image image;
+
+  (void)Render::Renderer<T>(settings).render(slab, camera, image);
+
+  // The floor seen through the slab's middle, and the open floor beside it.
+  const Channels under = channels(image.at(size / 2, size / 2));
+  const Channels open  = channels(image.at(2, 2));
+
+  CHECK(open.g > 60);
+  CHECK(std::abs(under.g - open.g) <= 4);
+}
+
 TEMPLATE_TEST_CASE("Render: in the physical view, wear and brushing change a surface, and a key without a finish of "
                    "its own takes the settings' finish",
                    "[Render]",
