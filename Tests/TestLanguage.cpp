@@ -714,6 +714,43 @@ TEMPLATE_TEST_CASE("Language: finishes in the view block, named or set field by 
   CHECK(!wrong.names().finishOf(RegionColoring::Material, 1, finish));
 }
 
+TEMPLATE_TEST_CASE("Language: the view block takes the physical view's exposure and tone map, and warns about a tone "
+                   "map that does not exist",
+                   "[Language]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string model =
+    "ebg 1\nmaterial red\nobject overlay {\n  region r1 = sphere((0, 0, 0), 1) material red\n}\n";
+
+  for (const char* tone : {"shoulder", "filmic"}) {
+    INFO(tone);
+
+    const auto clean = Language::parse<T>(
+      model + "view { mode = \"physical\", exposure = -1.5, tone = \"" + tone + "\" }\n", "test.ebg", pool);
+
+    CHECK(clean.warnings().empty());
+  }
+
+  // A misspelled name, at its line, points to the one meant; a value that is no name says what the names are.
+  const auto misspelled = Language::parse<T>(model + "view {\n  tone = \"filmc\"\n}\n", "test.ebg", pool);
+
+  REQUIRE(misspelled.warnings().size() == 1U);
+  CHECK(misspelled.warnings()[0].m_span.m_line == 7U);
+  CHECK_THAT(misspelled.warnings()[0].m_message,
+             Catch::Matchers::ContainsSubstring("view: tone is \"shoulder\" or \"filmic\" (did you mean 'filmic'?)"));
+
+  const auto number = Language::parse<T>(model + "view { tone = 2 }\n", "test.ebg", pool);
+
+  REQUIRE(number.warnings().size() == 1U);
+  CHECK_THAT(number.warnings()[0].m_message,
+             Catch::Matchers::ContainsSubstring("view: tone is \"shoulder\" or \"filmic\""));
+  CHECK_THAT(number.warnings()[0].m_message, !Catch::Matchers::ContainsSubstring("did you mean"));
+}
+
 TEMPLATE_TEST_CASE("Language: deep models, files read twice, meshes used twice and empty selectors",
                    "[Language]",
                    EBGEOMETRY_TEST_PRECISIONS)

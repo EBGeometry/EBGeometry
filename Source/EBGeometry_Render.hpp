@@ -224,6 +224,33 @@ inline const char*
 lookName(Look a_look) noexcept;
 
 /**
+ * @brief How ViewMode::Physical maps the light it computes onto the screen's 0 to 1 (Settings::m_toneMap), after
+ * scaling it by the exposure (Settings::m_exposure).
+ */
+enum class ToneMap : uint8_t
+{
+  Shoulder, ///< Unchanged up to Settings::m_shoulder, then rolled off to white, which it reaches at 2 -
+            ///< Settings::m_shoulder: the colors of the scene as given, and the highlights kept from clipping.
+  Filmic    ///< A filmic curve: a darker toe in the shadows and a long roll-off in the highlights, for scenes much
+            ///< brighter in places than elsewhere (lamps, caustics). It also darkens and saturates colors below white
+            ///< a little, the backdrop's included.
+};
+
+/**
+ * @brief How many tone maps there are (ToneMap's values are 0 to NumToneMaps - 1).
+ */
+inline constexpr uint8_t NumToneMaps = 2;
+
+/**
+ * @brief A tone map's name, as the .ebg view block writes it: "shoulder" or "filmic".
+ * @param[in] a_toneMap The tone map.
+ * @return Its name.
+ */
+EBGEOMETRY_HOST
+inline const char*
+toneMapName(ToneMap a_toneMap) noexcept;
+
+/**
  * @brief A direction to look at a box from, for Camera::fit(): along the axes of the plane perpendicular to
  * the up axis (with the default up axis +y, Front looks from +z and Right from +x), or along the up axis.
  */
@@ -584,9 +611,24 @@ struct Settings
    * @details Each component c of the light a surface reflects (the shape's surfaces and the floor; never the
    * backdrop, whose white stays white) is mapped above s = m_shoulder to c - (c - s)^2 / (4(1 - s)). This curve
    * continues c with the same slope at s and reaches 1, flat, at 2 - s. Above 2 - s it is 1. Highlights and
-   * surfaces facing the light keep some shading instead of clipping to flat white.
+   * surfaces facing the light keep some shading instead of clipping to flat white. In ViewMode::Physical it is the
+   * curve of ToneMap::Shoulder (m_toneMap), applied there to everything the camera sees, the backdrop included.
    */
   T m_shoulder = T(0.8);
+
+  /**
+   * @brief In ViewMode::Physical, the exposure in stops: the light is scaled by 2^m_exposure before the tone map
+   * (m_toneMap), so +1 doubles it and -1 halves it. Finite; 0 leaves it as computed.
+   * @details It scales everything the camera sees, the backdrop included, as a camera's exposure would. The other
+   * views ignore it.
+   */
+  T m_exposure = T(0);
+
+  /**
+   * @brief In ViewMode::Physical, how the exposed light is mapped onto the screen's 0 to 1. The other views always roll
+   * off at m_shoulder.
+   */
+  ToneMap m_toneMap = ToneMap::Shoulder;
 
   /**
    * @brief How bright the light's highlights are (0: a matte surface).

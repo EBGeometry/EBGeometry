@@ -2909,7 +2909,7 @@ private:
    * @param[in]  a_dy        Where the ray is in its pixel, down (0 to 1).
    * @param[in]  a_channel   The channel followed through a dispersive solid, or 3 for none.
    * @param[out] a_dispersed Whether the ray went through a dispersive solid.
-   * @return Linear RGB, rolled off towards white (Settings::m_shoulder).
+   * @return Linear RGB, exposed and tone mapped (see toneMapped()).
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
   EBGEOMETRY_DEVICE_NOINLINE
@@ -3172,7 +3172,38 @@ private:
       hit    = this->shown(ray, T(0));
     }
 
-    return Vec3T<T>(this->shoulder(color[0]), this->shoulder(color[1]), this->shoulder(color[2]));
+    return this->toneMapped(color);
+  }
+
+  /**
+   * @brief The light a camera ray brought back in ViewMode::Physical, exposed (Settings::m_exposure) and tone mapped
+   * (Settings::m_toneMap) onto 0 to 1.
+   * @details The filmic curve is Narkowicz's fit of the ACES reference rendering transform, x(2.51x + 0.03) / (x(2.43x
+   * + 0.59) + 0.14), clamped to 0 to 1: a rational function, so it costs a few multiply-adds and one division per
+   * component. The exposure scales by an exact 1 at 0 stops, so the default settings give the shoulder's image as it
+   * was without an exposure.
+   * @param[in] a_color Linear RGB, as computed.
+   * @return Linear RGB from 0 to 1 (up to the shoulder's own range).
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline Vec3T<T>
+  toneMapped(const Vec3T<T>& a_color) const noexcept
+  {
+    const Vec3T<T> c = std::exp2(m_settings.m_exposure) * a_color;
+
+    if (m_settings.m_toneMap == ToneMap::Filmic) {
+      Vec3T<T> out;
+
+      for (int k = 0; k < 3; k++) {
+        const T x = Math::max(c[k], T(0));
+
+        out[k] = Math::clamp((x * (T(2.51) * x + T(0.03))) / (x * (T(2.43) * x + T(0.59)) + T(0.14)), T(0), T(1));
+      }
+
+      return out;
+    }
+
+    return Vec3T<T>(this->shoulder(c[0]), this->shoulder(c[1]), this->shoulder(c[2]));
   }
 
   /**
@@ -3878,6 +3909,20 @@ literal(const ViewMode a_mode)
 }
 
 /**
+ * @brief A tone map as a C++ literal.
+ * @details Internal helper; not part of the public API.
+ * @param[in] a_toneMap Tone map.
+ * @return The enumerator's qualified name.
+ */
+EBGEOMETRY_HOST
+inline std::string
+literal(const ToneMap a_toneMap)
+{
+  return (a_toneMap == ToneMap::Filmic) ? "EBGeometry::Render::ToneMap::Filmic"
+                                        : "EBGeometry::Render::ToneMap::Shoulder";
+}
+
+/**
  * @brief A flag as a C++ literal.
  * @details Internal helper; not part of the public API.
  * @param[in] a_flag Flag.
@@ -4019,6 +4064,8 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_ambient", a_settings.m_ambient, settings.m_ambient);
   field("settings", "m_fillIntensity", a_settings.m_fillIntensity, settings.m_fillIntensity);
   field("settings", "m_shoulder", a_settings.m_shoulder, settings.m_shoulder);
+  field("settings", "m_exposure", a_settings.m_exposure, settings.m_exposure);
+  field("settings", "m_toneMap", a_settings.m_toneMap, settings.m_toneMap);
   field("settings", "m_specular", a_settings.m_specular, settings.m_specular);
   field("settings", "m_shininess", a_settings.m_shininess, settings.m_shininess);
   field("settings", "m_skyHorizon", a_settings.m_skyHorizon, settings.m_skyHorizon);
@@ -4144,6 +4191,13 @@ floorStyleName(const FloorStyle a_style) noexcept
     return "checker";
   }
   }
+}
+
+EBGEOMETRY_HOST
+inline const char*
+toneMapName(const ToneMap a_toneMap) noexcept
+{
+  return (a_toneMap == ToneMap::Filmic) ? "filmic" : "shoulder";
 }
 
 EBGEOMETRY_HOST
@@ -4891,6 +4945,10 @@ Renderer<T>::check(const Camera<T>& a_camera) const
   EBGEOMETRY_REQUIRE(m_settings.m_shoulder >= T(0) && m_settings.m_shoulder <= T(1),
                      "Render::Renderer: the shoulder must be from 0 to 1 (%g)",
                      double(m_settings.m_shoulder));
+  EBGEOMETRY_REQUIRE(std::isfinite(m_settings.m_exposure) && uint8_t(m_settings.m_toneMap) < NumToneMaps,
+                     "Render::Renderer: the exposure must be finite, and the tone map one of ToneMap's (%g, %u)",
+                     double(m_settings.m_exposure),
+                     unsigned(m_settings.m_toneMap));
   EBGEOMETRY_REQUIRE(m_settings.m_insideSaturation >= T(0) && m_settings.m_insideSaturation <= T(1) &&
                        m_settings.m_insideBrightness >= T(0) && m_settings.m_insideBrightness <= T(1),
                      "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (%g, %g)",

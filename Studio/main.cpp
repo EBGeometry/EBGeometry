@@ -920,6 +920,13 @@ viewOf(const Language::Model<T>&        a_model,
 
     a_settings.m_viewMode = modes[view.code("mode", {"shaded", "physical", "xray", "depth"})];
   }
+
+  // How the physical view exposes and tone maps its light.
+  a_settings.m_exposure = T(view.number("exposure", double(a_settings.m_exposure)));
+
+  if (view.has("tone")) {
+    a_settings.m_toneMap = Render::ToneMap(view.code("tone", {"shoulder", "filmic"}));
+  }
 }
 
 #ifdef EBGEOMETRY_VIEWER_SDL2
@@ -1077,6 +1084,13 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   default: {
     break;
   }
+  }
+  // The physical view's exposure and tone map, where they differ from the defaults.
+  if (a_settings.m_exposure != settings.m_exposure) {
+    text += ", exposure = " + number(double(a_settings.m_exposure));
+  }
+  if (a_settings.m_toneMap != settings.m_toneMap) {
+    text += ", tone = \"" + std::string(Render::toneMapName(a_settings.m_toneMap)) + "\"";
   }
 
   // The model's colors and finishes, as its view block gives them.
