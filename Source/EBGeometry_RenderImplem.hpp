@@ -1125,8 +1125,11 @@ public:
       const Vec3T<T> albedo =
         (m_settings.m_colorBy == ColorBy::Primitive) ? this->keyColor(hit.m_primitive) : m_settings.m_color;
 
-      // Tinted by the solid's color over the length inside, as physical() tints what it sees through one.
-      if (!entering) {
+      // Tinted by the solid's color over the length inside, as physical() tints what it sees through one; a thin wall
+      // tints at each surface and bends nothing, so that the light it lets through reaches the floor as its shadow's.
+      const bool thin = finish.m_thin;
+
+      if (!entering && !thin) {
         const T length = hit.m_t / (T(0.2) * m_scale);
 
         for (int j = 0; j < 3; j++) {
@@ -1137,7 +1140,7 @@ public:
       T ior = Math::max(finish.m_ior, T(1));
 
       // A dispersive solid: the ray carries one channel from there on, so that the colors part.
-      if (finish.m_abbe > T(0)) {
+      if (finish.m_abbe > T(0) && !thin) {
         if (channel == 3U) {
           channel = a_index % 3U;
 
@@ -1150,20 +1153,26 @@ public:
       }
 
       const T        cosI   = Math::clamp(-dot(nf, dir), T(0), T(1));
-      const T        eta    = entering ? T(1) / ior : ior;
+      const T        eta    = thin ? T(1) : (entering ? T(1) / ior : ior);
       const T        sin2T  = eta * eta * (T(1) - cosI * cosI);
       const Vec3T<T> mirror = dir + (T(2) * cosI) * nf;
+      const bool     out    = entering || thin;
 
       if (sin2T >= T(1)) {
         ray = RayT<T>{p + T(4) * m_eps * nf, mirror};
       }
-      else if (hash01(a_index, 20U + event) < fresnel(entering ? T(1) : ior, entering ? ior : T(1), cosI)) {
+      else if (hash01(a_index, 20U + event) < fresnel(out ? T(1) : ior, out ? ior : T(1), cosI)) {
         ray = RayT<T>{p + T(4) * m_eps * nf, mirror};
       }
       else {
         const T cosT = std::sqrt(T(1) - sin2T);
 
         weight = trans * weight;
+
+        if (thin) {
+          weight = weight * thinTint(albedo);
+        }
+
         ray    = RayT<T>{p - T(4) * m_eps * nf, unit(eta * dir + (eta * cosI - cosT) * nf)};
         passed = true;
       }
@@ -1396,7 +1405,17 @@ public:
 
         peeled += m_settings.hides(hit.m_primitive) ? 0U : 1U;
 
-        if (shown) {
+        if (shown && m_settings.m_xrayColored) {
+          const T        before = through;
+          const Vec3T<T> own    = this->xrayColored(hit, a_direction, half, through);
+
+          color += before * own;
+
+          if (a_result.m_primitive == 0xFFFFFFFFU) {
+            a_result.m_primitive = hit.m_primitive;
+          }
+        }
+        else if (shown) {
           const Vec3T<T> n      = (hit.m_normal.length2() > T(0)) ? hit.m_normal : this->normal(hit.m_point);
           const T        facing = std::abs(dot(n, a_direction));
           const T        glow   = m_settings.m_xrayOpacity * (T(0.3) + T(0.7) * (T(1) - facing));
@@ -1415,6 +1434,11 @@ public:
         }
 
         t = this->past(hit);
+      }
+
+      // The colored x-ray shows the backdrop through what it lets through.
+      if (m_settings.m_xrayColored) {
+        color += through * this->background(a_direction);
       }
 
       return color;
@@ -3005,6 +3029,19 @@ private:
     const bool own = m_settings.m_colorBy == ColorBy::Primitive && a_key < Settings<T>::PrimitiveColors &&
                      m_settings.m_hasFinish[a_key];
 
+    // A ghost (Settings::m_ghost): outside the focus, clear thin-walled glass, tinted by the key's color.
+    if (m_settings.m_ghost && m_settings.m_focusPrimitive != Settings<T>::NoPrimitive && !m_settings.isFocused(a_key)) {
+      Finish<T> ghost;
+
+      ghost.m_metallic     = T(0);
+      ghost.m_roughness    = T(0.05);
+      ghost.m_transmission = T(1);
+      ghost.m_ior          = T(1.5);
+      ghost.m_thin         = true;
+
+      return ghost;
+    }
+
     return own ? m_settings.m_finishes[a_key] : m_settings.m_finish;
   }
 
@@ -3069,6 +3106,18 @@ private:
     }
 
     return lit;
+  }
+
+  /**
+   * @brief What a thin wall (Finish::m_thin) lets through at one surface, of each color: halfway towards its color.
+   * @param[in] a_albedo The wall's color.
+   * @return The factor of each channel.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline Vec3T<T>
+  thinTint(const Vec3T<T>& a_albedo) noexcept
+  {
+    return T(0.5) * (Vec3T<T>::ones() + a_albedo);
   }
 
   /**
@@ -3751,6 +3800,57 @@ private:
   }
 
   /**
+   * @brief One surface of the colored x-ray (Settings::m_xrayColored): its color lit by the key light, with the
+   * light's highlight and the backdrop and its softboxes mirrored by the Fresnel term of glass, the inside of a solid
+   * dimmer than its outside. It covers more of what lies behind it where it is seen edge-on, and all of it for a
+   * primitive in focus.
+   * @details Nothing is traced: the mirrored backdrop is looked up by direction.
+   * @param[in]     a_hit       The surface.
+   * @param[in]     a_direction The ray's unit direction.
+   * @param[in]     a_half      The unit half vector between the light and the eye.
+   * @param[in,out] a_through   What the surfaces in front let through, from 1; this surface's share is taken from it.
+   * @return The light it sends towards the eye, before a_through on entry.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline Vec3T<T>
+  xrayColored(const HitT<T>& a_hit, const Vec3T<T>& a_direction, const Vec3T<T>& a_half, T& a_through) const noexcept
+  {
+    const Vec3T<T> n      = (a_hit.m_normal.length2() > T(0)) ? a_hit.m_normal : this->normal(a_hit.m_point);
+    const bool     front  = dot(n, a_direction) < T(0);
+    const Vec3T<T> nf     = front ? n : -n;
+    const T        cosI   = Math::clamp(-dot(nf, a_direction), T(0), T(1));
+    const bool     solid  = m_settings.isFocused(a_hit.m_primitive);
+    const T        edge   = T(1) - cosI;
+    const T        a      = Math::clamp(m_settings.m_xrayOpacity, T(0), T(1));
+    const T        alpha  = solid ? T(1) : Math::clamp(a + (T(1) - a) * T(0.7) * edge * edge * edge, T(0), T(1));
+    const T        diff   = T(0.45) + T(0.55) * Math::max(T(0), dot(nf, m_light));
+    const T        shine  = m_settings.m_specular * std::pow(Math::max(T(0), dot(nf, a_half)), m_settings.m_shininess);
+    const Vec3T<T> mirror = a_direction + (T(2) * cosI) * nf;
+    const T        fr     = fresnel(T(1), T(1.5), cosI);
+
+    Vec3T<T> albedo = m_settings.m_color;
+
+    if (m_settings.m_colorBy == ColorBy::Primitive) {
+      albedo = this->keyColor(a_hit.m_primitive);
+    }
+    else if (m_settings.m_colorBy == ColorBy::Normal) {
+      albedo = T(0.5) * (n + Vec3T<T>::ones());
+    }
+    if (m_settings.isHighlighted(a_hit.m_primitive)) {
+      albedo = T(0.35) * albedo + T(0.65) * m_settings.m_highlightColor;
+    }
+
+    const T        side     = front ? T(1) : T(0.55);
+    const Vec3T<T> seen     = (alpha * side * diff) * albedo + shine * Vec3T<T>::ones();
+    const Vec3T<T> mirrored = front ? fr * (this->background(mirror) + this->softboxLight(mirror)) : Vec3T<T>::zeros();
+
+    a_through *= T(1) - alpha;
+
+    return seen + mirrored;
+  }
+
+  /**
    * @brief How much of one softbox a direction sees, from 0 to 1: a rectangle on the plane one unit along its center
    * direction, with a soft rim.
    * @param[in] a_direction Unit direction.
@@ -4077,7 +4177,10 @@ private:
       const T cosI  = Math::clamp(dot(nf, v), T(0), T(1));
       const T alpha = Math::max(rough * rough, T(2e-3));
 
-      if (!entering && trans > T(0)) {
+      // A thin wall (Finish::m_thin) tints at each surface instead, and bends nothing.
+      const bool thin = finish.m_thin;
+
+      if (!entering && trans > T(0) && !thin) {
         const T length = hit.m_t / (T(0.2) * m_scale);
 
         for (int c = 0; c < 3; c++) {
@@ -4086,22 +4189,23 @@ private:
       }
 
       if (trans > T(0)) {
-        // A dielectric that lets light through: refract, or reflect all of it past the critical angle.
+        // A dielectric that lets light through: refract, or reflect all of it past the critical angle. A thin wall
+        // reflects as a surface of its index seen from outside, on either side, and lets the rest through unbent.
         T ior = Math::max(finish.m_ior, T(1));
 
-        if (finish.m_abbe > T(0) && a_channel < 3U) {
+        if (finish.m_abbe > T(0) && a_channel < 3U && !thin) {
           ior         = Math::max(channelIndex(ior, finish.m_abbe, a_channel), T(1));
           a_dispersed = true;
         }
 
-        const T    eta   = entering ? T(1) / ior : ior;
+        const T    eta   = thin ? T(1) : (entering ? T(1) / ior : ior);
         const T    sin2T = eta * eta * (T(1) - cosI * cosI);
         const T    cosT  = std::sqrt(Math::max(T(1) - sin2T, T(0)));
         const bool total = sin2T >= T(1);
 
         // The exact Fresnel reflectance: Schlick's approximation reflects at grazing angles even between equal
         // indices, where nothing is reflected.
-        const T fr = total ? T(1) : fresnel(entering ? T(1) : ior, entering ? ior : T(1), cosI);
+        const T fr = total ? T(1) : fresnel((entering || thin) ? T(1) : ior, (entering || thin) ? ior : T(1), cosI);
 
         const Vec3T<T> mirror = dir + (T(2) * cosI) * nf;
 
@@ -4172,6 +4276,10 @@ private:
           }
           else {
             weight = ((traced ? (T(1) - fr) / (T(1) - share) : T(1) - fr) * trans) * weight;
+
+            if (thin) {
+              weight = weight * thinTint(albedo);
+            }
 
             const Vec3T<T> through = unit(eta * dir + (eta * cosI - cosT) * nf);
             const Vec3T<T> blurred = tilted(through, rough * rough, a_dx, a_dy);
@@ -5148,6 +5256,8 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_recordPrimitives", a_settings.m_recordPrimitives, settings.m_recordPrimitives);
   field("settings", "m_highlightPrimitive", a_settings.m_highlightPrimitive, settings.m_highlightPrimitive);
   field("settings", "m_highlightCount", a_settings.m_highlightCount, settings.m_highlightCount);
+  field("settings", "m_focusPrimitive", a_settings.m_focusPrimitive, settings.m_focusPrimitive);
+  field("settings", "m_focusCount", a_settings.m_focusCount, settings.m_focusCount);
   field("settings", "m_highlightColor", a_settings.m_highlightColor, settings.m_highlightColor);
   field("settings", "m_insideColor", a_settings.m_insideColor, settings.m_insideColor);
   field("settings", "m_insideSaturation", a_settings.m_insideSaturation, settings.m_insideSaturation);
@@ -5210,6 +5320,7 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_rays.m_smoothNormals", a_settings.m_rays.m_smoothNormals, settings.m_rays.m_smoothNormals);
   field("settings", "m_viewMode", a_settings.m_viewMode, settings.m_viewMode);
   field("settings", "m_xrayOpacity", a_settings.m_xrayOpacity, settings.m_xrayOpacity);
+  field("settings", "m_xrayColored", a_settings.m_xrayColored, settings.m_xrayColored);
 
   for (uint32_t i = 0; i < Settings<T>::HiddenPrimitives; i++) {
     const std::string name = "m_hidden[" + std::to_string(i) + "]";
@@ -5230,6 +5341,7 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
     field("settings", (a_name + ".m_wear").c_str(), a_value.m_wear, a_default.m_wear);
     field("settings", (a_name + ".m_brush").c_str(), a_value.m_brush, a_default.m_brush);
     field("settings", (a_name + ".m_abbe").c_str(), a_value.m_abbe, a_default.m_abbe);
+    field("settings", (a_name + ".m_thin").c_str(), a_value.m_thin, a_default.m_thin);
   };
 
   finish("m_finish", a_settings.m_finish, settings.m_finish);
@@ -5243,6 +5355,7 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
 
   field("settings", "m_bounces", a_settings.m_bounces, settings.m_bounces);
   field("settings", "m_tracedGlass", a_settings.m_tracedGlass, settings.m_tracedGlass);
+  field("settings", "m_ghost", a_settings.m_ghost, settings.m_ghost);
   field("settings", "m_caustics", a_settings.m_caustics, settings.m_caustics);
   field("settings", "m_causticRays", a_settings.m_causticRays, settings.m_causticRays);
   field("settings", "m_causticSize", a_settings.m_causticSize, settings.m_causticSize);

@@ -662,6 +662,31 @@ struct Settings
   }
 
   /**
+   * @brief The primitives (keys, see HitT::m_primitive) a look-inside view shows solid: m_focusCount keys from
+   * m_focusPrimitive on; NoPrimitive (the default) for none. In ViewMode::XRay with m_xrayColored, and in
+   * ViewMode::Physical with m_ghost, everything else is see-through around them.
+   */
+  uint32_t m_focusPrimitive = NoPrimitive;
+
+  /**
+   * @brief How many keys are in focus, from m_focusPrimitive on.
+   */
+  uint32_t m_focusCount = 1U;
+
+  /**
+   * @brief Whether a primitive is in focus (m_focusPrimitive, m_focusCount).
+   * @param[in] a_primitive The primitive (HitT::m_primitive).
+   * @return True if a look-inside view shows it solid.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  inline bool
+  isFocused(const uint32_t a_primitive) const noexcept
+  {
+    return a_primitive != NoPrimitive && m_focusPrimitive != NoPrimitive &&
+           a_primitive - m_focusPrimitive < m_focusCount;
+  }
+
+  /**
    * @brief The highlight's color.
    */
   Vec3T<T> m_highlightColor = Vec3T<T>(T(1.0), T(0.72), T(0.10));
@@ -1043,6 +1068,14 @@ struct Settings
   T m_xrayOpacity = T(0.25);
 
   /**
+   * @brief In ViewMode::XRay, each surface in its color (m_colorBy), lit, with the key light's highlight and the
+   * backdrop and its softboxes mirrored by its Fresnel term, more opaque where seen edge-on, over the backdrop; the
+   * primitives in focus (m_focusPrimitive) are drawn solid. Off (the default), each surface glows white on black.
+   * Nothing more is traced either way.
+   */
+  bool m_xrayColored = false;
+
+  /**
    * @brief How many primitives m_hidden holds.
    */
   static constexpr uint32_t HiddenPrimitives = 8;
@@ -1125,6 +1158,13 @@ struct Settings
    * way.
    */
   bool m_tracedGlass = false;
+
+  /**
+   * @brief In ViewMode::Physical, whether every primitive outside the focus (m_focusPrimitive) is a ghost: clear,
+   * thin-walled glass (Finish::m_thin) tinted by its color, which reflects what is around it, its highlights and the
+   * softboxes, and lets what lies behind it through unbent. With no focus, nothing is a ghost. Off by default.
+   */
+  bool m_ghost = false;
 
   /**
    * @brief In ViewMode::Physical, whether the floor receives the light that clear solids bend and focus onto it

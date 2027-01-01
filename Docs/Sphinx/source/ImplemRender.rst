@@ -76,9 +76,14 @@ default.
    * - ``m_width``, ``m_height``, ``m_supersampling``, ``m_threads``
      - The image size in pixels (960 x 960); rays per pixel along each axis (2, so 2 x 2; from 1 to 15); host
        threads (0: one per hardware thread).
-   * - ``m_viewMode``, ``m_xrayOpacity``
+   * - ``m_viewMode``, ``m_xrayOpacity``, ``m_xrayColored``
      - What is drawn: ``ViewMode::Shaded`` (the default), ``Physical``, ``Depth``, ``XRay``, ``CostHit`` or
-       ``CostCrossing`` (see :ref:`Chap:Rendering`); how opaque each surface is in an x-ray.
+       ``CostCrossing`` (see :ref:`Chap:Rendering`); how opaque each surface is in an x-ray, and whether the x-ray
+       draws each surface in its color over the backdrop, rather than glowing white on black.
+   * - ``m_focusPrimitive``, ``m_focusCount``, ``m_ghost``
+     - Looking inside: the keys in focus, ``m_focusCount`` of them from ``m_focusPrimitive`` on (none by default).
+       The colored x-ray draws them solid; with ``m_ghost``, the physical view makes every other key a ghost, clear
+       thin-walled glass tinted by its color (``Settings::isFocused()`` tells a key in focus).
    * - ``m_finish``, ``m_finishes``, ``m_hasFinish``, ``m_bounces``, ``m_tracedGlass``,
        ``m_caustics``, ``m_causticRays``, ``m_causticSize``, ``m_causticExtent``
      - In the physical view: the finish of every surface, the finishes of the first ``Settings::PrimitiveColors`` keys
@@ -251,10 +256,11 @@ default) or with a film-like curve (``ToneMap::Filmic``) that keeps detail in th
 in places than elsewhere. The defaults leave the image as computed. In a model's view block they are ``exposure`` and
 ``tone`` (see :ref:`Sec:LanguageView`).
 
-Thirteen named finishes cover the usual surfaces, each in the surface's own color: ``polished_metal``, ``metal``,
+Fourteen named finishes cover the usual surfaces, each in the surface's own color: ``polished_metal``, ``metal``,
 ``brushed_metal``, ``worn_metal``, ``rough_metal``, ``glossy``, ``satin``, ``matte``, ``rubber``, ``weathered``,
-``clear``, ``frosted`` and ``liquid``. ``finishByName()`` gives one by its name and ``finishName()`` the name of each
-of the ``NumFinishes``; a finish is a plain value, so a named one can be changed afterwards:
+``clear``, ``frosted``, ``liquid`` and ``thin_glass``. ``finishByName()`` gives one by its name and ``finishName()`` the
+name of each of the ``NumFinishes``; a finish is a plain value, so a named one can be changed afterwards:
+
 
 .. code-block:: c++
 
@@ -273,7 +279,9 @@ of the ``NumFinishes``; a finish is a plain value, so a named one can be changed
 A key without a finish of its own takes ``m_finish``, by default a dielectric of medium roughness. A model names its
 finishes in its view block (``finish.NAME``, see :ref:`Sec:LanguageView`), and a viewer gives them to the keys
 through ``RegionNames::finishOf()``, as it gives colors. ``clear`` and
-``frosted`` start at the index of glass, 1.5, and ``liquid`` at water's, 1.33. Some common indices:
+``frosted`` start at the index of glass, 1.5, and ``liquid`` at water's, 1.33. ``thin_glass`` is a thin wall
+(``Finish::m_thin``): a pane, a bottle's wall or a bubble rather than a solid block, which reflects by its index but
+lets light through unbent, tinted towards its color at each surface. Some common indices:
 
 .. list-table::
    :header-rows: 1

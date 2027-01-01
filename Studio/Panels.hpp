@@ -697,6 +697,10 @@ enum class FinishChange
 inline bool
 sameFinish(const EBGeometry::Render::Finish<double>& a_a, const EBGeometry::Render::Finish<double>& a_b)
 {
+  if (a_a.m_thin != a_b.m_thin) {
+    return false;
+  }
+
   const double a[] = {
     a_a.m_metallic, a_a.m_roughness, a_a.m_transmission, a_a.m_ior, a_a.m_wear, a_a.m_brush, a_a.m_abbe};
   const double b[] = {
@@ -772,6 +776,11 @@ finishEditor(EBGeometry::Render::Finish<double>& a_finish, const bool a_has, con
   slider("Brushed", a_finish.m_brush, 0.0F, 1.0F, "%.2f");
 
   if (a_finish.m_transmission > 0.0) {
+    // A pane or a wall rather than a solid: reflects, but bends nothing.
+    if (ImGui::Checkbox("Thin-walled", &a_finish.m_thin)) {
+      change = FinishChange::Adjusted;
+    }
+
     slider("Index", a_finish.m_ior, 1.0F, 2.5F, "%.3f");
 
     // Common indices of refraction, as the user guide lists them.
@@ -1118,6 +1127,65 @@ lights(EBGeometry::Render::Settings<T>& a_settings, const EBGeometry::Render::Ca
   return changed;
 }
 
+// Focus a key: the colored x-ray, unless the view is the physical one, whose rest then turns to ghosts.
+template <class T>
+void
+lookInsideKey(EBGeometry::Render::Settings<T>& a_settings, const uint32_t a_key)
+{
+  using namespace EBGeometry;
+
+  a_settings.m_focusPrimitive = a_key;
+  a_settings.m_focusCount     = 1U;
+
+  if (a_settings.m_viewMode == Render::ViewMode::Physical) {
+    a_settings.m_ghost = true;
+  }
+  else {
+    a_settings.m_viewMode    = Render::ViewMode::XRay;
+    a_settings.m_xrayColored = true;
+  }
+}
+
+// Looking inside what is picked: its key the focus (Render::Settings::m_focusPrimitive), shown solid in the colored
+// x-ray, or in the physical view with the rest a ghost; the view turns to the x-ray unless it is one of the two. And
+// the focus cleared. Returns whether the settings changed.
+template <class S>
+bool
+lookInside(const EBGeometry::Render::Viewer<S>& a_viewer, EBGeometry::Render::Settings<ShapePrecision<S>>& a_settings)
+{
+  using namespace EBGeometry;
+
+  using T = ShapePrecision<S>;
+
+  const Render::Selection<T> selection = a_viewer.selection();
+  const bool pickedKey = selection.m_picked && selection.m_hit.m_primitive != Render::Settings<T>::NoPrimitive;
+  bool       changed   = false;
+
+  ImGui::BeginDisabled(!pickedKey);
+
+  if (ImGui::Button("Look inside the pick")) {
+    lookInsideKey(a_settings, selection.m_hit.m_primitive);
+
+    changed = true;
+  }
+
+  ImGui::EndDisabled();
+
+  // Cleared, on a line of its own, so that the pane can be narrow; disabled with no focus, so that the rows below do
+  // not move when one is set.
+  ImGui::BeginDisabled(a_settings.m_focusPrimitive == Render::Settings<T>::NoPrimitive);
+
+  if (ImGui::Button("Clear focus")) {
+    a_settings.m_focusPrimitive = Render::Settings<T>::NoPrimitive;
+
+    changed = true;
+  }
+
+  ImGui::EndDisabled();
+
+  return changed;
+}
+
 } // namespace PanelsDetail
 
 // The render settings: the view, the coloring, the look, the light and the camera's projection. Answers whether the
@@ -1159,6 +1227,20 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
 
   // The coloring: one color, by object (by a kind of key, for a view of regions), by normal.
   changed = PanelsDetail::colorBy<S>(settings) || changed;
+
+  // Looking inside: the focus is what is picked (above what the view shows of it, so that the buttons stay put when
+  // the view changes); then the x-ray in the surfaces' colors, or the physical view with everything but the focus a
+  // ghost.
+  if (PanelsDetail::lookInside<S>(a_viewer, settings)) {
+    changed = true;
+  }
+  if (settings.m_viewMode == Render::ViewMode::XRay) {
+    changed = ImGui::Checkbox("Colored", &settings.m_xrayColored) || changed;
+    changed = PanelsDetail::slider("Opacity", settings.m_xrayOpacity, 0.0F, 1.0F) || changed;
+  }
+  if (settings.m_viewMode == Render::ViewMode::Physical) {
+    changed = ImGui::Checkbox("Ghost the rest", &settings.m_ghost) || changed;
+  }
 
   // The looks of the backdrop and the floor (B steps through them): the one the settings are, found by giving a copy
   // of them each look and comparing what the two write; "Custom" when the backdrop or the floor was changed since.

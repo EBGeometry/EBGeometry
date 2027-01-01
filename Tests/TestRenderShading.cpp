@@ -1567,8 +1567,17 @@ TEMPLATE_TEST_CASE("Render: toCode() writes the physical view's finishes and bou
   settings.m_finishes[2].m_abbe = T(30);
   settings.m_hasFinish[2]       = true;
   settings.m_bounces            = 3;
+  settings.m_finishes[2].m_thin = true;
+  settings.m_focusPrimitive     = 2U;
+  settings.m_xrayColored        = true;
+  settings.m_ghost              = true;
 
   const std::string code = Render::toCode(Render::Camera<T>(), settings);
+
+  CHECK(code.find("settings.m_finishes[2].m_thin = true;\n") != std::string::npos);
+  CHECK(code.find("settings.m_focusPrimitive = 2") != std::string::npos);
+  CHECK(code.find("settings.m_xrayColored = true;\n") != std::string::npos);
+  CHECK(code.find("settings.m_ghost = true;\n") != std::string::npos);
 
   CHECK(code.find("settings.m_viewMode = EBGeometry::Render::ViewMode::Physical;\n") != std::string::npos);
   CHECK(code.find("settings.m_finish.m_metallic = T(1);\n") != std::string::npos);
@@ -2168,4 +2177,195 @@ TEMPLATE_TEST_CASE("Render: the studio sweep is lighter at the horizon than stra
   const Channels bottom = channels(image.at(size / 2, size - 1));
 
   CHECK(bottom.g > top.g + 20);
+}
+
+namespace {
+
+// A box in front of a sphere, seen along z: the box key 0, the sphere key 1, and a camera looking at the box's
+// middle, whose pixel is in front of the sphere.
+template <class T>
+struct BoxBeforeSphere
+{
+  BoxBeforeSphere()
+    : m_pool(hostMemoryResource()),
+      m_tape(m_pool,
+             Union(BoxSDF<T>(Vec3T<T>(T(-0.6), T(-0.6), T(0.4)), Vec3T<T>(T(0.6), T(0.6), T(0.8))),
+                   SphereSDF<T>(Vec3T<T>(T(0), T(0), T(-0.5)), T(0.4))))
+  {
+    m_camera             = Render::Camera<T>::lookAt(Vec3T<T>(T(0), T(0), T(4)), Vec3T<T>::zeros());
+    m_settings           = physicalScene<T>(32);
+    m_settings.m_floor   = false;
+    m_settings.m_colorBy = Render::ColorBy::Primitive;
+
+    m_settings.m_primitiveColors[0] = Vec3T<T>(T(0.9), T(0.6), T(0.3));
+    m_settings.m_primitiveColors[1] = Vec3T<T>(T(0.1), T(0.3), T(0.9));
+  }
+
+  Render::Image
+  render(const Render::Settings<T>& a_settings) const
+  {
+    Render::Image image;
+
+    (void)Render::Renderer<T>(a_settings).render(m_tape, m_camera, image);
+
+    return image;
+  }
+
+  Pool                m_pool;
+  Tape<T>             m_tape;
+  Render::Camera<T>   m_camera;
+  Render::Settings<T> m_settings;
+};
+
+} // namespace
+
+TEMPLATE_TEST_CASE("Render: the colored x-ray shows what lies behind a surface, except behind the primitive in focus, "
+                   "which is solid",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  BoxBeforeSphere<T> scene;
+
+  Render::Settings<T> settings = scene.m_settings;
+
+  settings.m_viewMode    = Render::ViewMode::XRay;
+  settings.m_xrayColored = true;
+
+  const uint32_t middle = 16U;
+
+  const Render::Image seen = scene.render(settings);
+
+  // The box in focus: solid, so that the sphere behind it changes nothing, as with the sphere hidden.
+  settings.m_focusPrimitive = 0U;
+
+  const Render::Image boxSolid = scene.render(settings);
+
+  Render::Settings<T> hiding = settings;
+
+  hiding.m_hidden[0] = 1U;
+
+  const Render::Image noSphere = scene.render(hiding);
+
+  // The sphere in focus: it shows solid through the see-through box.
+  settings.m_focusPrimitive = 1U;
+
+  const Render::Image sphereSolid = scene.render(settings);
+
+  // The blue sphere shows through the orange box, more when it is in focus; the box in focus hides it.
+  const Channels through = channels(seen.at(middle, middle));
+  const Channels hidden  = channels(boxSolid.at(middle, middle));
+  const Channels focused = channels(sphereSolid.at(middle, middle));
+
+  CHECK(through.b > hidden.b + 5);
+  CHECK(focused.b > through.b + 5);
+  CHECK(hidden.r > hidden.b);
+  CHECK(boxSolid.at(middle, middle) == noSphere.at(middle, middle));
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, the ghosts let the primitive in focus show through, and without a "
+                   "focus nothing is a ghost",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  BoxBeforeSphere<T> scene;
+
+  Render::Settings<T> settings = scene.m_settings;
+
+  const uint32_t middle = 16U;
+
+  const Render::Image opaque = scene.render(settings);
+
+  // Ghosts asked for, but no focus: the same image.
+  settings.m_ghost = true;
+
+  const Render::Image noFocus = scene.render(settings);
+
+  CHECK(differing(opaque, noFocus) == 0U);
+
+  // The sphere in focus: the box a ghost in front of it, so that the blue sphere shows.
+  settings.m_focusPrimitive = 1U;
+
+  const Render::Image ghosted = scene.render(settings);
+
+  const Channels before = channels(opaque.at(middle, middle));
+  const Channels after  = channels(ghosted.at(middle, middle));
+
+  CHECK(before.r > before.b);
+  CHECK(after.b > after.r);
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a thin wall lets what is behind it through unbent, where a clear "
+                   "solid bends it",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+
+  // Looking up at it, so that it is seen against the sky above the horizon, which changes with the direction.
+  auto camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  camera.m_pitch = T(-30);
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  // A white solid.
+  settings.m_backdrop = Render::Backdrop::Sky;
+  settings.m_colorBy  = Render::ColorBy::Uniform;
+  settings.m_color    = Vec3(T(1), T(1), T(1));
+
+  REQUIRE(Render::finishByName("clear", settings.m_finish));
+
+  Render::Image solid;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, solid);
+
+  REQUIRE(Render::finishByName("thin_glass", settings.m_finish));
+  REQUIRE(settings.m_finish.m_thin);
+
+  Render::Image thin;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, thin);
+
+  // The sky alone: the sphere far out of view.
+  const SphereSDF<T> away(Vec3(T(0), T(1000), T(0)), T(1));
+
+  Render::Image sky;
+
+  (void)Render::Renderer<T>(settings).render(away, camera, sky);
+
+  // How far an image is from the sky's, summed over every pixel and channel.
+  const auto apart = [&sky](const Render::Image& a_image) {
+    long sum = 0;
+
+    for (size_t i = 0; i < sky.m_pixels.size(); i++) {
+      const Channels a = channels(a_image.m_pixels[i]);
+      const Channels b = channels(sky.m_pixels[i]);
+
+      sum += std::abs(a.r - b.r) + std::abs(a.g - b.g) + std::abs(a.b - b.b);
+    }
+
+    return sum;
+  };
+
+  CHECK(apart(thin) * 3L < apart(solid));
+
+  // Through a thin wall the sky keeps its way up; a clear solid, a lens, turns it over.
+  const uint32_t mid  = size / 2U;
+  const auto     rise = [mid](const Render::Image& a_image) {
+    return channels(a_image.at(mid, mid - 8U)).r - channels(a_image.at(mid, mid + 8U)).r;
+  };
+
+  INFO("sky " << rise(sky) << ", thin " << rise(thin) << ", solid " << rise(solid));
+  CHECK(rise(sky) < -5);
+  CHECK(std::abs(rise(thin) - rise(sky)) <= 4);
+  CHECK(rise(solid) > 5);
 }

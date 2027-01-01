@@ -70,18 +70,18 @@ The panes stand side by side around the frame:
   into it, or onto another node to move it before that one. Under the tree, *Unused*: the values that are shapes the
   object does not use (not drawn), each with *Add to scene*.
 * **The frame**, in the middle, with buttons for the front, side and top views, the camera's reset and the slice view,
-  *Section* (lit while the section plane cuts), which drops down the section plane's controls over the frame,
-  *Explode* (for a model with regions, lit while exploded), which drops down the exploded view's, and in its upper
-  right corner the view shown (Shaded, Physical, Depth, X-ray, the cost views; a model's ``view`` block can open it in
-  another, ``mode``), a click away from the others, and beside it what
-  the shaded view is colored by (on a row below when the frame is narrow). A right click in the frame opens its menu,
-  in every mode: *Pick the part of the surface*, *Pick the surface* or *Pick the region* there (with Ctrl held, added
-  to what is picked), which picks that way until another mode is chosen, and *Probe here*; in Create and Tree, it
-  first picks the body there, and the menu is the body's. When the camera is inside the object, a badge under the
-  buttons names the region it is in: plainly for one without bounds (the air around a part, a complement), in amber
-  for a bounded one, with *Step outside*, which backs the camera away along its line of sight until the region is in
-  view from outside. Surfaces seen from inside are drawn grayer and darker. A model with no bounds of its own (a
-  complement, a plane) is framed, and has its floor, under its bounded regions.
+  *Section* (lit while the section plane cuts), which drops down the section plane's controls over the frame, *Explode*
+  (for a model with regions, lit while exploded), which drops down the exploded view's, and in its upper right corner
+  the view shown (Shaded, Physical, Depth, X-ray, the cost views; a model's ``view`` block can open it in another,
+  ``mode``), a click away from the others, and beside it what the shaded view is colored by (on a row below when the
+  frame is narrow). A right click in the frame opens its menu, in every mode: *Pick the part of the surface*, *Pick the
+  surface* or *Pick the region* there (with Ctrl held, added to what is picked), which picks that way until another mode
+  is chosen, *Probe here*, and *Look inside the pick*, which puts what is picked in focus (see `Looking inside`_); in
+  Create and Tree, it first picks the body there, and the menu is the body's. When the camera is inside the object, a
+  badge under the buttons names the region it is in: plainly for one without bounds (the air around a part, a
+  complement), in amber for a bounded one, with *Step outside*, which backs the camera away along its line of sight
+  until the region is in view from outside. Surfaces seen from inside are drawn grayer and darker. A model with no
+  bounds of its own (a complement, a plane) is framed, and has its floor, under its bounded regions.
 * **The model's text and the messages**, under the frame, a tab each: Messages first (what was written, why not, a
   model's errors; select and copy any part of it, or Copy all, Clear), then each ``.ebg`` file the model reads.
 * **The details**, on the right, show what is selected in the mode shown (View > Inspector and settings hides them):
@@ -127,6 +127,18 @@ in the background. Its window shows how far it has come (*Cancel* stops it) and 
 writes as a PNG image (or a PPM image, for a name ending in ``.ppm``). It is rendered at the frame's size, or at the
 size given there, larger than the screen if need be. The camera can move meanwhile (the frame refines again once the
 final image is done); a change to the model stops it. ``ebgstudio render`` renders the same image from a script.
+
+Looking inside
+--------------
+
+A part held within others (the water in a channel, a core in its casing) is seen by putting it in *focus*: pick it,
+then *Look inside the pick* in the frame's menu or in the View pane, under the coloring. In the x-ray view, or from
+any view but the physical one, the frame turns to the x-ray in color, with the focus solid and the rest see-through in
+its colors, a view quick enough to turn live. In the physical view, everything but the focus turns into ghosts, clear
+glass in its colors that bends nothing, so that the focus is seen in place with its own finish and shadow; a final
+image (see `The final image`_) adds the reflections of the glass. The View pane's *Colored* (in the x-ray) and *Ghost
+the rest* (in the physical view) turn either off, and *Clear focus* ends it. A model opens looking inside with
+``focus``, ``xray_colored`` and ``ghost`` in its ``view`` block.
 
 The section plane
 -----------------
