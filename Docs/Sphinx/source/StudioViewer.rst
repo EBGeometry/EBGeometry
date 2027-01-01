@@ -43,8 +43,8 @@ The panes stand side by side around the frame:
   * *Labels*: the model's surface labels, each with its swatch, renamed in place, and the surfaces and faces it is on
     (each taken off with *x*, or selected with a click); *Show in frame* colors the frame by label. A surface is
     labeled from the details once clicked (see `Labeling surfaces`_).
-  * *View*: the render settings (the view, what colors the regions, the look, the sky and its cloud cover, the floor's
-    style or no floor, shadows, ambient occlusion, smooth normals (a triangle mesh shaded as the surface it
+  * *View*: the render settings (the view, what colors the regions, the look, the sky and its cloud cover or softboxes,
+    the floor's style or no floor, shadows, ambient occlusion, smooth normals (a triangle mesh shaded as the surface it
     approximates), how much a mirror floor reflects, the rays per pixel, the physical view's final image (see `The final
     image`_: its rays per pixel, bounces, traced glass, and caustics and their rays, and *Render image*), exposure and
     tone map, the light, the physical view's lights (the sun fixed in the scene or turning with the camera, its color

@@ -56,7 +56,7 @@ The classes are in namespace ``Render``:
   per second (below). The renderer prints nothing.
 * ``Render::toCode(camera, settings)`` writes a camera and settings as C++ statements, the fields that differ
   from their defaults: a view found by hand in the window, ready to paste into a program.
-* ``Render::setLook(settings, Render::Look::Studio)`` sets the backdrop and the floor to one of ten named looks
+* ``Render::setLook(settings, Render::Look::Studio)`` sets the backdrop and the floor to one of eleven named looks
   (``lookName()`` gives their names), the ones the viewer's B key steps through; change any of their fields
   afterwards to adjust one: ``m_backdrop`` and ``m_floorStyle`` set afterwards put another sky over a look's floor, or
   another floor under its sky (``backdropName()`` and ``floorStyleName()`` give their names).
@@ -120,11 +120,14 @@ default.
        box than the shape's: a shape unbounded along a direction (a complement, a plane) has its floor in view only
        under a box it is given, such as that of its bounded part.
    * - ``m_backdrop``, ``m_skyHorizon``, ``m_skyZenith``, ``m_background``, ``m_gradientFrom``, ``m_gradientTo``,
-       ``m_cloudCover``, ``m_cloudScale``
+       ``m_cloudCover``, ``m_cloudScale``, ``m_softboxes``, ``m_softboxIntensity``
      - What is behind the shape: a sky (``Backdrop::Sky``, the default), a sky with clouds (``Clouds``, with a glow
-       around the light), an overcast sky (``Overcast``), a plain background, a gradient from the top of the view to its
-       bottom, or a vignette from its center to its corners. The three skies go by a ray's direction, so that a
-       reflection shows them; the clouds stay put as the camera turns.
+       around the light), an overcast sky (``Overcast``), a photographer's studio (``Softboxes``), a plain background,
+       a gradient from the top of the view to its bottom, or a vignette from its center to its corners. The three skies
+       and the studio go by a ray's direction, so that a reflection shows them; the clouds stay put as the camera
+       turns. The studio is a seamless gray sweep holding up to four softboxes, large soft lights placed around the
+       key light, that turn with it: they are out of shot, and only what the physical view reflects or refracts shows
+       them, which is what makes a metal look like metal. ``Look::Softboxes`` sets it up with a plain floor.
    * - ``m_section``, ``m_sectionPoint``, ``m_sectionNormal``, ``m_ghostOpacity``
      - A section plane, removing the part of the shape on the side its normal points to; with ``m_ghostOpacity``
        above 0, that part is drawn translucent in front of the cut instead of left out, and the fill covers only the

@@ -142,18 +142,22 @@ enum class Backdrop : uint8_t
   Vignette, ///< Settings::m_gradientFrom at the center of the view to Settings::m_gradientTo at its corners.
   Clouds,   ///< Backdrop::Sky with clouds on it (Settings::m_cloudCover, Settings::m_cloudScale) and a glow around the
             ///< light, by the ray's direction.
-  Overcast ///< A bright, even gray sky, a little lighter straight up, by the ray's direction; its brightness is that of
-           ///< Settings::m_skyHorizon.
+  Overcast, ///< A bright, even gray sky, a little lighter straight up, by the ray's direction; its brightness is that
+            ///< of Settings::m_skyHorizon.
+  Softboxes ///< A photographer's studio, by the ray's direction: a seamless sweep from Settings::m_gradientFrom at the
+            ///< horizon to Settings::m_gradientTo straight up, a little darker below the horizon, with
+            ///< Settings::m_softboxes soft rectangular lights in it. The softboxes are out of shot: in
+            ///< ViewMode::Physical, only what the shape reflects or refracts shows them.
 };
 
 /**
  * @brief How many backdrops there are (Backdrop's values are 0 to NumBackdrops - 1).
  */
-inline constexpr uint8_t NumBackdrops = 6;
+inline constexpr uint8_t NumBackdrops = 7;
 
 /**
- * @brief A backdrop's name, as the .ebg view block writes it: "sky", "plain", "gradient", "vignette", "clouds" or
- * "overcast".
+ * @brief A backdrop's name, as the .ebg view block writes it: "sky", "plain", "gradient", "vignette", "clouds",
+ * "overcast" or "softboxes".
  * @param[in] a_backdrop The backdrop.
  * @return Its name.
  */
@@ -172,8 +176,9 @@ enum class FloorStyle : uint8_t
   Plain,      ///< Settings::m_floorColor.
   ShadowOnly, ///< The backdrop, darkened where the shape shadows it: no floor is seen, only the shape's shadow.
   Mirror      ///< Settings::m_floorColor, reflecting the shape by Settings::m_floorReflectance: one more trace per
-              ///< pixel of the floor. Under a backdrop that goes by direction (Backdrop::Sky, Clouds, Overcast) it
-              ///< reflects the backdrop too; under one that goes by the screen, it shows the backdrop behind it.
+              ///< pixel of the floor. Under a backdrop that goes by direction (Backdrop::Sky, Clouds, Overcast,
+              ///< Softboxes) it reflects the backdrop too; under one that goes by the screen, it shows the backdrop
+              ///< behind it.
 };
 
 /**
@@ -196,26 +201,28 @@ floorStyleName(FloorStyle a_style) noexcept;
  */
 enum class Look : uint8_t
 {
-  Sky,        ///< The sky and the checkered floor (the defaults).
-  Dark,       ///< A plain dark background and the checkered floor.
-  Gradient,   ///< A blue-gray to white gradient, no floor: the classic look of mechanical CAD.
-  ShadowOnly, ///< A light gray gradient, and only the shape's soft shadow under it.
-  LightGrid,  ///< A light gradient and a pale floor with a grid.
-  Studio,     ///< A seamless white backdrop with a very soft shadow, as in product renderings.
-  Mirror,     ///< A dark gradient and a dark floor that reflects the shape.
-  DarkGrid,   ///< A dark gray gradient and a faint grid.
-  Blueprint,  ///< Navy, with light grid lines.
-  LightMirror ///< A light gradient and a pale floor that reflects the shape.
+  Sky,         ///< The sky and the checkered floor (the defaults).
+  Dark,        ///< A plain dark background and the checkered floor.
+  Gradient,    ///< A blue-gray to white gradient, no floor: the classic look of mechanical CAD.
+  ShadowOnly,  ///< A light gray gradient, and only the shape's soft shadow under it.
+  LightGrid,   ///< A light gradient and a pale floor with a grid.
+  Studio,      ///< A seamless white backdrop with a very soft shadow, as in product renderings.
+  Mirror,      ///< A dark gradient and a dark floor that reflects the shape.
+  DarkGrid,    ///< A dark gray gradient and a faint grid.
+  Blueprint,   ///< Navy, with light grid lines.
+  LightMirror, ///< A light gradient and a pale floor that reflects the shape.
+  Softboxes    ///< A gray studio sweep with softboxes (Backdrop::Softboxes) and a plain floor, for metals and glass in
+               ///< ViewMode::Physical.
 };
 
 /**
  * @brief How many looks there are (Look's values are 0 to NumLooks - 1).
  */
-inline constexpr uint8_t NumLooks = 10;
+inline constexpr uint8_t NumLooks = 11;
 
 /**
  * @brief A look's name, as the .ebg view block writes it: "sky", "dark", "gradient", "shadow_only", "light_grid",
- * "studio", "mirror", "dark_grid", "blueprint" or "light_mirror".
+ * "studio", "mirror", "dark_grid", "blueprint", "light_mirror" or "softboxes".
  * @param[in] a_look The look.
  * @return Its name.
  */
@@ -807,14 +814,33 @@ struct Settings
   Vec3T<T> m_background = Vec3T<T>(T(0.16), T(0.17), T(0.19));
 
   /**
-   * @brief Backdrop::Gradient's color at the top of the view, Backdrop::Vignette's at its center.
+   * @brief Backdrop::Gradient's color at the top of the view, Backdrop::Vignette's at its center, and
+   * Backdrop::Softboxes' at the horizon.
    */
   Vec3T<T> m_gradientFrom = Vec3T<T>(T(0.40), T(0.50), T(0.68));
 
   /**
-   * @brief Backdrop::Gradient's color at the bottom of the view, Backdrop::Vignette's at its corners.
+   * @brief Backdrop::Gradient's color at the bottom of the view, Backdrop::Vignette's at its corners,
+   * Backdrop::Softboxes' straight up.
    */
   Vec3T<T> m_gradientTo = Vec3T<T>(T(0.93), T(0.95), T(0.97));
+
+  /**
+   * @brief The most softboxes Backdrop::Softboxes holds.
+   */
+  static constexpr uint32_t MaxSoftboxes = 4;
+
+  /**
+   * @brief How many softboxes Backdrop::Softboxes holds, from 0 to MaxSoftboxes, placed around the key light so that
+   * they turn with it (with the camera, under m_lightFromCamera): a large box overhead, a little towards the key; a
+   * tall strip on the key's side; a dimmer strip opposite it; and a strip on the side away from the camera.
+   */
+  uint32_t m_softboxes = 3;
+
+  /**
+   * @brief How bright Backdrop::Softboxes' softboxes are, 0 or more (linear; the sweep is below 1).
+   */
+  T m_softboxIntensity = T(4);
 
   /**
    * @brief How the floor is drawn.
@@ -1180,9 +1206,9 @@ sectionAxes(const Vec3T<T>& a_normal, Vec3T<T>& a_u, Vec3T<T>& a_v) noexcept;
 /**
  * @brief Set the backdrop and the floor to a named look.
  * @details Sets m_backdrop, its colors (m_skyHorizon, m_skyZenith, m_background, m_gradientFrom, m_gradientTo), the
- * clouds (m_cloudCover, m_cloudScale), m_floor, m_floorStyle, the floor's colors and lines, m_floorFade,
- * m_floorReflectance and m_lightSize; leaves the rest (the shape's colors, the light's direction, the section) as it
- * is. Change any of these afterwards to adjust a look.
+ * clouds (m_cloudCover, m_cloudScale), the softboxes (m_softboxes, m_softboxIntensity), m_floor, m_floorStyle, the
+ * floor's colors and lines, m_floorFade, m_floorReflectance and m_lightSize; leaves the rest (the shape's colors, the
+ * light's direction, the section) as it is. Change any of these afterwards to adjust a look.
  * @tparam T Floating-point precision.
  * @param[in,out] a_settings Settings.
  * @param[in]     a_look     The look.

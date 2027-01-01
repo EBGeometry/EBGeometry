@@ -806,6 +806,10 @@ TEMPLATE_TEST_CASE("Language: the view block takes the rays per pixel, the bounc
     Language::parse<T>(model + "view { caustics = true, caustic_rays = 4096, caustic_size = 1 }\n", "test.ebg", pool)
       .warnings()
       .empty());
+  CHECK(Language::parse<T>(
+          model + "view { look = \"softboxes\", softboxes = 4, softbox_intensity = 2 }\n", "test.ebg", pool)
+          .warnings()
+          .empty());
   CHECK(Language::parse<T>(model + "view { supersampling = 15, bounces = 0, traced_glass = true }\n", "test.ebg", pool)
           .warnings()
           .empty());
@@ -823,7 +827,9 @@ TEMPLATE_TEST_CASE("Language: the view block takes the rays per pixel, the bounc
     {"traced_glass = 1", "traced_glass is true or false"},
     {"caustics = 0", "caustics is true or false"},
     {"caustic_rays = 0", "caustic_rays is a whole number from 1 to 4096"},
-    {"caustic_size = 4097", "caustic_size is a whole number from 1 to 4096"}};
+    {"caustic_size = 4097", "caustic_size is a whole number from 1 to 4096"},
+    {"softboxes = 5", "softboxes is a whole number from 0 to 4"},
+    {"softboxes = 1.5", "softboxes is a whole number from 0 to 4"}};
 
   for (const auto& [key, message] : bad) {
     INFO(key);

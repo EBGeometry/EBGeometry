@@ -1205,6 +1205,20 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     changed = PanelsDetail::resetTo("cloud cover", settings.m_cloudCover, defaults.m_cloudCover) || changed;
   }
 
+  // The studio backdrop's softboxes, which only what the shape reflects in the physical view shows.
+  if (settings.m_backdrop == Render::Backdrop::Softboxes) {
+    int softboxes = static_cast<int>(settings.m_softboxes);
+
+    if (ImGui::SliderInt("Softboxes", &softboxes, 0, static_cast<int>(Render::Settings<T>::MaxSoftboxes))) {
+      settings.m_softboxes = static_cast<uint32_t>(softboxes);
+      changed              = true;
+    }
+
+    changed = PanelsDetail::slider("Softbox brightness", settings.m_softboxIntensity, 0.0F, 16.0F) || changed;
+    changed =
+      PanelsDetail::resetTo("softbox brightness", settings.m_softboxIntensity, defaults.m_softboxIntensity) || changed;
+  }
+
   // The floor: off, or one of its styles.
   std::vector<std::string> floors{"off"};
 
