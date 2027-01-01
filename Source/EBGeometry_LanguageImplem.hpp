@@ -698,6 +698,7 @@ setFinishField(Render::Finish<double>& a_finish, const std::string_view a_field,
     return true;
   }
 
+  // The numeric fields, in the order finishFields() names them first; its flags (thin) are set above.
   double* const fields[] = {&a_finish.m_metallic,
                             &a_finish.m_roughness,
                             &a_finish.m_transmission,

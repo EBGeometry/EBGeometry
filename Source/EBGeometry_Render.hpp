@@ -1162,7 +1162,10 @@ struct Settings
   /**
    * @brief In ViewMode::Physical, whether every primitive outside the focus (m_focusPrimitive) is a ghost: clear,
    * thin-walled glass (Finish::m_thin) tinted by its color, which reflects what is around it, its highlights and the
-   * softboxes, and lets what lies behind it through unbent. With no focus, nothing is a ghost. Off by default.
+   * softboxes, and lets what lies behind it through unbent. A surface with no key (NoPrimitive) is outside the focus.
+   * With no focus, nothing is a ghost. Off by default.
+   * @details A ghost's shadow is gray, as every transmissive finish's is (a shadow passes one fraction of the
+   * light); the tint of what it lets through reaches the floor through the caustic map (m_caustics).
    */
   bool m_ghost = false;
 
