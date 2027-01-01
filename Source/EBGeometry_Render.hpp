@@ -396,8 +396,8 @@ enum class LightKind : uint8_t
   Point, ///< A point, lighting every way; with a radius, a sphere, which softens its shadows and is seen in
          ///< reflections and refractions.
   Spot,  ///< A point (or a sphere) lighting a cone along Light::m_direction, fading out at its edge.
-  Area ///< A rectangle facing Light::m_direction (a softbox), lighting the half space in front of it: soft shadows, and
-       ///< a bright panel in reflections and refractions.
+  Area   ///< A rectangle facing Light::m_direction, lighting the half space in front of it: soft shadows, and a bright
+         ///< panel in reflections and refractions.
 };
 
 /**

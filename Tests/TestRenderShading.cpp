@@ -1661,23 +1661,23 @@ TEMPLATE_TEST_CASE("Render: in the physical view, a polished metal reflects a li
 
   (void)Render::Renderer<T>(settings).render(sphere, camera, none);
 
-  // A softbox behind the camera, facing the sphere, which the sphere's front mirrors; and a lamp to its upper left,
+  // An area light behind the camera, facing the sphere, which the sphere's front mirrors; and a lamp to its upper left,
   // in view of the camera but off the sphere.
-  Render::Light<T> softbox;
+  Render::Light<T> area;
 
-  softbox.m_kind      = Render::LightKind::Area;
-  softbox.m_position  = camera.eye() + T(0.5) * (camera.eye() - Vec3::zeros()) / camera.eye().length();
-  softbox.m_direction = -camera.eye();
-  softbox.m_width     = T(4);
-  softbox.m_height    = T(4);
-  softbox.m_intensity = T(0.5);
+  area.m_kind      = Render::LightKind::Area;
+  area.m_position  = camera.eye() + T(0.5) * (camera.eye() - Vec3::zeros()) / camera.eye().length();
+  area.m_direction = -camera.eye();
+  area.m_width     = T(4);
+  area.m_height    = T(4);
+  area.m_intensity = T(0.5);
 
   Render::Light<T> lamp;
 
   lamp.m_position = Vec3(T(-1.6), T(1.6), T(0));
   lamp.m_radius   = T(0.3);
 
-  settings.m_lights[0] = softbox;
+  settings.m_lights[0] = area;
   settings.m_lights[1] = lamp;
   settings.m_numLights = 2;
 
@@ -1746,7 +1746,7 @@ TEMPLATE_TEST_CASE("Render: in the physical view, a light below the floor is not
 
   (void)Render::Renderer<T>(settings).render(sphere, camera, none);
 
-  // A softbox under the floor, facing up.
+  // An area light under the floor, facing up.
   Render::Light<T> below;
 
   below.m_kind      = Render::LightKind::Area;

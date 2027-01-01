@@ -628,18 +628,18 @@ TEMPLATE_TEST_CASE(
       settings.m_exposure = T(-0.5);
     }
 
-    // A softbox, a soft-edged spot with a radius, and a grid of lamps, under a warm key light.
+    // An area light, a soft-edged spot with a radius, and a grid of lamps, under a warm key light.
     if (variant == 4) {
       settings.m_lightColor = Vec3(T(1), T(0.85), T(0.7));
       settings.m_numLights  = 3;
 
-      Render::Light<T>& softbox = settings.m_lights[0];
+      Render::Light<T>& area = settings.m_lights[0];
 
-      softbox.m_kind      = Render::LightKind::Area;
-      softbox.m_position  = Vec3(T(-2), T(2), T(2));
-      softbox.m_direction = Vec3(T(1), T(-1), T(-1));
-      softbox.m_width     = T(1.5);
-      softbox.m_height    = T(1);
+      area.m_kind      = Render::LightKind::Area;
+      area.m_position  = Vec3(T(-2), T(2), T(2));
+      area.m_direction = Vec3(T(1), T(-1), T(-1));
+      area.m_width     = T(1.5);
+      area.m_height    = T(1);
 
       Render::Light<T>& spot = settings.m_lights[1];
 

@@ -2459,7 +2459,7 @@ TEMPLATE_TEST_CASE("Language: the view block takes lights and the sun, and warns
   const std::string model =
     "ebg 1\nmaterial red\nobject overlay {\n  region r1 = sphere((0, 0, 0), 1) material red\n}\n";
 
-  // A softbox, a spot and a row of lamps, and the sun: no warning.
+  // An area light, a spot and a row of lamps, and the sun: no warning.
   const auto clean = Language::parse<T>(
     model + "view { sun = (-1, 2, 1), sun_color = (1, 0.9, 0.8), sun_intensity = 0.8, sun_size = 0.1, ambient = 0.2, "
             "fill = 0, floor_color = (0.3, 0.3, 0.3), floor_reflectance = 0.1, light.box = \"area\", "

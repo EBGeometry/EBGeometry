@@ -167,8 +167,8 @@ The view block
    * - ``floor_color = (r, g, b)``, ``floor_reflectance``
      - the floor's color, and how much a mirror floor reflects, from 0 to 1
    * - ``light.NAME = "KIND"``
-     - a light in the physical view, besides the key light: ``point``, ``spot`` or ``area`` (a rectangle, a
-       softbox); at most eight, in the order they are written
+     - a light in the physical view, besides the key light: ``point``, ``spot`` or ``area`` (a rectangle, an
+       area light); at most eight, in the order they are written
    * - ``light.NAME.FIELD = x``
      - one field of a light: ``position``, ``direction`` (which way a spot or a rectangle shines) and ``color`` as
        vectors; ``intensity`` (how brightly it lights a surface facing it at the middle of the object, 1 by default),

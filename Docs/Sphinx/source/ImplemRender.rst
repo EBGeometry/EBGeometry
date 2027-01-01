@@ -209,7 +209,7 @@ it; each reflection or refraction it follows costs about another trace of the sc
 Besides the key light (``m_light``, in ``m_lightColor``), the physical view takes up to eight lights,
 `Light <doxygen/html/structEBGeometry_1_1Render_1_1Light.html>`__ values in ``m_lights``, the first ``m_numLights``
 of them. A light is a point (``LightKind::Point``), a spot lighting a cone that fades out at its edge (``Spot``), or a
-rectangle facing one way, a softbox (``Area``); a point or a spot with a radius is a sphere. A light is placed in the
+rectangle facing one way, an area light (``Area``); a point or spot with a radius is a sphere. A light is placed in the
 scene, and its intensity is given where it matters: it is how brightly it lights a surface facing it at the middle of
 the shape's box, on the key light's scale, falling off with the square of the distance. Repeated along a step, and along
 a second one for a grid (``m_copies``, ``m_step``, ``m_rows``, ``m_rowStep``), it is one light of many copies, a row of
@@ -223,13 +223,13 @@ light costs about one shadow ray per surface lit, and a light turned off (``m_on
 
    settings.m_numLights = 2;
 
-   Render::Light<T>& softbox = settings.m_lights[0];   // a softbox above and in front, facing the shape
+   Render::Light<T>& area = settings.m_lights[0];   // an area light above and in front, facing the shape
 
-   softbox.m_kind      = Render::LightKind::Area;
-   softbox.m_position  = Vec3T<T>(0, 3, 3);
-   softbox.m_direction = Vec3T<T>(0, -1, -1);
-   softbox.m_width     = 2;
-   softbox.m_height    = 1;
+   area.m_kind      = Render::LightKind::Area;
+   area.m_position  = Vec3T<T>(0, 3, 3);
+   area.m_direction = Vec3T<T>(0, -1, -1);
+   area.m_width     = 2;
+   area.m_height    = 1;
 
    Render::Light<T>& lamps = settings.m_lights[1];     // four warm lamps in a row behind it
    lamps.m_position = Vec3T<T>(-1.5, 2, -2);
