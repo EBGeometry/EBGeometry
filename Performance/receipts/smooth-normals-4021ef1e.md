@@ -28,7 +28,7 @@ date: 2027-01-02
 
 ## Host comparison: yellow
 
-**Accepted:** -
+**Accepted:** Accept them as a feature side effect
 
 `e1212935` against `a5e29867` (a5e298677d63dbdfcef82c27378cf64e1b00a9bc), 2027-01-02.
 
