@@ -655,6 +655,37 @@ TEST_CASE("Render: rejects an image without pixels, bad supersampling, a degener
      "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (40, 0)"},
     {[](auto& a_settings, auto&) { a_settings.m_toneMap = Render::ToneMap(7); },
      "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (0, 7)"},
+    {[](auto& a_settings, auto&) { a_settings.m_numLights = 9; }, "Render::Renderer: there are at most 8 lights (9)"},
+    {[](auto& a_settings, auto&) {
+       a_settings.m_numLights             = 1;
+       a_settings.m_lights[0].m_intensity = T(-1);
+     },
+     "Render::Renderer: light 0's kind must be one of LightKind's, and its intensity and size must not be negative (0, "
+     "-1, 0, 0, 0)"},
+    {[](auto& a_settings, auto&) {
+       a_settings.m_numLights             = 2;
+       a_settings.m_lights[1].m_kind      = Render::LightKind::Area;
+       a_settings.m_lights[1].m_direction = Vec3::zeros();
+     },
+     "Render::Renderer: light 1, a spot or a rectangle, must have a direction"},
+    {[](auto& a_settings, auto&) {
+       a_settings.m_numLights        = 1;
+       a_settings.m_lights[0].m_kind = Render::LightKind::Spot;
+       a_settings.m_lights[0].m_cone = T(120);
+     },
+     "Render::Renderer: light 0's cone must be above 0 and at most 90 degrees, and its softness from 0 to 1 (120, "
+     "0.2)"},
+    {[](auto& a_settings, auto&) {
+       a_settings.m_numLights          = 1;
+       a_settings.m_lights[0].m_copies = 9;
+       a_settings.m_lights[0].m_rows   = 8;
+     },
+     "Render::Renderer: light 0 must have at least one copy and one row, and at most 64 copies (9 x 8)"},
+    {[](auto& a_settings, auto&) {
+       a_settings.m_numLights        = 1;
+       a_settings.m_lights[0].m_rows = 0;
+     },
+     "Render::Renderer: light 0 must have at least one copy and one row, and at most 64 copies (1 x 0)"},
     {[](auto& a_settings, auto&) { a_settings.m_insideSaturation = T(1.5); },
      "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (1.5, 0.55)"},
     {[](auto& a_settings, auto&) { a_settings.m_insideBrightness = T(-0.5); },

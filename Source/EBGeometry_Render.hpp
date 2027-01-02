@@ -389,6 +389,131 @@ struct Camera
 };
 
 /**
+ * @brief The kinds of light ViewMode::Physical can add to the key light (Light::m_kind).
+ */
+enum class LightKind : uint8_t
+{
+  Point, ///< A point, lighting every way; with a radius, a sphere, which softens its shadows and is seen in
+         ///< reflections and refractions.
+  Spot,  ///< A point (or a sphere) lighting a cone along Light::m_direction, fading out at its edge.
+  Area   ///< A rectangle facing Light::m_direction, lighting the half space in front of it: soft shadows, and a bright
+         ///< panel in reflections and refractions.
+};
+
+/**
+ * @brief How many kinds of light there are (LightKind's values are 0 to NumLightKinds - 1).
+ */
+inline constexpr uint8_t NumLightKinds = 3;
+
+/**
+ * @brief A kind of light's name, as the .ebg view block writes it: "point", "spot" or "area".
+ * @param[in] a_kind The kind.
+ * @return Its name.
+ */
+EBGEOMETRY_HOST
+inline const char*
+lightKindName(LightKind a_kind) noexcept;
+
+/**
+ * @brief A light in ViewMode::Physical, besides the key light (Settings::m_light): a point, a spot or a rectangle,
+ * placed in the scene, alone or repeated along one or two steps (a row or a grid of identical lights).
+ * @details A light lights the surfaces the key light lights (the shape and the floor), with shadows when
+ * Settings::m_shadows is on, and one with a size (a sphere's radius, a rectangle) is seen in what the shape reflects
+ * and refracts, though not by the camera directly nor in the floor, as a studio's lights are out of shot.
+ *
+ * Its brightness is given where it matters, at the shape: m_intensity is the light one copy gives a surface at the
+ * middle of the shape's box, facing it (on the scale of Settings::m_lightIntensity), and it falls off with the square
+ * of the distance. A light with a size, or the copies of a repeated one, are sampled at one point per ray of a pixel,
+ * so that its shadows soften over the pixel's rays (Settings::m_supersampling); with one ray per pixel they are hard,
+ * and a repeated light casts the shadow of one copy, as bright as all of them together.
+ * @tparam T Floating-point precision.
+ */
+template <class T>
+struct Light
+{
+  /**
+   * @brief The kind of light.
+   */
+  LightKind m_kind = LightKind::Point;
+
+  /**
+   * @brief Whether it lights the scene: off, it is kept as set and costs nothing.
+   */
+  bool m_on = true;
+
+  /**
+   * @brief Where it is, in the scene: the center of the sphere or the rectangle, of the first copy when repeated.
+   */
+  Vec3T<T> m_position = Vec3T<T>::zeros();
+
+  /**
+   * @brief Which way a spot or a rectangle shines (need not be of unit length; not zero for them).
+   */
+  Vec3T<T> m_direction = Vec3T<T>(T(0), T(-1), T(0));
+
+  /**
+   * @brief Its color, each component from 0 to 1.
+   */
+  Vec3T<T> m_color = Vec3T<T>::ones();
+
+  /**
+   * @brief How brightly one copy lights a surface at the middle of the shape's box, facing it, on the key light's scale
+   * (Settings::m_lightIntensity); not negative. It is measured at the first copy's distance from the middle, and every
+   * copy is as bright; a light closer to the middle than a tenth of the scene's scale is taken as that far. A light
+   * below the floor lights nothing.
+   */
+  T m_intensity = T(1);
+
+  /**
+   * @brief A point's or a spot's radius, not negative: 0, a point, which casts hard shadows and is never seen (a spot
+   * then shows only in what it lights).
+   */
+  T m_radius = T(0);
+
+  /**
+   * @brief A rectangle's sides, not negative: m_width level (square to the camera's up axis, Camera::m_up) unless the
+   * rectangle faces along that axis, and m_height square to it and to m_direction.
+   */
+  T m_width = T(0);
+
+  /**
+   * @brief See m_width.
+   */
+  T m_height = T(0);
+
+  /**
+   * @brief A spot's cone: the angle in degrees from m_direction to the cone's edge, above 0 and at most 90.
+   */
+  T m_cone = T(30);
+
+  /**
+   * @brief How much of a spot's cone fades out towards its edge, from 0 (a hard edge) to 1 (fading from the axis).
+   */
+  T m_softness = T(0.2);
+
+  /**
+   * @brief How many copies along m_step, at least 1: the first at m_position, each next one m_step further.
+   */
+  uint32_t m_copies = 1;
+
+  /**
+   * @brief The offset from one copy to the next along a row.
+   */
+  Vec3T<T> m_step = Vec3T<T>::zeros();
+
+  /**
+   * @brief How many rows of copies, at least 1, each m_rowStep from the one before: a grid of m_copies times m_rows
+   * lights, at most Settings::MaxLightCopies.
+   */
+  uint32_t m_rows = 1;
+
+  /**
+   * @brief The offset from one row to the next.
+   */
+  Vec3T<T> m_rowStep = Vec3T<T>::zeros();
+};
+
+/**
  * @brief What to render and how. A plain value; every field has a default.
  * @tparam T Floating-point precision.
  */
@@ -716,6 +841,33 @@ struct Settings
    * softens the edges of the shadows; a preview of one ray per pixel draws them hard.
    */
   T m_lightSize = T(0.04);
+
+  /**
+   * @brief In ViewMode::Physical, the key light's color, each component from 0 to 1 (white by default): it tints what
+   * the key light lights and its highlights, and the clouds' glow around it. The other views light in white.
+   */
+  Vec3T<T> m_lightColor = Vec3T<T>::ones();
+
+  /**
+   * @brief The most lights besides the key light (m_lights); a repeated light counts once.
+   */
+  static constexpr uint32_t MaxLights = 8;
+
+  /**
+   * @brief The most copies of one repeated light (Light::m_copies times Light::m_rows).
+   */
+  static constexpr uint32_t MaxLightCopies = 64;
+
+  /**
+   * @brief In ViewMode::Physical, the lights besides the key light: the first m_numLights (see Light). The other views
+   * light with the key light only.
+   */
+  Array<Light<T>, MaxLights> m_lights = {};
+
+  /**
+   * @brief How many of m_lights there are, at most MaxLights (0: the key light only).
+   */
+  uint32_t m_numLights = 0;
 
   /**
    * @brief Whether the section plane cuts the shape.

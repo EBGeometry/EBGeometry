@@ -83,6 +83,9 @@ default.
      - In the physical view: the finish of every surface, the finishes of the first ``Settings::PrimitiveColors``
        keys that have their own (colored by primitive), and how many reflections and refractions a ray is followed
        through (6). See `The physical view`_.
+   * - ``m_lightColor``, ``m_lights``, ``m_numLights``
+     - In the physical view: the key light's color, and up to ``Settings::MaxLights`` (8) lights besides it, points,
+       spots or rectangles, each alone or repeated in a row or a grid. See `The physical view`_.
    * - ``m_exposure``, ``m_toneMap``
      - In the physical view: the exposure in stops (0, from -32 to 32; +1 doubles the light, -1 halves it), and how
        the exposed light is mapped onto the screen: ``ToneMap::Shoulder`` (the default, the curve ``m_shoulder``
@@ -202,6 +205,38 @@ and a rough surface blurs both over a pixel's rays, so the physical view wants s
 (``m_supersampling``). The color of a surface is the one it has in the other views; the finish adds only how it
 takes the light. The physical view has a kernel of its own, so the other views run the same code with or without
 it; each reflection or refraction it follows costs about another trace of the scene.
+
+Besides the key light (``m_light``, in ``m_lightColor``), the physical view takes up to eight lights,
+`Light <doxygen/html/structEBGeometry_1_1Render_1_1Light.html>`__ values in ``m_lights``, the first ``m_numLights``
+of them. A light is a point (``LightKind::Point``), a spot lighting a cone that fades out at its edge (``Spot``), or a
+rectangle facing one way, an area light (``Area``); a point or spot with a radius is a sphere. A light is placed in the
+scene, and its intensity is given where it matters: it is how brightly it lights a surface facing it at the middle of
+the shape's box, on the key light's scale, falling off with the square of the distance. Repeated along a step, and along
+a second one for a grid (``m_copies``, ``m_step``, ``m_rows``, ``m_rowStep``), it is one light of many copies, a row of
+ceiling lamps, say, at about the cost of one; each copy is as bright as the first, and a repeated light needs several
+rays per pixel to look even, as each ray sees one copy. A light below the floor lights nothing. A light with a size
+softens its shadows over a pixel's rays, as the copies of a repeated one share them, and is seen in what the shape
+reflects and refracts, though not by the camera itself nor in the floor, as a studio's lights are out of shot. Each
+light costs about one shadow ray per surface lit, and a light turned off (``m_on``) costs nothing:
+
+.. code-block:: c++
+
+   settings.m_numLights = 2;
+
+   Render::Light<T>& area = settings.m_lights[0];   // an area light above and in front, facing the shape
+
+   area.m_kind      = Render::LightKind::Area;
+   area.m_position  = Vec3T<T>(0, 3, 3);
+   area.m_direction = Vec3T<T>(0, -1, -1);
+   area.m_width     = 2;
+   area.m_height    = 1;
+
+   Render::Light<T>& lamps = settings.m_lights[1];     // four warm lamps in a row behind it
+   lamps.m_position = Vec3T<T>(-1.5, 2, -2);
+   lamps.m_radius   = 0.05;
+   lamps.m_color    = Vec3T<T>(1, 0.8, 0.6);
+   lamps.m_copies   = 4;
+   lamps.m_step     = Vec3T<T>(1, 0, 0);
 
 The light a pixel receives is exposed and tone mapped as a camera would: ``m_exposure`` scales it in stops, and
 ``m_toneMap`` maps it onto the screen, either with the shoulder the other views use (``ToneMap::Shoulder``, the

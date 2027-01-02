@@ -158,6 +158,24 @@ The view block
    * - ``mode = "NAME"``
      - the view a viewer opens the model in: ``shaded`` (the default), ``physical`` (lit by the finishes),
        ``xray`` or ``depth``
+   * - ``sun = (x, y, z)``
+     - the direction towards the key light, in the scene (by default it is given in the camera's frame and turns
+       with the camera); ``sun_color = (r, g, b)``, ``sun_intensity``, and ``sun_size`` (how much its shadows soften)
+       set its color, strength and size
+   * - ``ambient``, ``fill``
+     - how much light comes from the sky, and how strong the fill light opposite the key light is
+   * - ``floor_color = (r, g, b)``, ``floor_reflectance``
+     - the floor's color, and how much a mirror floor reflects, from 0 to 1
+   * - ``light.NAME = "KIND"``
+     - a light in the physical view, besides the key light: ``point``, ``spot`` or ``area`` (a rectangle, an
+       area light); at most eight, in the order they are written
+   * - ``light.NAME.FIELD = x``
+     - one field of a light: ``position``, ``direction`` (which way a spot or a rectangle shines) and ``color`` as
+       vectors; ``intensity`` (how brightly it lights a surface facing it at the middle of the object, 1 by default),
+       ``radius`` (a point's or a spot's; without one it is never seen, only what it lights), ``width`` and ``height``
+       (a rectangle's), ``cone`` (a spot's, in degrees from its axis) and ``softness`` (how much of the cone fades, from
+       0 to 1); ``copies`` along ``step = (x, y, z)``, and ``rows`` along ``row_step``, to repeat it in a row or a grid
+       (at most 64 copies); ``on = false`` to keep it but turn it off
    * - ``exposure = 0.5``
      - the physical view's exposure in stops, from -32 to 32 (0 by default): +1 doubles its light, -1 halves it
    * - ``tone = "NAME"``

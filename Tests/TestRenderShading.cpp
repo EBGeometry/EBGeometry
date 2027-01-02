@@ -1460,3 +1460,339 @@ TEMPLATE_TEST_CASE("Render: the exposure and the tone map change only the physic
   CHECK(std::string(Render::toneMapName(Render::ToneMap::Shoulder)) == "shoulder");
   CHECK(std::string(Render::toneMapName(Render::ToneMap::Filmic)) == "filmic");
 }
+
+// A matte white sphere in the physical view, lit by nothing but the lights given to it (no key light, sky or fill),
+// before a black background, which it reflects a little.
+template <class T>
+Render::Settings<T>
+lightsOnly(const uint32_t a_size)
+{
+  Render::Settings<T> settings = physicalScene<T>(a_size);
+
+  settings.m_color          = Vec3T<T>::ones();
+  settings.m_lightIntensity = T(0);
+  settings.m_ambient        = T(0);
+  settings.m_fillIntensity  = T(0);
+  settings.m_background     = Vec3T<T>::zeros();
+
+  REQUIRE(Render::finishByName("matte", settings.m_finish));
+
+  return settings;
+}
+
+// The sum of a channel over an image.
+inline long
+channelSum(const Render::Image& a_image, const int a_channel)
+{
+  long sum = 0;
+
+  for (const uint32_t pixel : a_image.m_pixels) {
+    const Channels c = channels(pixel);
+
+    sum += (a_channel == 0) ? c.r : ((a_channel == 1) ? c.g : c.b);
+  }
+
+  return sum;
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a light lights the side of the shape facing it, in its color, and a "
+                   "light turned off or aimed away lights nothing",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume(), Render::View::Front);
+
+  constexpr uint32_t size = 32;
+
+  const Render::Settings<T> dark = lightsOnly<T>(size);
+
+  Render::Image none;
+
+  (void)Render::Renderer<T>(dark).render(sphere, camera, none);
+
+  // A red point light to the camera's right (the camera looks along -z from +z, right is +x).
+  Render::Settings<T> settings = dark;
+  Render::Light<T>    light;
+
+  light.m_position = Vec3(T(4), T(0), T(2));
+  light.m_color    = Vec3(T(1), T(0.2), T(0.2));
+
+  settings.m_lights[0] = light;
+  settings.m_numLights = 1;
+
+  Render::Image lit;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, lit);
+
+  const Channels right = channels(lit.at(size / 2 + 5, size / 2));
+  const Channels left  = channels(lit.at(size / 2 - 5, size / 2));
+
+  CHECK(right.r > left.r + 60);
+  CHECK(right.r > right.b + 60);
+  CHECK(channels(none.at(size / 2 + 5, size / 2)).r < 10);
+
+  // Turned off, or a spot or a rectangle aimed away from the sphere: the image without it.
+  for (int variant = 0; variant < 3; variant++) {
+    Render::Settings<T> other = settings;
+    Render::Light<T>&   l     = other.m_lights[0];
+
+    l.m_on = variant != 0;
+
+    if (variant == 1) {
+      l.m_kind      = Render::LightKind::Spot;
+      l.m_direction = Vec3(T(1), T(0), T(0));
+    }
+    if (variant == 2) {
+      l.m_kind      = Render::LightKind::Area;
+      l.m_direction = Vec3(T(1), T(0), T(0));
+      l.m_width     = T(1);
+      l.m_height    = T(1);
+    }
+
+    Render::Image image;
+
+    (void)Render::Renderer<T>(other).render(sphere, camera, image);
+
+    INFO("variant " << variant);
+    CHECK(image.m_pixels == none.m_pixels);
+  }
+
+  // The key light's color tints what it lights: a blue key light on the white sphere.
+  Render::Settings<T> blue = physicalScene<T>(size);
+
+  blue.m_color      = Vec3::ones();
+  blue.m_lightColor = Vec3(T(0.1), T(0.2), T(1));
+
+  Render::Image tinted;
+
+  (void)Render::Renderer<T>(blue).render(sphere, camera, tinted);
+
+  CHECK(channelSum(tinted, 2) > channelSum(tinted, 0) + long(size) * size * 20);
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, n copies of a light in one place light as one light n times as "
+                   "strong, and a light's brightness is given at the middle of the shape",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume(), Render::View::Front);
+
+  constexpr uint32_t size = 24;
+
+  Render::Settings<T> settings = lightsOnly<T>(size);
+
+  settings.m_supersampling = 2;
+  settings.m_numLights     = 1;
+
+  Render::Light<T>& light = settings.m_lights[0];
+
+  light.m_position  = Vec3(T(3), T(2), T(4));
+  light.m_intensity = T(0.2);
+  light.m_copies    = 2;
+  light.m_rows      = 2;
+
+  Render::Image copies;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, copies);
+
+  light.m_intensity = T(0.8);
+  light.m_copies    = 1;
+  light.m_rows      = 1;
+
+  Render::Image single;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, single);
+
+  CHECK(differing(copies, single) == 0U);
+
+  // As bright at the middle wherever it is along a line through it: the sphere's center pixel, lit head on.
+  Render::Settings<T> close = lightsOnly<T>(size);
+  Render::Settings<T> away  = close;
+
+  close.m_numLights             = 1;
+  close.m_lights[0].m_position  = Vec3(T(0), T(0), T(3));
+  close.m_lights[0].m_intensity = T(0.4);
+  away.m_numLights              = 1;
+  away.m_lights[0].m_position   = Vec3(T(0), T(0), T(30));
+  away.m_lights[0].m_intensity  = T(0.4);
+
+  Render::Image closeImage;
+  Render::Image awayImage;
+
+  (void)Render::Renderer<T>(close).render(sphere, camera, closeImage);
+  (void)Render::Renderer<T>(away).render(sphere, camera, awayImage);
+
+  // The front of the sphere is 1 from the middle: lit by d0^2 / (d0 - 1)^2 of the intensity, 2.25 close and 1.07 away.
+  const Channels n = channels(closeImage.at(size / 2, size / 2));
+  const Channels f = channels(awayImage.at(size / 2, size / 2));
+
+  CHECK(n.g > f.g + 30);
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a polished metal reflects a light with a size, which the camera does "
+                   "not see itself",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume(), Render::View::Front);
+
+  constexpr uint32_t size = 32;
+
+  Render::Settings<T> settings = lightsOnly<T>(size);
+
+  REQUIRE(Render::finishByName("polished_metal", settings.m_finish));
+
+  settings.m_backdrop   = Render::Backdrop::Plain;
+  settings.m_background = Vec3::zeros();
+
+  Render::Image none;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, none);
+
+  // An area light behind the camera, facing the sphere, which the sphere's front mirrors; and a lamp to its upper left,
+  // in view of the camera but off the sphere.
+  Render::Light<T> area;
+
+  area.m_kind      = Render::LightKind::Area;
+  area.m_position  = camera.eye() + T(0.5) * (camera.eye() - Vec3::zeros()) / camera.eye().length();
+  area.m_direction = -camera.eye();
+  area.m_width     = T(4);
+  area.m_height    = T(4);
+  area.m_intensity = T(0.5);
+
+  Render::Light<T> lamp;
+
+  lamp.m_position = Vec3(T(-1.6), T(1.6), T(0));
+  lamp.m_radius   = T(0.3);
+
+  settings.m_lights[0] = area;
+  settings.m_lights[1] = lamp;
+  settings.m_numLights = 2;
+
+  Render::Image lit;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, lit);
+
+  const Channels mirrored = channels(lit.at(size / 2, size / 2));
+
+  CHECK(mirrored.g > channels(none.at(size / 2, size / 2)).g + 100);
+
+  // The lamp's pixels away from the sphere show the backdrop, as without it.
+  CHECK(lit.at(1, 1) == none.at(1, 1));
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a light at the middle of the shape's box still lights it",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  // A ring around its box's middle, seen from above at an angle, lit by a point at the middle, its far inner side in
+  // view.
+  const TorusSDF<T> ring(Vec3::zeros(), T(1), T(0.3));
+  const auto        camera = Render::Camera<T>::fit(ring.computeBoundingVolume());
+
+  constexpr uint32_t size = 32;
+
+  Render::Settings<T> settings = lightsOnly<T>(size);
+  Render::Light<T>    light;
+
+  light.m_position = Vec3::zeros();
+
+  settings.m_lights[0] = light;
+  settings.m_numLights = 1;
+
+  Render::Image lit;
+
+  (void)Render::Renderer<T>(settings).render(ring, camera, lit);
+
+  CHECK(channelSum(lit, 1) > long(size) * 50);
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a light below the floor is not seen in a reflection",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume(), Render::View::Front);
+
+  constexpr uint32_t size = 32;
+
+  // A mirror sphere on a floor, whose last reflection sees what is beyond it; its lower half reflects the floor.
+  Render::Settings<T> settings = lightsOnly<T>(size);
+
+  REQUIRE(Render::finishByName("polished_metal", settings.m_finish));
+
+  settings.m_floor   = true;
+  settings.m_bounces = 0;
+
+  Render::Image none;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, none);
+
+  // An area light under the floor, facing up.
+  Render::Light<T> below;
+
+  below.m_kind      = Render::LightKind::Area;
+  below.m_position  = Vec3(T(0), T(-3), T(0));
+  below.m_direction = Vec3(T(0), T(1), T(0));
+  below.m_width     = T(6);
+  below.m_height    = T(6);
+  below.m_intensity = T(4);
+
+  settings.m_lights[0] = below;
+  settings.m_numLights = 1;
+
+  Render::Image lit;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, lit);
+
+  CHECK(differing(lit, none) == 0);
+}
+
+TEMPLATE_TEST_CASE("Render: toCode() writes the lights in use and the key light's color",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  Render::Settings<T> settings;
+
+  settings.m_lightColor            = Vec3(T(1), T(0.5), T(0.25));
+  settings.m_numLights             = 1;
+  settings.m_lights[0].m_kind      = Render::LightKind::Spot;
+  settings.m_lights[0].m_cone      = T(15);
+  settings.m_lights[0].m_copies    = 3;
+  settings.m_lights[1].m_intensity = T(7); // Not in use: not written.
+
+  const std::string code = Render::toCode(Render::Camera<T>(), settings);
+
+  CHECK(code.find("settings.m_lightColor = ") != std::string::npos);
+  CHECK(code.find("settings.m_numLights = 1;\n") != std::string::npos);
+  CHECK(code.find("settings.m_lights[0].m_kind = EBGeometry::Render::LightKind::Spot;\n") != std::string::npos);
+  CHECK(code.find("settings.m_lights[0].m_cone = T(15);\n") != std::string::npos);
+  CHECK(code.find("settings.m_lights[0].m_copies = 3;\n") != std::string::npos);
+  CHECK(code.find("m_lights[0].m_radius") == std::string::npos);
+  CHECK(code.find("m_lights[1]") == std::string::npos);
+
+  CHECK(std::string(Render::lightKindName(Render::LightKind::Point)) == "point");
+  CHECK(std::string(Render::lightKindName(Render::LightKind::Spot)) == "spot");
+  CHECK(std::string(Render::lightKindName(Render::LightKind::Area)) == "area");
+}
