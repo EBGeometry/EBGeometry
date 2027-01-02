@@ -5223,6 +5223,8 @@ private:
                                                "background",
                                                "backdrop",
                                                "cloud_cover",
+                                               "softboxes",
+                                               "softbox_intensity",
                                                "floor",
                                                "floor_style",
                                                "mode",
@@ -5337,14 +5339,16 @@ private:
         continue;
       }
 
-      // The rays per pixel along each axis, the physical view's most bounces, and its caustic pass's rays and map
-      // size: whole numbers in the renderer's ranges.
-      if (key == "supersampling" || key == "bounces" || key == "caustic_rays" || key == "caustic_size") {
+      // The rays per pixel along each axis, the physical view's most bounces, its caustic pass's rays and map size,
+      // and the studio backdrop's softboxes: whole numbers in the renderer's ranges.
+      if (key == "supersampling" || key == "bounces" || key == "caustic_rays" || key == "caustic_size" ||
+          key == "softboxes") {
         const Properties::Value& value = *view.find(key);
 
-        const int low  = (key == "bounces") ? 0 : 1;
+        const int low  = (key == "bounces" || key == "softboxes") ? 0 : 1;
         const int high = (key == "supersampling") ? 15
                          : (key == "bounces")     ? int(Render::Settings<double>::MaxBounces)
+                         : (key == "softboxes")   ? int(Render::Settings<double>::MaxSoftboxes)
                                                   : 4096;
 
         if (value.m_type != Properties::Type::Number || !(value.m_number >= low && value.m_number <= high) ||

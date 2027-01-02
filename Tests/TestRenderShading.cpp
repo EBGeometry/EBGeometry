@@ -604,6 +604,7 @@ TEMPLATE_TEST_CASE("Render: every look has its own name, and sets the backdrop a
   CHECK(names[0] == "sky");
   CHECK(names[5] == "studio");
   CHECK(names[9] == "light_mirror");
+  CHECK(names[10] == "softboxes");
 
   // The sky is the defaults; any look over another gives the same settings as over the defaults.
   Render::Settings<T> sky;
@@ -635,6 +636,7 @@ TEMPLATE_TEST_CASE("Render: every backdrop and floor style has its own name", "[
   CHECK(backdrops[0] == "sky");
   CHECK(backdrops[4] == "clouds");
   CHECK(backdrops[5] == "overcast");
+  CHECK(backdrops[6] == "softboxes");
   CHECK(floors[0] == "checker");
   CHECK(floors[4] == "mirror");
 
@@ -2068,4 +2070,102 @@ TEMPLATE_TEST_CASE("Render: toCode() writes the lights in use and the key light'
   CHECK(std::string(Render::lightKindName(Render::LightKind::Point)) == "point");
   CHECK(std::string(Render::lightKindName(Render::LightKind::Spot)) == "spot");
   CHECK(std::string(Render::lightKindName(Render::LightKind::Area)) == "area");
+}
+
+TEMPLATE_TEST_CASE("Render: in the physical view, a polished metal reflects the softboxes, and the camera never sees "
+                   "them",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  Render::setLook(settings, Render::Look::Softboxes);
+
+  REQUIRE(settings.m_backdrop == Render::Backdrop::Softboxes);
+  REQUIRE(Render::finishByName("polished_metal", settings.m_finish));
+
+  settings.m_floor = false;
+
+  const auto rendered = [&sphere, &camera](const Render::Settings<T>& a_settings) {
+    Render::Image image;
+
+    (void)Render::Renderer<T>(a_settings).render(sphere, camera, image);
+
+    return image;
+  };
+
+  const Render::Image lit = rendered(settings);
+
+  settings.m_softboxes = 0U;
+
+  const Render::Image none = rendered(settings);
+
+  settings.m_softboxes        = 3U;
+  settings.m_softboxIntensity = T(0);
+
+  const Render::Image dark = rendered(settings);
+
+  // The sphere reflects them; none, and three of no brightness, give the same image.
+  CHECK(differing(lit, none) > size * size / 200);
+  CHECK(differing(none, dark) == 0U);
+
+  // The corners see the backdrop alone, with or without the softboxes.
+  for (const uint32_t y : {0U, size - 1U}) {
+    for (const uint32_t x : {0U, size - 1U}) {
+      CHECK(lit.at(x, y) == none.at(x, y));
+    }
+  }
+
+  // They only add light.
+  long sum[2] = {0, 0};
+
+  for (size_t i = 0; i < lit.m_pixels.size(); i++) {
+    sum[0] += channels(lit.m_pixels[i]).g;
+    sum[1] += channels(none.m_pixels[i]).g;
+  }
+
+  CHECK(sum[0] > sum[1] + 20L * long(size));
+}
+
+TEMPLATE_TEST_CASE("Render: the studio sweep is lighter at the horizon than straight up",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3(T(0), T(-100), T(0)), T(0.1));
+
+  Render::Camera<T> camera;
+
+  camera.m_target      = Vec3::zeros();
+  camera.m_pitch       = T(-60);
+  camera.m_distance    = T(4);
+  camera.m_fieldOfView = T(100);
+
+  constexpr uint32_t size = 48;
+
+  Render::Settings<T> settings = plain<T>(size);
+
+  Render::setLook(settings, Render::Look::Softboxes);
+
+  settings.m_floor = false;
+
+  Render::Image image;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, image);
+
+  // Looking up from below: the top of the view is near straight up, its bottom near the horizon.
+  const Channels top    = channels(image.at(size / 2, 0));
+  const Channels bottom = channels(image.at(size / 2, size - 1));
+
+  CHECK(bottom.g > top.g + 20);
 }

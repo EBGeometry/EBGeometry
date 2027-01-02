@@ -901,14 +901,21 @@ viewOf(const Language::Model<T>&        a_model,
                                             "mirror",
                                             "dark_grid",
                                             "blueprint",
-                                            "light_mirror"})));
+                                            "light_mirror",
+                                            "softboxes"})));
   }
   if (view.has("backdrop")) {
-    a_settings.m_backdrop =
-      Render::Backdrop(view.code("backdrop", {"sky", "plain", "gradient", "vignette", "clouds", "overcast"}));
+    a_settings.m_backdrop = Render::Backdrop(
+      view.code("backdrop", {"sky", "plain", "gradient", "vignette", "clouds", "overcast", "softboxes"}));
   }
 
   a_settings.m_cloudCover = T(view.number("cloud_cover", double(a_settings.m_cloudCover)));
+
+  // The studio backdrop's softboxes, brought into the renderer's range (which check warns about).
+  a_settings.m_softboxes = uint32_t(std::lround(std::clamp(
+    view.number("softboxes", double(a_settings.m_softboxes)), 0.0, double(Render::Settings<T>::MaxSoftboxes))));
+  a_settings.m_softboxIntensity =
+    T(std::max(0.0, view.number("softbox_intensity", double(a_settings.m_softboxIntensity))));
 
   if (view.has("background")) {
     a_settings.m_backdrop   = Render::Backdrop::Plain;
@@ -1024,6 +1031,8 @@ copyBackdrop(const Render::Settings<T>& a_from, Render::Settings<T>& a_to)
   a_to.m_gradientFrom     = a_from.m_gradientFrom;
   a_to.m_gradientTo       = a_from.m_gradientTo;
   a_to.m_cloudCover       = a_from.m_cloudCover;
+  a_to.m_softboxes        = a_from.m_softboxes;
+  a_to.m_softboxIntensity = a_from.m_softboxIntensity;
   a_to.m_cloudScale       = a_from.m_cloudScale;
   a_to.m_floor            = a_from.m_floor;
   a_to.m_floorStyle       = a_from.m_floorStyle;
@@ -1121,6 +1130,8 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
 
       base.m_backdrop         = a_settings.m_backdrop;
       base.m_cloudCover       = a_settings.m_cloudCover;
+      base.m_softboxes        = a_settings.m_softboxes;
+      base.m_softboxIntensity = a_settings.m_softboxIntensity;
       base.m_floorStyle       = a_settings.m_floorStyle;
       base.m_floor            = a_settings.m_floor;
       base.m_background       = a_settings.m_background;
@@ -1147,6 +1158,15 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   // The cover is written only under clouds, the one sky it changes; read back under another sky it does nothing.
   if (a_settings.m_backdrop == Render::Backdrop::Clouds && a_settings.m_cloudCover != settings.m_cloudCover) {
     text += ", cloud_cover = " + number(double(a_settings.m_cloudCover));
+  }
+  // Likewise the softboxes, only under the studio backdrop.
+  if (a_settings.m_backdrop == Render::Backdrop::Softboxes) {
+    if (a_settings.m_softboxes != settings.m_softboxes) {
+      text += ", softboxes = " + std::to_string(a_settings.m_softboxes);
+    }
+    if (a_settings.m_softboxIntensity != settings.m_softboxIntensity) {
+      text += ", softbox_intensity = " + number(double(a_settings.m_softboxIntensity));
+    }
   }
   if (!a_settings.m_floor) {
     text += ", floor = false";

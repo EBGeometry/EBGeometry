@@ -124,13 +124,16 @@ The view block
      - the vertical field of view in degrees; ``orthographic = true`` for parallel rays
    * - ``look = "NAME"``
      - the look of the backdrop and the floor: ``sky`` (the default), ``dark``, ``gradient``, ``shadow_only``,
-       ``light_grid``, ``studio``, ``mirror``, ``dark_grid``, ``blueprint`` or ``light_mirror``, as the viewer's B key steps through them;
-       ``backdrop``, ``background`` and ``floor_style`` change what it sets
+       ``light_grid``, ``studio``, ``mirror``, ``dark_grid``, ``blueprint``, ``light_mirror`` or ``softboxes``, as
+       the viewer's B key steps through them; ``backdrop``, ``background`` and ``floor_style`` change what it sets
    * - ``backdrop = "NAME"``
-     - the sky, over the look's: ``sky``, ``plain``, ``gradient``, ``vignette``, ``clouds`` or ``overcast``
+     - the sky, over the look's: ``sky``, ``plain``, ``gradient``, ``vignette``, ``clouds``, ``overcast`` or
+       ``softboxes`` (a studio whose softboxes only what the physical view reflects shows)
    * - ``cloud_cover = 0.6``
      - how much of the sky the clouds cover, from 0 to 1 (``backdrop = "clouds"``); the size of the clouds has no
        key and is set from C++ (``Settings::m_cloudScale``)
+   * - ``softboxes = 3``, ``softbox_intensity = 4``
+     - how many softboxes the studio holds, from 0 to 4, and how bright they are (``backdrop = "softboxes"``)
    * - ``background = (r, g, b)``
      - a plain background of that color, each component from 0 to 1, instead of the look's backdrop (its floor kept)
    * - ``floor_style = "NAME"``

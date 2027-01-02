@@ -2839,7 +2839,7 @@ private:
 
   /**
    * @brief Whether the backdrop goes by the ray's direction (a sky), rather than by where the ray crosses the screen.
-   * @return True for Backdrop::Sky, Clouds and Overcast.
+   * @return True for Backdrop::Sky, Clouds, Overcast and Softboxes.
    */
   [[nodiscard]] EBGEOMETRY_HOST_DEVICE
   inline bool
@@ -2847,7 +2847,7 @@ private:
   {
     const Backdrop b = m_settings.m_backdrop;
 
-    return b == Backdrop::Sky || b == Backdrop::Clouds || b == Backdrop::Overcast;
+    return b == Backdrop::Sky || b == Backdrop::Clouds || b == Backdrop::Overcast || b == Backdrop::Softboxes;
   }
 
   /**
@@ -3751,8 +3751,99 @@ private:
   }
 
   /**
+   * @brief How much of one softbox a direction sees, from 0 to 1: a rectangle on the plane one unit along its center
+   * direction, with a soft rim.
+   * @param[in] a_direction Unit direction.
+   * @param[in] a_center    Unit direction to the softbox's center.
+   * @param[in] a_across    Unit direction across it, perpendicular to a_center.
+   * @param[in] a_halfWidth Half its width across, one unit away.
+   * @param[in] a_halfHeight Half its height (along the cross product of a_center and a_across), one unit away.
+   * @return The coverage.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  static inline T
+  softbox(const Vec3T<T>& a_direction,
+          const Vec3T<T>& a_center,
+          const Vec3T<T>& a_across,
+          const T         a_halfWidth,
+          const T         a_halfHeight) noexcept
+  {
+    const T z = dot(a_direction, a_center);
+
+    if (z <= T(0)) {
+      return T(0);
+    }
+
+    // Where the direction crosses the softbox's plane, in half sizes; the rim fades over the outer eighth.
+    const Vec3T<T> along = cross(a_center, a_across);
+    const T        u     = std::abs(dot(a_direction, a_across)) / (z * a_halfWidth);
+    const T        v     = std::abs(dot(a_direction, along)) / (z * a_halfHeight);
+    const T        inU   = Math::clamp((T(1) - u) * T(8), T(0), T(1));
+    const T        inV   = Math::clamp((T(1) - v) * T(8), T(0), T(1));
+    const T        in    = inU * inV;
+
+    return in * in * (T(3) - T(2) * in);
+  }
+
+  /**
+   * @brief The light of Backdrop::Softboxes' softboxes along a direction (Settings::m_softboxes), none under another
+   * backdrop. They are placed around the key light: a large box overhead, a little towards it; a tall strip on its
+   * side; a dimmer one opposite it; and a strip on the side away from the camera.
+   * @details Out of line on a device, where the physical view calls it from several places.
+   * @param[in] a_direction Unit direction.
+   * @return Linear RGB.
+   */
+  [[nodiscard]] EBGEOMETRY_HOST_DEVICE
+  EBGEOMETRY_DEVICE_NOINLINE
+  inline Vec3T<T>
+  softboxLight(const Vec3T<T>& a_direction) const noexcept
+  {
+    const uint32_t count = m_settings.m_softboxes;
+
+    if (m_settings.m_backdrop != Backdrop::Softboxes || count == 0U) {
+      return Vec3T<T>::zeros();
+    }
+
+    // The key's direction along the floor, or towards the camera when the key is straight overhead.
+    Vec3T<T> key = m_baseLight - dot(m_baseLight, m_up) * m_up;
+
+    if (key.length2() < T(1e-6)) {
+      key = dot(m_forward, m_up) * m_up - m_forward;
+    }
+    if (key.length2() < T(1e-6)) {
+      key = m_first;
+    }
+
+    key = unit(key);
+
+    Vec3T<T> side = cross(m_up, key);
+
+    side = (dot(side, m_forward) < T(0)) ? -side : side;
+
+    // Each softbox by its center, the direction across it, its half sizes and its strength.
+    const Vec3T<T> overhead = unit(m_up + T(0.2) * key);
+    const Vec3T<T> strip    = unit(key + T(0.25) * m_up);
+    const Vec3T<T> rim      = unit(T(0.2) * m_up - key);
+    const Vec3T<T> back     = unit(side + T(0.2) * m_up);
+
+    T seen = softbox(a_direction, overhead, side, T(0.7), T(0.7));
+
+    if (count > 1U) {
+      seen += softbox(a_direction, strip, unit(cross(m_up, strip)), T(0.12), T(0.55));
+    }
+    if (count > 2U) {
+      seen += T(0.6) * softbox(a_direction, rim, unit(cross(m_up, rim)), T(0.10), T(0.55));
+    }
+    if (count > 3U) {
+      seen += T(0.5) * softbox(a_direction, back, unit(cross(m_up, back)), T(0.10), T(0.55));
+    }
+
+    return (m_settings.m_softboxIntensity * seen) * Vec3T<T>::ones();
+  }
+
+  /**
    * @brief What a ray sees beyond the last surface the physical view follows it to: the nearest light it meets above
-   * the floor, or the backdrop.
+   * the floor, or the backdrop with its softboxes (softboxLight()).
    * @param[in] a_origin    Where the ray starts.
    * @param[in] a_direction Unit direction.
    * @param[in] a_lights    Where the lights are sampled.
@@ -3773,7 +3864,7 @@ private:
       return glow;
     }
 
-    return this->background(a_direction);
+    return this->background(a_direction) + this->softboxLight(a_direction);
   }
 
   /**
@@ -3851,8 +3942,9 @@ private:
         }
       }
 
+      // The backdrop, and once the ray has met the shape, the softboxes (out of shot, like the lights).
       if (!hit.hit() && !floor) {
-        color += weight * this->background(dir);
+        color += weight * (touched ? this->background(dir) + this->softboxLight(dir) : this->background(dir));
 
         break;
       }
@@ -4210,6 +4302,17 @@ private:
       const T         lift = (e >= T(0)) ? T(1) + T(0.12) * e : T(1) + T(0.15) * e;
 
       return (gray * lift) * Vec3T<T>(T(0.98), T(0.99), T(1));
+    }
+    case Backdrop::Softboxes: {
+      // The studio's sweep: from the horizon color up to the top color, and a little darker below the horizon, where
+      // it curves into the floor.
+      const T e = Math::clamp(dot(a_direction, m_up), T(-1), T(1));
+
+      if (e < T(0)) {
+        return (T(1) + T(0.1) * e) * m_settings.m_gradientFrom;
+      }
+
+      return (T(1) - e) * m_settings.m_gradientFrom + e * m_settings.m_gradientTo;
     }
     case Backdrop::Vignette: {
       // From the center to the corners, eased in and out.
@@ -4811,6 +4914,9 @@ literal(const Backdrop a_backdrop)
   case Backdrop::Overcast: {
     return "EBGeometry::Render::Backdrop::Overcast";
   }
+  case Backdrop::Softboxes: {
+    return "EBGeometry::Render::Backdrop::Softboxes";
+  }
   default: {
     return "EBGeometry::Render::Backdrop::Sky";
   }
@@ -5068,6 +5174,8 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_gradientTo", a_settings.m_gradientTo, settings.m_gradientTo);
   field("settings", "m_cloudCover", a_settings.m_cloudCover, settings.m_cloudCover);
   field("settings", "m_cloudScale", a_settings.m_cloudScale, settings.m_cloudScale);
+  field("settings", "m_softboxes", a_settings.m_softboxes, settings.m_softboxes);
+  field("settings", "m_softboxIntensity", a_settings.m_softboxIntensity, settings.m_softboxIntensity);
   field("settings", "m_floorStyle", a_settings.m_floorStyle, settings.m_floorStyle);
   field("settings", "m_floorCellSize", a_settings.m_floorCellSize, settings.m_floorCellSize);
   field("settings", "m_floorLineColor", a_settings.m_floorLineColor, settings.m_floorLineColor);
@@ -5206,6 +5314,9 @@ backdropName(const Backdrop a_backdrop) noexcept
   case Backdrop::Overcast: {
     return "overcast";
   }
+  case Backdrop::Softboxes: {
+    return "softboxes";
+  }
   default: {
     return "sky";
   }
@@ -5274,6 +5385,9 @@ lookName(const Look a_look) noexcept
   case Look::LightMirror: {
     return "light_mirror";
   }
+  case Look::Softboxes: {
+    return "softboxes";
+  }
   default: {
     return "sky";
   }
@@ -5311,6 +5425,8 @@ setLook(Settings<T>& a_settings, const Look a_look) noexcept
   a_settings.m_gradientTo       = base.m_gradientTo;
   a_settings.m_cloudCover       = base.m_cloudCover;
   a_settings.m_cloudScale       = base.m_cloudScale;
+  a_settings.m_softboxes        = base.m_softboxes;
+  a_settings.m_softboxIntensity = base.m_softboxIntensity;
   a_settings.m_floor            = base.m_floor;
   a_settings.m_floorStyle       = base.m_floorStyle;
   a_settings.m_floorColor       = base.m_floorColor;
@@ -5401,6 +5517,15 @@ setLook(Settings<T>& a_settings, const Look a_look) noexcept
     a_settings.m_floorStyle   = FloorStyle::Mirror;
     a_settings.m_floorColor   = Vec3T<T>(T(0.70), T(0.72), T(0.75));
     a_settings.m_lightSize    = T(0.08);
+
+    break;
+  }
+  case Look::Softboxes: {
+    a_settings.m_backdrop     = Backdrop::Softboxes;
+    a_settings.m_gradientFrom = Vec3T<T>(T(0.42), T(0.42), T(0.43));
+    a_settings.m_gradientTo   = Vec3T<T>(T(0.12), T(0.12), T(0.13));
+    a_settings.m_floorStyle   = FloorStyle::Plain;
+    a_settings.m_floorColor   = Vec3T<T>(T(0.40), T(0.40), T(0.41));
 
     break;
   }
@@ -6139,6 +6264,11 @@ Renderer<T>::check(const Camera<T>& a_camera) const
                      "Render::Renderer: the floor's fade must be positive and its reflectance from 0 to 1 (%g, %g)",
                      double(m_settings.m_floorFade),
                      double(m_settings.m_floorReflectance));
+  EBGEOMETRY_REQUIRE(m_settings.m_softboxes <= Settings<T>::MaxSoftboxes && m_settings.m_softboxIntensity >= T(0),
+                     "Render::Renderer: there must be at most %u softboxes, of a brightness of 0 or more (%u, %g)",
+                     unsigned(Settings<T>::MaxSoftboxes),
+                     unsigned(m_settings.m_softboxes),
+                     double(m_settings.m_softboxIntensity));
   EBGEOMETRY_REQUIRE(a_camera.m_up.length() > T(0), "Render::Renderer: the camera's up axis must not be zero");
   EBGEOMETRY_REQUIRE(m_settings.m_light.length() > T(0), "Render::Renderer: the light direction must not be zero");
   EBGEOMETRY_REQUIRE(!m_settings.m_section || m_settings.m_sectionNormal.length() > T(0),

@@ -571,7 +571,8 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the depth an
 
 TEMPLATE_TEST_CASE(
   "Render: the device render matches the host's in the physical view: metal, clear, worn, brushed and "
-  "dispersive finishes, over a mirror floor under the clouds, cut, exposed and tone mapped, and lit by lights",
+  "dispersive finishes, over a mirror floor under the clouds or in the studio's softboxes, cut, exposed and tone "
+  "mapped, and lit by lights",
   "[Render][gpu]",
   EBGEOMETRY_TEST_PRECISIONS)
 {
@@ -631,8 +632,11 @@ TEMPLATE_TEST_CASE(
       settings.m_causticRays = 128;
       settings.m_causticSize = 64;
     }
+    // Brushed metal and a polished sphere reflecting all four of the studio's softboxes.
     if (variant == 2) {
-      settings.m_exposure = T(-0.5);
+      settings.m_exposure  = T(-0.5);
+      settings.m_backdrop  = Render::Backdrop::Softboxes;
+      settings.m_softboxes = Render::Settings<T>::MaxSoftboxes;
     }
 
     // An area light, a soft-edged spot with a radius, and a grid of lamps, under a warm key light, and the clear
