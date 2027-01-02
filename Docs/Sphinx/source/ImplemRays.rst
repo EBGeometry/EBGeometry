@@ -228,9 +228,14 @@ march runs (see :ref:`Chap:SphereTracing` for what each setting does to a march)
    * - ``m_march``
      - ``false``
      - March the shape even where it can be traced exactly.
+   * - ``m_smoothNormals``
+     - ``false``
+     - Give a triangle mesh's (``TriMeshSDF``'s) crossing the normal interpolated from its vertex normals over the
+       face, the normal of the smooth surface the mesh approximates, instead of the face's own. The crossing is the
+       same; other shapes, and polygon meshes, keep their normals.
 
-Shapes traced exactly ignore every option but ``m_march``; a composition passes the options on to the parts it
-marches, and uses the tolerance to look up the normal of the part its crossing lies on.
+Shapes traced exactly ignore every option but ``m_march`` and ``m_smoothNormals``; a composition passes the options on
+to the parts it marches, and uses the tolerance to look up the normal of the part its crossing lies on.
 
 Walking the BVH yourself
 ------------------------

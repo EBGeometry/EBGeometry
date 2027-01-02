@@ -137,6 +137,8 @@ The view block
      - the floor's style, over the look's: ``checker``, ``grid``, ``plain``, ``shadow_only`` or ``mirror``
    * - ``floor = false``
      - no floor under the object
+   * - ``smooth_normals = false``
+     - a triangle mesh shaded face by face, instead of as the smooth surface it approximates
    * - ``units = "mm"``
      - the length a model's numbers are in, as a viewer labels its rulers and readouts; the language itself has no
        units, and nothing is scaled by it

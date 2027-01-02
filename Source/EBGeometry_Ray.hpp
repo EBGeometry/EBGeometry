@@ -231,6 +231,14 @@ struct RayOptions
    * reference to compare a ray form with, or a way round one.
    */
   bool m_march = false;
+
+  /**
+   * @brief Whether firstHit() gives a triangle mesh's (TriMeshSDF's) normal interpolated from its vertex normals over
+   * the face, a smooth surface's normal for a mesh approximating one, instead of the face's own. Other shapes, and
+   * polygon meshes (MeshSDF, FlatMeshSDF), keep theirs, as does a mesh marched (m_march), whose normal is its
+   * distance's gradient. The crossing itself and whether the ray enters do not change.
+   */
+  bool m_smoothNormals = false;
 };
 
 /**

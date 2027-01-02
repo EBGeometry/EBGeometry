@@ -167,7 +167,9 @@ default.
    * - ``m_recordPrimitives``
      - Record each pixel's primitive in ``Image::m_primitives`` (for picking in a window).
    * - ``m_rays``
-     - How rays march where a shape is not traced exactly (``RayOptions``, see :ref:`Chap:SphereTracing`).
+     - How rays march where a shape is not traced exactly (``RayOptions``, see :ref:`Chap:SphereTracing`), and
+       whether a triangle mesh is shaded as the smooth surface it approximates (``m_rays.m_smoothNormals``, on by
+       default in the renderer, unlike in a ``RayOptions`` of one's own) or face by face.
 
 Views of regions
 ----------------

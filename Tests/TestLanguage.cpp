@@ -762,6 +762,34 @@ TEMPLATE_TEST_CASE("Language: the view block takes the physical view's exposure 
   }
 }
 
+TEMPLATE_TEST_CASE("Language: the view block takes smooth_normals as true or false, and warns about another value",
+                   "[Language]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string model =
+    "ebg 1\nmaterial red\nobject overlay {\n  region r1 = sphere((0, 0, 0), 1) material red\n}\n";
+
+  for (const char* value : {"true", "false"}) {
+    INFO(value);
+
+    CHECK(Language::parse<T>(model + "view { smooth_normals = " + value + " }\n", "test.ebg", pool).warnings().empty());
+  }
+
+  for (const char* value : {"1", "\"yes\""}) {
+    INFO(value);
+
+    const auto bad = Language::parse<T>(model + "view { smooth_normals = " + value + " }\n", "test.ebg", pool);
+
+    REQUIRE(bad.warnings().size() == 1U);
+    CHECK_THAT(bad.warnings()[0].m_message,
+               Catch::Matchers::ContainsSubstring("view: smooth_normals is true or false"));
+  }
+}
+
 TEMPLATE_TEST_CASE("Language: deep models, files read twice, meshes used twice and empty selectors",
                    "[Language]",
                    EBGEOMETRY_TEST_PRECISIONS)

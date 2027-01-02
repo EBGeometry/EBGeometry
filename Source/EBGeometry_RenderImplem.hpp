@@ -4627,6 +4627,7 @@ toCode(const Camera<T>& a_camera, const Settings<T>& a_settings)
   field("settings", "m_rays.m_maxSteps", a_settings.m_rays.m_maxSteps, settings.m_rays.m_maxSteps);
   field("settings", "m_rays.m_step", a_settings.m_rays.m_step, settings.m_rays.m_step);
   field("settings", "m_rays.m_march", a_settings.m_rays.m_march, settings.m_rays.m_march);
+  field("settings", "m_rays.m_smoothNormals", a_settings.m_rays.m_smoothNormals, settings.m_rays.m_smoothNormals);
   field("settings", "m_viewMode", a_settings.m_viewMode, settings.m_viewMode);
   field("settings", "m_xrayOpacity", a_settings.m_xrayOpacity, settings.m_xrayOpacity);
 

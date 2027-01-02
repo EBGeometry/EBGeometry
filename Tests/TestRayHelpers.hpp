@@ -418,6 +418,68 @@ struct Scene
     return std::vector<Expr<T>>(holes.begin(), holes.end());
   }
 };
+// A regular icosahedron centered at the origin, its vertices at distance sqrt(1 + phi^2) from it, faces wound
+// outwards. By its symmetry every vertex pseudonormal points away from the center, so the normal interpolated from them
+// at a point p of a face is p / |p|.
+template <class T>
+PolygonSoup<T>
+icosahedron()
+{
+  const T phi = (T(1) + std::sqrt(T(5))) / T(2);
+
+  std::vector<Vec3T<T>> vertices;
+
+  for (const T a : {T(-1), T(1)}) {
+    for (const T b : {-phi, phi}) {
+      vertices.emplace_back(T(0), a, b);
+      vertices.emplace_back(a, b, T(0));
+      vertices.emplace_back(b, T(0), a);
+    }
+  }
+
+  // The faces: every three vertices two apart from each other (the edge length), turned to face outwards.
+  std::vector<std::vector<size_t>> faces;
+
+  const auto edge = [&vertices](const size_t a_i, const size_t a_j) {
+    return std::abs((vertices[a_i] - vertices[a_j]).length() - T(2)) < T(1e-3);
+  };
+
+  for (size_t i = 0; i < vertices.size(); i++) {
+    for (size_t j = i + 1; j < vertices.size(); j++) {
+      for (size_t k = j + 1; k < vertices.size(); k++) {
+        if (edge(i, j) && edge(j, k) && edge(i, k)) {
+          const Vec3T<T> n = cross(vertices[j] - vertices[i], vertices[k] - vertices[i]);
+
+          faces.push_back(dot(n, vertices[i]) > T(0) ? std::vector<size_t>{i, j, k} : std::vector<size_t>{i, k, j});
+        }
+      }
+    }
+  }
+
+  return PolygonSoup<T>("icosahedron", vertices, faces);
+}
+
+// The normal firstHit() gives a mesh with smooth normals, as one number per ray (its alignment with the direction
+// from the origin to the crossing, 1 on an icosahedron), or -2 for no crossing.
+template <class T, class Shape>
+struct SmoothAlignment
+{
+  Shape m_shape;
+
+  EBGEOMETRY_HOST_DEVICE
+  T
+  operator()(const RayT<T>& a_ray) const noexcept
+  {
+    RayOptions<T> options;
+
+    options.m_smoothNormals = true;
+
+    const HitT<T> hit = firstHit(m_shape, a_ray, T(0), T(10), options);
+
+    return hit.hit() ? dot(hit.m_normal, hit.m_point / hit.m_point.length()) : -T(2);
+  }
+};
+
 // Rays from a sphere of radius 3 towards points near the origin, for the device checks.
 template <class T>
 std::vector<RayT<T>>

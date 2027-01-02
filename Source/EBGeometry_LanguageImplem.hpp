@@ -5217,7 +5217,7 @@ private:
       "backdrop", "cloud_cover",   "floor",        "floor_style", "mode",
       "exposure", "tone",          "sun",          "sun_color",   "sun_intensity",
       "sun_size", "ambient",       "fill",         "floor_color", "floor_reflectance",
-      "units"};
+      "units",    "smooth_normals"};
 
     const ExprIndex<T>& index = *m_model.m_index;
 
@@ -5296,6 +5296,15 @@ private:
                         "view: mode is \"shaded\", \"physical\", \"xray\" or \"depth\"" +
                           (value.m_type == Properties::Type::String ? LanguageDetail::suggest(value.m_string, modes)
                                                                     : std::string()));
+        }
+
+        continue;
+      }
+
+      // Whether a triangle mesh is shaded as the smooth surface it approximates.
+      if (key == "smooth_normals") {
+        if (view.find(key)->m_type != Properties::Type::Bool) {
+          this->warning(where, "view: smooth_normals is true or false");
         }
 
         continue;
