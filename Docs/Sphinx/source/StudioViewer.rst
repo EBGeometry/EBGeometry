@@ -45,9 +45,12 @@ The panes stand side by side around the frame:
     labeled from the details once clicked (see `Labeling surfaces`_).
   * *View*: the render settings (the view, what colors the regions, the look, the sky and its cloud cover, the floor's
     style or no floor, shadows, ambient occlusion, how much a mirror floor reflects, the rays per pixel, the physical
-    view's exposure and tone map, the light, the camera typed or dragged and what a drag orbits about (the point each
-    drag grabs, or a pivot at the model's center), the GPU), and under them, for a model with regions, the exploded
-    view (on or off, and how far the regions move apart; *Put together* turns it off).
+    view's final image (see `The final image`_: its rays per pixel and bounces, and *Render image*), exposure and tone
+    map, the light, the physical view's lights (the sun fixed in the scene or
+    turning with the camera, its color and size, and up to eight points, spots and area lights, each added, turned off,
+    changed or removed, alone or repeated in a row or a grid), the camera typed or dragged and what a drag orbits
+    about (the point each drag grabs, or a pivot at the model's center), the GPU), and under them, for a model with
+    regions, the exploded view (on or off, and how far the regions move apart; *Put together* turns it off).
   * *Analyze*: looking into the model and measuring it. The section plane: the slice view, where the plane cuts, the
     side it removes and how, the lines of equal distance, the field the sheet shows, and folded under *Section
     style* its opacities, fills and colors (see `The section plane`_). Under *Measure*, the grid lines and rulers (folded under
@@ -102,17 +105,27 @@ The panes stand side by side around the frame:
     and where it is read. (Elsewhere, *Create > Parameter* and *Make a parameter* open the same form as a dialog.)
   * *View* and *Analyze*: none; the frame takes the room.
 
-The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the frame as an image, print
-the view, Quit or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes, the theme and
-the text size, the views), Create (a shape by family, a mesh from a file, a parameter, surface groups), Node (the selected node's menu, as a
-right click on it gives, *Edit in the tree* and *Show in the text*), Model (making
-regions, tidying the parameters, what a click picks, showing regions) and Help (a glossary of the words the studio
-uses, the user guide's :ref:`Chap:Glossary` in short, and the keys). The studio's own dark and
+The menus hold the rest: File (New or Ctrl + N, Open, Save, Save as, Close model; save the final image as a PPM
+image, print the view, Quit or Ctrl + Q; Q and Escape do not close the window), Edit (undo, redo), View (the panes,
+the theme and the text size, the views, *Render image*), Create (a shape by family, a mesh from a file, a parameter,
+surface groups), Node (the selected node's menu, as a right click on it gives, *Edit in the tree* and *Show in the
+text*), Model (making regions, tidying the parameters, what a click picks, showing regions) and Help (a glossary of
+the words the studio uses, the user guide's :ref:`Chap:Glossary` in short, and the keys). The studio's own dark and
 light themes and Dear ImGui's three are under View > Theme. Every run opens with shadows and ambient occlusion, at
-one ray per pixel (choices made in a run hold for the models opened in it); the theme, the text size, the panes' sizes
-and the grid lines are kept between runs in
-``$XDG_CONFIG_HOME/ebgstudio/studio.conf`` (``~/.config/ebgstudio/studio.conf`` without it). A question the window
-asks (a name to give, say) opens a dialog.
+one ray per pixel (choices made in a run hold for the models opened in it); the theme, the text size, the panes'
+sizes and the grid lines are kept between runs in ``$XDG_CONFIG_HOME/ebgstudio/studio.conf``
+(``~/.config/ebgstudio/studio.conf`` without it). A question the window asks (a name to give, say) opens a dialog.
+
+The final image
+---------------
+
+The physical view's frames are drawn to keep up with the camera: one ray per pixel and at most two bounces, whatever
+the model asks for. Its rays per pixel and bounces are a final image's, which *Render image* (the View mode, View >
+Render image, or F12) renders once, as the camera stands, in the background. Its window shows how far it has come
+(*Cancel* stops it) and then the image, which *Save...* writes as a PNG image (or a PPM image, for a name ending in
+``.ppm``). It is rendered at the frame's size, or at the size given there, larger than the screen if need be. The
+camera can move meanwhile (the frame refines again once the final image is done); a change to the model stops it.
+``ebgstudio render`` renders the same image from a script.
 
 The section plane
 -----------------

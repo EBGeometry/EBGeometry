@@ -93,6 +93,85 @@ TEMPLATE_TEST_CASE("Viewer: update() renders a preview, and the refined frame on
   CHECK(viewer.frame().m_width <= 32U);
 }
 
+TEMPLATE_TEST_CASE("Viewer: the physical view's live frames trace one ray per pixel, and the final image the settings'",
+                   "[Viewer]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  const SphereSDF<T> sphere(Vec3T<T>::zeros(), T(1));
+
+  Render::Settings<T> settings = smallFrame<T>();
+
+  settings.m_viewMode      = Render::ViewMode::Physical;
+  settings.m_supersampling = 3;
+  settings.m_bounces       = 6;
+  settings.m_shadows       = true;
+  settings.m_occlusion     = false;
+
+  Render::Viewer<SphereSDF<T>> viewer(sphere, Render::Camera<T>::fit(sphere.computeBoundingVolume()), settings);
+
+  // Nothing started: nothing to take.
+  Render::Image image;
+
+  CHECK(viewer.finalProgress() < 0.0F);
+  CHECK(!viewer.takeFinal(image));
+
+  // Left alone, the live view refines to its full frame: one ray per pixel and at most two bounces, whatever the
+  // settings ask for, which they keep.
+  (void)viewer.update();
+
+  for (int pass = 0; pass < 2000 && viewer.title().find("full frame") == std::string::npos; pass++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+
+    (void)viewer.update();
+  }
+
+  Render::Settings<T> live = settings;
+
+  live.m_supersampling = 1;
+  live.m_bounces       = 2;
+
+  Render::Image expected;
+
+  (void)Render::Renderer<T>(live).render(sphere, viewer.camera(), expected);
+
+  REQUIRE(viewer.frame().m_width == 64U);
+  CHECK(viewer.frame().m_pixels == expected.m_pixels);
+  CHECK(viewer.settings().m_supersampling == 3U);
+  CHECK(viewer.settings().m_bounces == 6U);
+
+  // The final image, at the size asked for, renders the settings as they are.
+  viewer.startFinal(40, 30);
+
+  for (int pass = 0; pass < 4000 && !viewer.takeFinal(image); pass++) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+
+    (void)viewer.update();
+  }
+
+  Render::Settings<T> full = settings;
+
+  full.m_width  = 40;
+  full.m_height = 30;
+
+  (void)Render::Renderer<T>(full).render(sphere, viewer.camera(), expected);
+
+  REQUIRE(image.m_width == 40U);
+  REQUIRE(image.m_height == 30U);
+  CHECK(image.m_pixels == expected.m_pixels);
+  CHECK(viewer.finalProgress() < 0.0F);
+
+  // Taken once only; one stopped is never taken.
+  CHECK(!viewer.takeFinal(image));
+
+  viewer.startFinal();
+  viewer.cancelFinal();
+
+  CHECK(viewer.finalProgress() < 0.0F);
+  CHECK(!viewer.takeFinal(image));
+}
+
 TEMPLATE_TEST_CASE("Viewer: a drag orbits the camera, a middle drag pans it, the wheel zooms",
                    "[Viewer]",
                    EBGEOMETRY_TEST_PRECISIONS)

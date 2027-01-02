@@ -559,7 +559,7 @@ keys(const bool a_device, const bool a_regions = false)
       {"H", "Hide or show the menu"},
       {"D", "Show or hide details (numbers, coordinates, statistics)"},
       {"C", "Print the camera and settings as C++"},
-      {"W", "Save the full frame as a PPM image"},
+      {"W", "Save the final image (full quality, in the background) as a PPM image"},
       {"Esc, Q", "Close the window"}}}};
 
   if (a_device) {
@@ -973,6 +973,7 @@ public:
   ~Core() noexcept
   {
     m_job.reset();
+    m_final.reset();
   }
 
   Core(const Core&) = delete;
@@ -1001,6 +1002,8 @@ public:
   {
     // No render may read the old shape once this returns.
     m_job.reset();
+
+    cancelFinal();
 
     finishRename(false);
     finishTypingExplode(false);
@@ -1762,8 +1765,8 @@ public:
       break;
     }
     case Key::W: {
-      // The full frame at the frame's size, rendered now, as a PPM image in the working directory, under the next name
-      // not taken, so that an earlier run's images are kept.
+      // The final image at the frame's size, rendered in the background (see startFinal()) and written when done, as
+      // a PPM image in the working directory, under the next name not taken, so that an earlier run's images are kept.
       const auto taken = [](const std::string& a_name) { return std::ifstream(a_name, std::ios::binary).is_open(); };
 
       std::string file = "ebgeometry-view-" + std::to_string(++m_saved) + ".ppm";
@@ -1772,7 +1775,11 @@ public:
         file = "ebgeometry-view-" + std::to_string(++m_saved) + ".ppm";
       }
 
-      (void)saveImage(file);
+      startFinal(0U, 0U);
+
+      m_finalFile = file;
+
+      say("rendering the final image into " + file);
 
       m_changed = wasChanged;
 
@@ -3263,7 +3270,7 @@ public:
   }
 
   /**
-   * @brief See Viewer::writeImage(): the full frame rendered now, written as a PPM image.
+   * @brief See Viewer::writeImage(): the final image at the frame's size, rendered now, written as a PPM image.
    * @param[in] a_file The file.
    * @return Whether it was written.
    */
@@ -3271,7 +3278,7 @@ public:
   saveImage(const std::string& a_file)
   {
     Image        image;
-    const Framed framed = frameOf(stageSettings(2));
+    const Framed framed = frameOf(stageSettings(3));
 
     (void)render(framed.m_host,
                  framed.m_device,
@@ -3294,6 +3301,123 @@ public:
     say("could not write " + a_file);
 
     return false;
+  }
+
+  /**
+   * @brief See Viewer::startFinal().
+   * @param[in] a_width  Its width (0: the frame's).
+   * @param[in] a_height Its height (0: the frame's).
+   */
+  void
+  startFinal(const uint32_t a_width, const uint32_t a_height)
+  {
+    cancelFinal();
+
+    // The live refinement under way stops, and starts again from its stage once the final image is done.
+    if (m_job != nullptr) {
+      m_pending = m_job->m_stage;
+
+      m_job->stop();
+      m_job.reset();
+    }
+
+    Settings<T> settings = stageSettings(3);
+
+    settings.m_width  = (a_width > 0U) ? a_width : settings.m_width;
+    settings.m_height = (a_height > 0U) ? a_height : settings.m_height;
+
+    const Framed framed = frameOf(settings);
+
+    m_final = std::make_unique<Background>();
+
+    Background* next = m_final.get();
+
+    next->m_stage  = 3;
+    next->m_height = framed.m_settings.m_height;
+
+    const DeviceSelection groups   = m_deviceGroups;
+    const Camera<T>       view     = m_camera;
+    const bool            onDevice = m_onDevice;
+
+    next->m_thread = std::thread([next, framed, groups, view, onDevice]() {
+      const auto start = Clock::now();
+
+      next->m_stats   = render(framed.m_host,
+                             framed.m_device,
+                             groups,
+                             framed.m_settings,
+                             view,
+                             onDevice,
+                             next->m_image,
+                             next,
+                             framed.m_own,
+                             framed.m_explode,
+                             framed.m_boxes);
+      next->m_seconds = std::chrono::duration<double>(Clock::now() - start).count();
+      next->m_done    = true;
+    });
+
+    m_textStale = true;
+  }
+
+  /**
+   * @brief See Viewer::cancelFinal().
+   */
+  void
+  cancelFinal() noexcept
+  {
+    m_final.reset();
+    m_finalFile.clear();
+  }
+
+  /**
+   * @brief See Viewer::finalProgress().
+   * @return From 0 to 1 while it runs; negative otherwise.
+   */
+  float
+  finalProgress() const noexcept
+  {
+    if (m_final == nullptr || m_final->m_done) {
+      return -1.0F;
+    }
+
+    return static_cast<float>(m_final->m_rows.load()) / static_cast<float>(Math::max(1U, m_final->m_height));
+  }
+
+  /**
+   * @brief Whether the final image is W's, to be written to its file once done.
+   * @return Whether it is.
+   */
+  bool
+  savingFinal() const noexcept
+  {
+    return !m_finalFile.empty();
+  }
+
+  /**
+   * @brief See Viewer::takeFinal().
+   * @param[out] a_image The image.
+   * @return Whether it was done and complete.
+   */
+  bool
+  takeFinal(Image& a_image)
+  {
+    if (m_final == nullptr || !m_final->m_done) {
+      return false;
+    }
+
+    m_final->stop();
+
+    const bool complete = m_final->m_stats.m_complete;
+
+    if (complete) {
+      a_image = std::move(m_final->m_image);
+    }
+
+    m_final.reset();
+    m_textStale = true;
+
+    return complete;
   }
 
   /**
@@ -3386,8 +3510,9 @@ public:
     }
 
     // Refine on a background thread once the camera has rested a moment.
+    // Not while a final image renders: the two would share the processors or the device.
     if (m_job == nullptr && m_pending > 0 && !m_dragging && !m_panning && !m_lighting && !m_zooming &&
-        Clock::now() - m_lastChange > std::chrono::milliseconds(100)) {
+        (m_final == nullptr || m_final->m_done) && Clock::now() - m_lastChange > std::chrono::milliseconds(100)) {
       m_job = std::make_unique<Background>();
 
       Background* next = m_job.get();
@@ -3501,6 +3626,25 @@ public:
       }
     }
 
+    // A final image asked for with W is written once done.
+    if (!m_finalFile.empty() && m_final != nullptr && m_final->m_done) {
+      Image image;
+
+      const std::string file = m_finalFile;
+
+      if (!takeFinal(image)) {
+        say("the final image was stopped");
+      }
+      else if (Render::writeImage(image, file)) {
+        say("saved " + file + " (" + std::to_string(image.m_width) + " x " + std::to_string(image.m_height) + ")");
+      }
+      else {
+        say("could not write " + file);
+      }
+
+      m_textStale = true;
+    }
+
     const bool composed = m_textStale;
 
     if (m_textStale) {
@@ -3527,6 +3671,11 @@ public:
 
     if (m_job != nullptr && m_job->m_stage == 2 && !m_job->m_framed) {
       title += " (refining " + std::to_string((100U * m_job->m_rows.load()) / Math::max(1U, m_job->m_height)) + "%)";
+    }
+
+    if (m_final != nullptr && !m_final->m_done) {
+      title +=
+        " (final image " + std::to_string((100U * m_final->m_rows.load()) / Math::max(1U, m_final->m_height)) + "%)";
     }
 
     if (!m_titleNote.empty()) {
@@ -5515,8 +5664,8 @@ private:
     }
   }
 
-  // The settings of a frame at a refinement stage: 0 the preview, 1 full resolution without shadows, 2
-  // the full settings.
+  // The settings of a frame at a refinement stage: 0 the preview, 1 full resolution without shadows, 2 the full
+  // settings as the live view draws them, 3 the final image (see startFinal()).
   auto
   stageSettings(const int a_stage)
   {
@@ -5579,6 +5728,13 @@ private:
       frame.m_occlusion     = false;
     }
 
+    // The live frames of the physical view leave out what only a final image is worth waiting for: they trace one ray
+    // per pixel and at most two bounces.
+    if (a_stage < 3 && frame.m_viewMode == ViewMode::Physical) {
+      frame.m_supersampling = 1;
+      frame.m_bounces       = Math::min(frame.m_bounces, LiveBounces);
+    }
+
     if (a_stage == 0) {
       frame.m_width  = Math::max(1U, static_cast<uint32_t>(T(m_settings.m_width) * m_previewScale));
       frame.m_height = Math::max(1U, static_cast<uint32_t>(T(m_settings.m_height) * m_previewScale));
@@ -5620,9 +5776,11 @@ private:
   {
     const bool timed = m_settings.m_viewMode == ViewMode::CostHit || m_settings.m_viewMode == ViewMode::CostCrossing;
 
-    // A cost view traces one ray per pixel, unshaded: the full settings add nothing to it.
-    return a_stage == 1 ||
-           (!timed && (m_settings.m_supersampling > 1U || m_settings.m_shadows || m_settings.m_occlusion));
+    // A cost view traces one ray per pixel, unshaded: the full settings add nothing to it. The physical view's live
+    // frames trace one ray per pixel too (see stageSettings()).
+    const bool rays = m_settings.m_supersampling > 1U && m_settings.m_viewMode != ViewMode::Physical;
+
+    return a_stage == 1 || (!timed && (rays || m_settings.m_shadows || m_settings.m_occlusion));
   }
 
   // Everything a render reads is passed by value, so that a background render never sees the camera or
@@ -7388,6 +7546,21 @@ private:
   std::unique_ptr<Background> m_job;
 
   /**
+   * @brief The final image rendering in the background, or done and not yet taken (see startFinal()).
+   */
+  std::unique_ptr<Background> m_final;
+
+  /**
+   * @brief Where the final image asked for with W is written once done ("" for none).
+   */
+  std::string m_finalFile;
+
+  /**
+   * @brief The most bounces the physical view's live frames trace (the final image traces the settings').
+   */
+  static constexpr uint32_t LiveBounces = 2U;
+
+  /**
    * @brief Whether the overlay shows a menu.
    */
   bool m_overlayOn = false;
@@ -7664,6 +7837,34 @@ inline bool
 Viewer<S>::writeImage(const std::string& a_path)
 {
   return m_core->saveImage(a_path);
+}
+
+template <class S>
+inline void
+Viewer<S>::startFinal(const uint32_t a_width, const uint32_t a_height)
+{
+  m_core->startFinal(a_width, a_height);
+}
+
+template <class S>
+inline void
+Viewer<S>::cancelFinal() noexcept
+{
+  m_core->cancelFinal();
+}
+
+template <class S>
+inline float
+Viewer<S>::finalProgress() const noexcept
+{
+  return m_core->finalProgress();
+}
+
+template <class S>
+inline bool
+Viewer<S>::takeFinal(Image& a_image)
+{
+  return !m_core->savingFinal() && m_core->takeFinal(a_image);
 }
 
 template <class S>

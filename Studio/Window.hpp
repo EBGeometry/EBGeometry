@@ -36,6 +36,7 @@
 #include "Demo.hpp"
 #include "EBGeometry.hpp"
 #include "Panels.hpp"
+#include "Png.hpp"
 #include "Source/EBGeometry_LanguageEdit.hpp"
 #include "Theme.hpp"
 #include "portable-file-dialogs.h"
@@ -146,6 +147,10 @@ public:
 
     if (m_frame != nullptr) {
       SDL_DestroyTexture(m_frame);
+    }
+
+    if (m_finalTexture != nullptr) {
+      SDL_DestroyTexture(m_finalTexture);
     }
 
     if (m_colorbar != nullptr) {
@@ -631,6 +636,13 @@ public:
           break;
         }
         case SDL_KEYDOWN: {
+          // F12, the final image: a key of the studio's, which the viewer does not know.
+          if (event.key.keysym.sym == SDLK_F12 && !io.WantTextInput) {
+            this->renderFinal(a_viewer);
+
+            break;
+          }
+
           Render::Key key = Render::Key::A;
 
           if (!Render::ViewerDetail::keyOf(event.key.keysym, key)) {
@@ -836,6 +848,7 @@ public:
 
       menuBar(a_viewer);
       layout(a_viewer, a_model);
+      finalPane(a_viewer);
       statusBar(a_viewer);
       question(a_viewer);
       dialogs();
@@ -2418,7 +2431,7 @@ private:
 
       ImGui::Separator();
 
-      if (ImGui::MenuItem("Save the frame as an image", "W")) {
+      if (ImGui::MenuItem("Save the final image as a PPM image", "W")) {
         a_viewer.key(Render::Key::W, none);
       }
 
@@ -2477,6 +2490,10 @@ private:
 
       if (ImGui::MenuItem("Reset the camera", "R")) {
         a_viewer.key(Render::Key::R, none);
+      }
+
+      if (ImGui::MenuItem("Render image", "F12")) {
+        this->renderFinal(a_viewer);
       }
 
       ImGui::Separator();
@@ -2917,7 +2934,9 @@ private:
       ImGui::BeginChild("view");
       ImGui::PushItemWidth(0.55F * ImGui::GetContentRegionAvail().x);
       PanelsDetail::heading("Render");
-      renderPane(a_viewer);
+      if (renderPane(a_viewer)) {
+        this->renderFinal(a_viewer);
+      }
 
       if constexpr (hasRegionVisibility<S>) {
         PanelsDetail::heading("Exploded view");
@@ -6675,6 +6694,134 @@ private:
     ImGui::End();
   }
 
+  // The final image: the frame as the camera stands, at the settings' full quality, rendered by the viewer in the
+  // background, at the frame's size or the one asked for in its window, which opens to show it.
+  template <class S>
+  void
+  renderFinal(EBGeometry::Render::Viewer<S>& a_viewer)
+  {
+    const bool sized = !m_finalAtFrame;
+
+    a_viewer.startFinal(sized ? uint32_t(m_finalSize[0]) : 0U, sized ? uint32_t(m_finalSize[1]) : 0U);
+
+    m_showFinal = true;
+  }
+
+  // The final image's window: its size, its progress (and Cancel), the image once done, and Save. A finished image is
+  // taken from the viewer even with the window closed, which it then opens.
+  template <class S>
+  void
+  finalPane(EBGeometry::Render::Viewer<S>& a_viewer)
+  {
+    EBGeometry::Render::Image image;
+
+    if (a_viewer.takeFinal(image)) {
+      if (m_finalTexture != nullptr) {
+        SDL_DestroyTexture(m_finalTexture);
+      }
+
+      m_finalImage   = std::move(image);
+      m_finalTexture = SDL_CreateTexture(m_screen,
+                                         SDL_PIXELFORMAT_RGBA8888,
+                                         SDL_TEXTUREACCESS_STATIC,
+                                         int(m_finalImage.m_width),
+                                         int(m_finalImage.m_height));
+
+      if (m_finalTexture != nullptr) {
+        SDL_UpdateTexture(m_finalTexture, nullptr, m_finalImage.m_pixels.data(), 4 * int(m_finalImage.m_width));
+      }
+
+      m_showFinal = true;
+
+      this->note("final image rendered (" + std::to_string(m_finalImage.m_width) + " x " +
+                 std::to_string(m_finalImage.m_height) + ")");
+    }
+
+    if (!m_showFinal) {
+      return;
+    }
+
+    ImGui::SetNextWindowSize(ImVec2(40.0F * ImGui::GetFontSize(), 30.0F * ImGui::GetFontSize()),
+                             ImGuiCond_FirstUseEver);
+
+    if (ImGui::Begin("Final image", &m_showFinal)) {
+      ImGui::Checkbox("The frame's size", &m_finalAtFrame);
+
+      if (!m_finalAtFrame) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(10.0F * ImGui::GetFontSize());
+
+        if (ImGui::InputInt2("Size", m_finalSize)) {
+          m_finalSize[0] = std::clamp(m_finalSize[0], 16, 16384);
+          m_finalSize[1] = std::clamp(m_finalSize[1], 16, 16384);
+        }
+      }
+
+      const float progress = a_viewer.finalProgress();
+
+      if (progress >= 0.0F) {
+        if (ImGui::Button("Cancel")) {
+          a_viewer.cancelFinal();
+        }
+
+        ImGui::SameLine();
+        ImGui::ProgressBar(progress, ImVec2(-1.0F, 0.0F));
+      }
+      else {
+        if (ImGui::Button("Render")) {
+          this->renderFinal(a_viewer);
+        }
+
+        ImGui::SameLine();
+        ImGui::BeginDisabled(m_finalTexture == nullptr);
+
+        if (ImGui::Button("Save...")) {
+          this->saveFinal();
+        }
+
+        ImGui::EndDisabled();
+      }
+
+      // The image, as large as the window lets it be without changing its shape.
+      if (m_finalTexture != nullptr) {
+        const ImVec2 room  = ImGui::GetContentRegionAvail();
+        const float  wide  = float(m_finalImage.m_width);
+        const float  high  = float(m_finalImage.m_height);
+        const float  scale = std::max(0.0F, std::min(room.x / wide, room.y / high));
+
+        ImGui::Image(ImTextureRef(ImTextureID(reinterpret_cast<intptr_t>(m_finalTexture))),
+                     ImVec2(scale * wide, scale * high));
+      }
+    }
+
+    ImGui::End();
+  }
+
+  // The final image saved under a name chosen in a dialog: a PNG image, or a PPM image for a name ending in .ppm.
+  void
+  saveFinal()
+  {
+    std::string       answer;
+    const std::string path =
+      this->demoFile(answer)
+        ? answer
+        : pfd::save_file("Save the final image",
+                         "image.png",
+                         {"PNG images (.png)", "*.png", "PPM images (.ppm)", "*.ppm", "All files", "*"})
+            .result();
+
+    if (path.empty()) {
+      return;
+    }
+
+    const std::string extension = std::filesystem::path(path).extension().string();
+    const bool        ppm       = extension == ".ppm" || extension == ".PPM";
+    const std::string file      = (extension.empty()) ? path + ".png" : path;
+    const bool written = ppm ? EBGeometry::Render::writeImage(m_finalImage, file) : Png::write(m_finalImage, file);
+
+    this->note(written ? "saved " + file : "could not write " + file);
+  }
+
   // The demo's part of each frame (nothing without one): its input, its items, its overlay, its recording, and the
   // window closed when it ends or fails.
   void
@@ -6760,6 +6907,14 @@ private:
 
   // The answer being typed to the viewer's question.
   char m_answer[256] = {};
+
+  // The final image (renderFinal()): its window shown, the image and its texture, and the size asked for (the frame's
+  // when m_finalAtFrame).
+  bool                      m_showFinal = false;
+  EBGeometry::Render::Image m_finalImage;
+  SDL_Texture*              m_finalTexture = nullptr;
+  bool                      m_finalAtFrame = true;
+  int                       m_finalSize[2] = {1920, 1080};
 
   // The colorbar of a cost view, its size (screen units) and the frame it was made for.
   SDL_Texture* m_colorbar      = nullptr;
