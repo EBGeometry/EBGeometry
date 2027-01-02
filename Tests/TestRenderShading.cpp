@@ -1179,6 +1179,107 @@ TEMPLATE_TEST_CASE("Render: in the physical view, a clear solid of index 1 lets 
   CHECK(differing(bent, hidden) > size * size / 20);
 }
 
+TEMPLATE_TEST_CASE("Render: in the physical view, traced glass keeps the light that a clear solid reflects and "
+                   "refracts, and shows the floor in its reflection",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(0.5));
+
+  Render::Camera<T> camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  camera.m_pitch = T(30);
+
+  constexpr uint32_t size = 48;
+
+  // A white clear solid, lit by nothing but a plain gray backdrop: whatever share of each ray reflects or refracts,
+  // every path ends in the backdrop, so every pixel is the backdrop's gray, traced or not (to the outline's noise).
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  settings.m_colorBy        = Render::ColorBy::Uniform;
+  settings.m_color          = Vec3(T(1), T(1), T(1));
+  settings.m_background     = Vec3(T(0.5), T(0.5), T(0.5));
+  settings.m_lightIntensity = T(0);
+  settings.m_ambient        = T(0);
+  settings.m_fillIntensity  = T(0);
+  settings.m_supersampling  = 4;
+
+  REQUIRE(Render::finishByName("clear", settings.m_finish));
+
+  for (const bool traced : {false, true}) {
+    INFO("traced " << traced);
+
+    settings.m_tracedGlass = traced;
+
+    Render::Image image;
+
+    (void)Render::Renderer<T>(settings).render(sphere, camera, image);
+
+    const Channels gray = channels(image.at(0, 0));
+
+    size_t off   = 0;
+    int    worst = 0;
+    long   drift = 0;
+
+    for (const uint32_t pixel : image.m_pixels) {
+      const Channels c = channels(pixel);
+
+      const int d = std::max(std::abs(c.r - gray.r), std::max(std::abs(c.g - gray.g), std::abs(c.b - gray.b)));
+
+      off += (d > 2) ? 1U : 0U;
+      worst = std::max(worst, d);
+      drift += c.g - gray.g;
+    }
+
+    // Traced, a whole number of each pixel's rays reflect where they meet the solid alike, so the pixel adds up to the
+    // gray; on its outline, where they meet it at very different angles, a pixel is some levels off, either way, and
+    // the image as a whole keeps its light.
+    CHECK(off <= (traced ? size_t(2 * size) : 0U));
+    CHECK(worst <= (traced ? 16 : 2));
+    CHECK(std::abs(double(drift)) <= 0.5 * double(size * size));
+  }
+
+  // Lit, over a floor: traced, the solid's reflections show the floor where they showed the backdrop, and nothing
+  // changes away from it.
+  settings = physicalScene<T>(size);
+
+  settings.m_floor         = true;
+  settings.m_floorStyle    = Render::FloorStyle::Grid;
+  settings.m_colorBy       = Render::ColorBy::Uniform;
+  settings.m_color         = Vec3(T(1), T(1), T(1));
+  settings.m_background    = Vec3::zeros();
+  settings.m_supersampling = 4;
+
+  REQUIRE(Render::finishByName("clear", settings.m_finish));
+
+  Render::Image plain;
+  Render::Image traced;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, plain);
+
+  settings.m_tracedGlass = true;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, traced);
+
+  CHECK(differing(plain, traced) > size_t(size));
+  const auto green = [](const Render::Image& a_image) {
+    long sum = 0;
+
+    for (const uint32_t pixel : a_image.m_pixels) {
+      sum += channels(pixel).g;
+    }
+
+    return sum;
+  };
+
+  CHECK(green(traced) > green(plain));
+  CHECK(plain.at(0, 0) == traced.at(0, 0));
+  CHECK(Render::toCode(camera, settings).find("m_tracedGlass = true") != std::string::npos);
+}
+
 TEMPLATE_TEST_CASE("Render: in the physical view, wear and brushing change a surface, and a key without a finish of "
                    "its own takes the settings' finish",
                    "[Render]",

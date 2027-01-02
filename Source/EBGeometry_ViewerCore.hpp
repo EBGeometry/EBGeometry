@@ -540,8 +540,9 @@ class Core;
  * update(), and shows frame() when frameNumber() moved, with marks() over it. A preview renders inside update(), at a
  * resolution adapted to keep it at a few tens of milliseconds; once nothing has moved for a moment, the frame is
  * refined on a background thread the viewer owns, and the next change cancels it, so that the host's loop never waits.
- * In the physical view, these live frames trace one ray per pixel and few bounces; the settings' full quality is
- * rendered only as a final image (startFinal()), on another background thread, which the host takes when done.
+ * In the physical view, these live frames trace one ray per pixel, few bounces and no traced glass; the settings' full
+ * quality is rendered only as a final image (startFinal()), on another background thread, which the host takes when
+ * done.
  * Input coordinates are in the frame's pixels (the host scales them from its window). Not thread-safe: one thread
  * calls every member.
  * @tparam S Shape type (see isShape); a view of regions (RegionView) enables the domains, the surface groups and the
@@ -822,9 +823,9 @@ public:
 
   /**
    * @brief Starts the final image: the frame as the camera stands, rendered once at the settings' full quality (in the
-   * physical view, the rays per pixel and the bounces that its live frames leave out), on the viewer's background
-   * thread. The live refinement waits while it runs; a change of the camera or the settings does not stop it. A second
-   * call replaces the first.
+   * physical view, the rays per pixel, the bounces and the traced glass that its live frames leave out), on the
+   * viewer's background thread. The live refinement waits while it runs; a change of the camera or the settings does
+   * not stop it. A second call replaces the first.
    * @param[in] a_width  Its width (0: the frame's).
    * @param[in] a_height Its height (0: the frame's).
    */

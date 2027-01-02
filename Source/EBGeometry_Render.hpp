@@ -1091,6 +1091,16 @@ struct Settings
   uint32_t m_bounces = 6;
 
   /**
+   * @brief In ViewMode::Physical, whether what a clear solid reflects is traced as what it refracts is: each of a
+   * pixel's rays follows the reflection or the refraction, a share of them reflecting (the reflectance, kept between a
+   * quarter and three quarters) and each path weighted by its share, so that the floor, the shape and the solid's
+   * inside are seen in its reflections. Off, a reflection sees only the backdrop and the lights, which is noiseless at
+   * one ray per pixel; on, it needs several (m_supersampling) to look even. The last bounce sees the backdrop either
+   * way.
+   */
+  bool m_tracedGlass = false;
+
+  /**
    * @brief Every entry of m_primitiveColors unset.
    * @return The table.
    */

@@ -33,11 +33,12 @@ resolution without shadows, then with the full settings. Moving the camera, or c
 refinement at once, so the window always answers. The window can be resized, and renders at its size in
 pixels.
 
-In the physical view, the frames the window shows trace one ray per pixel and at most two bounces, whatever the
-settings ask for: their rays per pixel and bounces are a final image's, which W renders in the background and saves.
-The window goes on answering meanwhile, and its title shows how far the image has come. A program holding a
-``Viewer`` starts a final image with ``startFinal()``, at the frame's size or another, and takes it with
-``takeFinal()``, which answers true once it is done; ``finalProgress()`` tells how far it has come.
+In the physical view, the frames the window shows trace one ray per pixel and at most two bounces, without traced
+glass, whatever the settings ask for: their rays per pixel, bounces and traced glass are a final image's, which W
+renders in the background and saves. The window goes on answering meanwhile, and its title shows how far the image
+has come. A program holding a ``Viewer`` starts a final image with ``startFinal()``, at the frame's size or another,
+and takes it with ``takeFinal()``, which answers true once it is done; ``finalProgress()`` tells how far it has
+come.
 
 An overlay at the top left shows the frame (its size and time, the hits) and what is picked, then a row of
 menus of keys (F1 to F6, or Tab to step through them), each listing its keys with what they set now. H shows

@@ -139,6 +139,13 @@ The view block
      - no floor under the object
    * - ``smooth_normals = false``
      - a triangle mesh shaded face by face, instead of as the smooth surface it approximates
+   * - ``supersampling = 4``
+     - rays per pixel along each axis (4 x 4 here), from 1 to 15
+   * - ``bounces = 8``
+     - the most reflections and refractions the physical view follows a ray through, from 0 to 64 (6 by default)
+   * - ``traced_glass = true``
+     - the physical view traces what clear solids reflect (the floor, the object), not only the backdrop; it needs
+       several rays per pixel to look even
    * - ``units = "mm"``
      - the length a model's numbers are in, as a viewer labels its rulers and readouts; the language itself has no
        units, and nothing is scaled by it
