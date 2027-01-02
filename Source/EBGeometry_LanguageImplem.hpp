@@ -647,7 +647,8 @@ using Spec = ArgSpec;
 inline const std::vector<std::string>&
 finishFields()
 {
-  static const std::vector<std::string> fields{"metallic", "roughness", "transmission", "ior", "wear", "brush", "abbe"};
+  static const std::vector<std::string> fields{
+    "metallic", "roughness", "transmission", "ior", "wear", "brush", "abbe", "thin"};
 
   return fields;
 }
@@ -690,6 +691,14 @@ lightFields()
 inline bool
 setFinishField(Render::Finish<double>& a_finish, const std::string_view a_field, const double a_value)
 {
+  // The thin wall is a flag, true for any value but 0.
+  if (a_field == "thin") {
+    a_finish.m_thin = a_value != 0.0;
+
+    return true;
+  }
+
+  // The numeric fields, in the order finishFields() names them first; its flags (thin) are set above.
   double* const fields[] = {&a_finish.m_metallic,
                             &a_finish.m_roughness,
                             &a_finish.m_transmission,
@@ -698,7 +707,7 @@ setFinishField(Render::Finish<double>& a_finish, const std::string_view a_field,
                             &a_finish.m_brush,
                             &a_finish.m_abbe};
 
-  for (size_t f = 0; f < finishFields().size(); f++) {
+  for (size_t f = 0; f < sizeof(fields) / sizeof(fields[0]); f++) {
     if (a_field == finishFields()[f]) {
       *fields[f] = a_value;
 
@@ -1196,9 +1205,13 @@ Model<T>::namesFor(const ExprIndex<T>&                                          
           finishes[name] = finish;
         }
       }
-      if (fields && !field.empty() && value->m_type == Properties::Type::Number) {
+      const bool number = value->m_type == Properties::Type::Number;
+      const bool flag   = value->m_type == Properties::Type::Bool && field == "thin";
+
+      if (fields && !field.empty() && (number || flag)) {
         Render::Finish<double> finish = finishes.count(name) != 0 ? finishes[name] : Render::Finish<double>();
 
+        // A bool is held as a number, 1 or 0.
         if (LanguageDetail::setFinishField(finish, field, value->m_number)) {
           finishes[name] = finish;
         }
@@ -5245,7 +5258,10 @@ private:
                                                "traced_glass",
                                                "caustics",
                                                "caustic_rays",
-                                               "caustic_size"};
+                                               "caustic_size",
+                                               "xray_colored",
+                                               "ghost",
+                                               "focus"};
 
     const ExprIndex<T>& index = *m_model.m_index;
 
@@ -5312,6 +5328,22 @@ private:
         continue;
       }
 
+      // The part a look-inside view shows solid, by a name a color may be given to.
+      if (key == "focus") {
+        const Properties::Value& value = *view.find(key);
+
+        if (value.m_type != Properties::Type::String) {
+          this->warning(where, "view: focus names a region, a material, a surface label or a surface group, in quotes");
+        }
+        else if (std::find(names.begin(), names.end(), value.m_string) == names.end()) {
+          this->warning(where,
+                        "view: focus: no region, material, surface label or surface group is named '" + value.m_string +
+                          "'" + LanguageDetail::suggest(value.m_string, names));
+        }
+
+        continue;
+      }
+
       // The view a model opens in: one of those that show it.
       if (key == "mode") {
         static const std::vector<std::string> modes{"shaded", "physical", "xray", "depth"};
@@ -5331,7 +5363,8 @@ private:
 
       // Whether a triangle mesh is shaded as the smooth surface it approximates, and whether the physical view traces
       // what a clear solid reflects and gathers the light it bends onto the floor.
-      if (key == "smooth_normals" || key == "traced_glass" || key == "caustics") {
+      if (key == "smooth_normals" || key == "traced_glass" || key == "caustics" || key == "xray_colored" ||
+          key == "ghost") {
         if (view.find(key)->m_type != Properties::Type::Bool) {
           this->warning(where, "view: " + key + " is true or false");
         }
@@ -5472,7 +5505,10 @@ private:
                     "view: '" + a_key + "': '" + field + "' is no field of a finish" +
                       LanguageDetail::suggest(field, fields));
     }
-    else if (value.m_type != Properties::Type::Number) {
+    else if (field == "thin" && value.m_type != Properties::Type::Bool) {
+      this->warning(value.m_span, "view: '" + a_key + "' is true or false");
+    }
+    else if (field != "thin" && value.m_type != Properties::Type::Number) {
       this->warning(value.m_span, "view: '" + a_key + "' is a number");
     }
   }

@@ -4116,6 +4116,20 @@ private:
         a_viewer.pointerUp(m_frameMenuAt.x, m_frameMenuAt.y, Render::Button::Right, Render::Modifiers(), 1);
       }
 
+      // Looking inside what is picked (see PanelsDetail::lookInsideKey()).
+      {
+        const auto picked = a_viewer.selection();
+        const bool key =
+          picked.m_picked && picked.m_hit.m_primitive != Render::Settings<ShapePrecision<S>>::NoPrimitive;
+
+        if (ImGui::MenuItem("Look inside the pick", nullptr, false, key)) {
+          auto settings = a_viewer.settings();
+
+          PanelsDetail::lookInsideKey(settings, picked.m_hit.m_primitive);
+          a_viewer.setSettings(settings);
+        }
+      }
+
       ImGui::EndPopup();
     }
 

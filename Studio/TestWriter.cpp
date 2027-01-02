@@ -1458,6 +1458,19 @@ TEST_CASE("Writer: a finish is written as the named finish closest to it and the
 
   CHECK(Studio::finishEntries("lens", finish) ==
         std::vector<std::string>{"finish.lens = \"clear\"", "finish.lens.ior = 1.46", "finish.lens.abbe = 58"});
+
+  // A thin wall: the named one by its name; a clear finish made thin, its flag as true.
+  REQUIRE(Render::finishByName("thin_glass", finish));
+
+  CHECK(Studio::finishEntries("pane", finish) == std::vector<std::string>{"finish.pane = \"thin_glass\""});
+
+  REQUIRE(Render::finishByName("clear", finish));
+
+  finish.m_thin = true;
+  finish.m_ior  = 1.33;
+
+  CHECK(Studio::finishEntries("bubble", finish, "clear") ==
+        std::vector<std::string>{"finish.bubble = \"clear\"", "finish.bubble.ior = 1.33", "finish.bubble.thin = true"});
 }
 
 TEST_CASE("Writer: a name's finish entries are replaced, taken out or added, and the rest of the view block kept",

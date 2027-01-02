@@ -165,13 +165,19 @@ The view block
    * - ``finish.NAME = "FINISH"``
      - how a name's surfaces take the light in the physical view, one of the named finishes:
        ``polished_metal``, ``metal``, ``brushed_metal``, ``worn_metal``, ``rough_metal``, ``glossy``, ``satin``,
-       ``matte``, ``rubber``, ``weathered``, ``clear``, ``frosted`` or ``liquid`` (see :ref:`Chap:ImplemRender`);
+       ``matte``, ``rubber``, ``weathered``, ``clear``, ``frosted``, ``liquid`` or ``thin_glass`` (see
+       :ref:`Chap:ImplemRender`);
        given to the same names as colors, and colored by region, a region without one takes its material's. A
        name without one takes the default finish, a dielectric of medium roughness.
    * - ``finish.NAME.FIELD = x``
      - one field of a name's finish, over its named finish or over the default one: ``metallic``,
        ``roughness``, ``transmission`` and ``wear`` and ``brush`` from 0 to 1, ``ior`` (the index of refraction,
-       1.5 for glass, 1.33 for water) and ``abbe`` (the Abbe number of its dispersion, 0 for none)
+       1.5 for glass, 1.33 for water), ``abbe`` (the Abbe number of its dispersion, 0 for none) and ``thin``
+       (``true`` for a thin wall, which bends nothing)
+   * - ``focus = "NAME"``, ``xray_colored = true``, ``ghost = true``
+     - looking inside: the region, material, surface label or surface group shown solid (the first run of keys it
+       names in the viewer's coloring); the x-ray in the surfaces' colors, with the focus solid; and the physical view
+       with everything but the focus a ghost, clear thin-walled glass in its color
    * - ``mode = "NAME"``
      - the view a viewer opens the model in: ``shaded`` (the default), ``physical`` (lit by the finishes),
        ``xray`` or ``depth``

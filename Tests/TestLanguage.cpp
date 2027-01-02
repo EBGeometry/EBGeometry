@@ -714,6 +714,45 @@ TEMPLATE_TEST_CASE("Language: finishes in the view block, named or set field by 
   CHECK(!wrong.names().finishOf(RegionColoring::Material, 1, finish));
 }
 
+TEMPLATE_TEST_CASE("Language: the view block takes the look-inside keys and a thin wall, and warns about a focus on "
+                   "nothing and a thin wall that is not true or false",
+                   "[Language]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T = TestType;
+
+  Pool pool(hostMemoryResource());
+
+  const std::string model = "ebg 1\nmaterial red\nmaterial blu\nobject overlay {\n  region r1 = sphere((0, 0, 0), 1) "
+                            "material red\n  region r2 = sphere((2, 0, 0), 1) material blu\n}\n";
+
+  const auto clean = Language::parse<T>(model + "view { xray_colored = true, ghost = true, focus = \"blu\", "
+                                                "finish.red = \"thin_glass\", finish.blu = \"clear\", "
+                                                "finish.blu.thin = true }\n",
+                                        "test.ebg",
+                                        pool);
+
+  CHECK(clean.warnings().empty());
+
+  Render::Finish<double> finish;
+
+  REQUIRE(clean.names().finishOf(RegionColoring::Material, 0, finish));
+  CHECK(finish.m_thin);
+  CHECK(finish.m_transmission == 1.0);
+  REQUIRE(clean.names().finishOf(RegionColoring::Material, 1, finish));
+  CHECK(finish.m_thin);
+
+  const auto wrong =
+    Language::parse<T>(model + "view { focus = \"green\", finish.red.thin = 1, ghost = 2 }\n", "test.ebg", pool);
+
+  const auto& warnings = wrong.warnings();
+
+  REQUIRE(warnings.size() == 3U);
+  CHECK_THAT(warnings[0].m_message, Catch::Matchers::ContainsSubstring("focus: no region, material"));
+  CHECK_THAT(warnings[1].m_message, Catch::Matchers::ContainsSubstring("'finish.red.thin' is true or false"));
+  CHECK_THAT(warnings[2].m_message, Catch::Matchers::ContainsSubstring("ghost is true or false"));
+}
+
 TEMPLATE_TEST_CASE("Language: the view block takes the physical view's exposure and tone map, and warns about a tone "
                    "map that does not exist and an exposure out of range",
                    "[Language]",

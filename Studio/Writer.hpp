@@ -2000,17 +2000,24 @@ finishEntries(const std::string&                        a_name,
 {
   const std::vector<std::string>& fields = EBGeometry::Language::LanguageDetail::finishFields();
 
+  // The fields in finishFields()'s order, the thin wall's flag as 1 or 0.
   const auto valuesOf = [](const EBGeometry::Render::Finish<double>& a_f) {
-    return std::array<double, 7>{
-      a_f.m_metallic, a_f.m_roughness, a_f.m_transmission, a_f.m_ior, a_f.m_wear, a_f.m_brush, a_f.m_abbe};
+    return std::array<double, 8>{a_f.m_metallic,
+                                 a_f.m_roughness,
+                                 a_f.m_transmission,
+                                 a_f.m_ior,
+                                 a_f.m_wear,
+                                 a_f.m_brush,
+                                 a_f.m_abbe,
+                                 a_f.m_thin ? 1.0 : 0.0};
   };
-  const auto apart = [](const std::array<double, 7>& a_a, const std::array<double, 7>& a_b, const size_t a_f) {
+  const auto apart = [](const std::array<double, 8>& a_a, const std::array<double, 8>& a_b, const size_t a_f) {
     return std::abs(a_a[a_f] - a_b[a_f]) > 1e-6;
   };
 
-  const std::array<double, 7> wanted = valuesOf(a_finish);
+  const std::array<double, 8> wanted = valuesOf(a_finish);
 
-  const auto distance = [&](const std::array<double, 7>& a_base) {
+  const auto distance = [&](const std::array<double, 8>& a_base) {
     size_t count = 0;
 
     for (size_t f = 0; f < wanted.size(); f++) {
@@ -2020,7 +2027,7 @@ finishEntries(const std::string&                        a_name,
     return count;
   };
 
-  std::array<double, 7> base  = valuesOf(EBGeometry::Render::Finish<double>());
+  std::array<double, 8> base  = valuesOf(EBGeometry::Render::Finish<double>());
   size_t                least = distance(base);
   std::string           named;
 
@@ -2069,7 +2076,10 @@ finishEntries(const std::string&                        a_name,
 
       std::snprintf(value, sizeof(value), "%.4g", wanted[f]);
 
-      entries.push_back("finish." + a_name + "." + fields[f] + " = " + value);
+      // The thin wall is a flag.
+      const std::string given = (fields[f] == "thin") ? std::string(wanted[f] != 0.0 ? "true" : "false") : value;
+
+      entries.push_back("finish." + a_name + "." + fields[f] + " = " + given);
     }
   }
 

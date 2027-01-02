@@ -4513,7 +4513,8 @@ private:
                                                 T(finish.m_ior),
                                                 T(finish.m_wear),
                                                 T(finish.m_brush),
-                                                T(finish.m_abbe)};
+                                                T(finish.m_abbe),
+                                                finish.m_thin};
           m_settings.m_hasFinish[i] = true;
         }
         else {

@@ -482,8 +482,8 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in every look o
   }
 }
 
-TEMPLATE_TEST_CASE("Render: the device render matches the host's in the depth and x-ray views, and with a hidden "
-                   "primitive, a filled part and peeled surfaces",
+TEMPLATE_TEST_CASE("Render: the device render matches the host's in the depth and x-ray views, the colored x-ray "
+                   "with a focus, and with a hidden primitive, a filled part and peeled surfaces",
                    "[Render][gpu]",
                    EBGEOMETRY_TEST_PRECISIONS)
 {
@@ -514,7 +514,7 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the depth an
   base.m_height        = 32;
   base.m_supersampling = 1;
 
-  std::vector<Render::Settings<T>> cases(6, base);
+  std::vector<Render::Settings<T>> cases(7, base);
 
   cases[0].m_viewMode        = Render::ViewMode::Depth;
   cases[1].m_viewMode        = Render::ViewMode::XRay;
@@ -523,6 +523,10 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the depth an
   cases[4].m_peel            = 1U;
   cases[5].m_peel            = 2U;
   cases[5].m_viewMode        = Render::ViewMode::Depth;
+  cases[6].m_viewMode        = Render::ViewMode::XRay;
+  cases[6].m_xrayColored     = true;
+  cases[6].m_focusPrimitive  = 1U;
+  cases[6].m_colorBy         = Render::ColorBy::Primitive;
 
   for (const Render::Settings<T>& settings : cases) {
     const Render::Renderer<T> renderer(settings);
@@ -571,8 +575,8 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the depth an
 
 TEMPLATE_TEST_CASE(
   "Render: the device render matches the host's in the physical view: metal, clear, worn, brushed and "
-  "dispersive finishes, over a mirror floor under the clouds or in the studio's softboxes, cut, exposed and tone "
-  "mapped, and lit by lights",
+  "dispersive finishes, a ghost, over a mirror floor under the clouds or in the studio's softboxes, cut, exposed and "
+  "tone mapped, and lit by lights",
   "[Render][gpu]",
   EBGEOMETRY_TEST_PRECISIONS)
 {
@@ -632,6 +636,12 @@ TEMPLATE_TEST_CASE(
       settings.m_causticRays = 128;
       settings.m_causticSize = 64;
     }
+    // The box a ghost around the clear sphere in focus.
+    if (variant == 3) {
+      settings.m_ghost          = true;
+      settings.m_focusPrimitive = 1U;
+    }
+
     // Brushed metal and a polished sphere reflecting all four of the studio's softboxes.
     if (variant == 2) {
       settings.m_exposure  = T(-0.5);

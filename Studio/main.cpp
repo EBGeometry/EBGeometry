@@ -841,6 +841,42 @@ raysPerSide(const Language::Properties& a_view, const uint32_t a_fallback)
   return uint32_t(std::lround(std::clamp(a_view.number("supersampling", double(a_fallback)), 1.0, 15.0)));
 }
 
+// The keys a name stands for in the settings' coloring: those the name's color would color. Found by giving the name a
+// color no model gives (a negative one) on a copy of the names.
+std::vector<uint32_t>
+keysNamed(const RegionNames& a_names, const std::string& a_name, const RegionColoring a_coloring)
+{
+  RegionNames           names = a_names;
+  const Vec3T<double>   mark(-2.0, -3.0, -5.0);
+  std::vector<uint32_t> keys;
+
+  names.setColor(a_name, mark);
+
+  for (uint32_t k = 0; k < Render::Settings<T>::PrimitiveColors; k++) {
+    Vec3T<double> color;
+
+    if (names.colorOf(a_coloring, k, color) && color == mark) {
+      keys.push_back(k);
+    }
+  }
+
+  return keys;
+}
+
+// Focus the first run of keys a name stands for (see keysNamed()); none when it stands for none.
+void
+focusOn(const RegionNames& a_names, const std::string& a_name, Render::Settings<T>& a_settings)
+{
+  const std::vector<uint32_t> keys = keysNamed(a_names, a_name, a_settings.m_regions.m_coloring);
+
+  a_settings.m_focusPrimitive = keys.empty() ? Render::Settings<T>::NoPrimitive : keys.front();
+  a_settings.m_focusCount     = 1U;
+
+  for (size_t i = 1; i < keys.size() && keys[i] == keys.front() + uint32_t(i); i++) {
+    a_settings.m_focusCount++;
+  }
+}
+
 // The camera and settings a model's view block gives, over the viewer's defaults: regions colored by material, and the
 // camera fitted to the shape, or to its bounded part (a_part, see boundedPart()) when it has no bounds of its own.
 template <class S>
@@ -936,6 +972,15 @@ viewOf(const Language::Model<T>&        a_model,
   a_settings.m_bounces       = uint32_t(std::lround(
     std::clamp(view.number("bounces", double(a_settings.m_bounces)), 0.0, double(Render::Settings<T>::MaxBounces))));
   a_settings.m_tracedGlass   = view.flag("traced_glass", a_settings.m_tracedGlass);
+
+  // Looking inside: the x-ray in the surfaces' colors, the physical view's ghosts, and the focus by the name of what it
+  // shows solid (the first run of keys that name colors in the view's coloring).
+  a_settings.m_xrayColored = view.flag("xray_colored", a_settings.m_xrayColored);
+  a_settings.m_ghost       = view.flag("ghost", a_settings.m_ghost);
+
+  if (view.has("focus")) {
+    focusOn(a_model.names(), view.string("focus", std::string()), a_settings);
+  }
 
   // The caustic pass, and its rays and map size, rounded into the renderer's ranges.
   a_settings.m_caustics = view.flag("caustics", a_settings.m_caustics);
@@ -1073,6 +1118,37 @@ lookOf(const Render::Settings<T>& a_settings)
   return std::nullopt;
 }
 
+// A name that stands for the focus (see focusOn()): the view block's own, else a material's or a surface label's;
+// empty when none does.
+std::string
+focusName(const Language::Model<T>& a_model, const Render::Settings<T>& a_settings)
+{
+  std::vector<std::string> candidates{a_model.view().string("focus", std::string())};
+
+  const auto& index = a_model.index();
+
+  for (uint32_t m = 0; m < index.getNumMaterialLabels(); m++) {
+    candidates.push_back(index.getMaterialLabelName(MaterialLabelId(m)));
+  }
+  for (uint32_t l = 0; l < index.getNumSurfaceLabels(); l++) {
+    candidates.push_back(index.getSurfaceLabelName(SurfaceLabelId(l)));
+  }
+
+  for (const std::string& name : candidates) {
+    Render::Settings<T> focused = a_settings;
+
+    if (!name.empty()) {
+      focusOn(a_model.names(), name, focused);
+    }
+    if (!name.empty() && focused.m_focusPrimitive == a_settings.m_focusPrimitive &&
+        focused.m_focusCount == a_settings.m_focusCount) {
+      return name;
+    }
+  }
+
+  return std::string();
+}
+
 // The current view as a view block to paste into the model: the camera as the window holds it, the background where
 // it is not the default, and the model's colors as its view block gives them.
 std::string
@@ -1192,6 +1268,20 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   }
   if (a_settings.m_causticSize != settings.m_causticSize) {
     text += ", caustic_size = " + std::to_string(a_settings.m_causticSize);
+  }
+  // Looking inside: the x-ray's colors, the ghosts, and the focus by a name that stands for it, if one does.
+  if (a_settings.m_xrayColored) {
+    text += ", xray_colored = true";
+  }
+  if (a_settings.m_ghost) {
+    text += ", ghost = true";
+  }
+  if (a_settings.m_focusPrimitive != Render::Settings<T>::NoPrimitive) {
+    const std::string name = focusName(a_model, a_settings);
+
+    if (!name.empty()) {
+      text += ", focus = \"" + name + "\"";
+    }
   }
   // The view shown, when it is one a model opens in (see viewOf()) other than the shaded one: a cost view, which no
   // model opens in, is left out.
@@ -1420,7 +1510,8 @@ render(const Options& a_options, Pool& a_pool)
                                                   T(finish.m_ior),
                                                   T(finish.m_wear),
                                                   T(finish.m_brush),
-                                                  T(finish.m_abbe)};
+                                                  T(finish.m_abbe),
+                                                  finish.m_thin};
       settings.m_hasFinish[i] = true;
     }
   }

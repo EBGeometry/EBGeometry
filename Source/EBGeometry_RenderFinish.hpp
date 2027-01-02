@@ -68,16 +68,24 @@ struct Finish
    * rays follows one of them, so the colors separate only with Settings::m_supersampling above 1.
    */
   T m_abbe = T(0);
+
+  /**
+   * @brief A thin-walled solid (transmissive only): a pane, a bottle's wall, a bubble. It reflects by the Fresnel term
+   * of m_ior, but lets light through unbent, tinted halfway towards its color at each surface it crosses rather than by
+   * depth; it disperses nothing and focuses no caustics.
+   */
+  bool m_thin = false;
 };
 
 /**
  * @brief How many named finishes there are (see finishName(), finishByName()).
  */
-inline constexpr uint32_t NumFinishes = 13;
+inline constexpr uint32_t NumFinishes = 14;
 
 /**
  * @brief A named finish's name, as the .ebg view block writes it: "polished_metal", "metal", "brushed_metal",
- * "worn_metal", "rough_metal", "glossy", "satin", "matte", "rubber", "weathered", "clear", "frosted" or "liquid". Each
+ * "worn_metal", "rough_metal", "glossy", "satin", "matte", "rubber", "weathered", "clear", "frosted", "liquid" or
+ * "thin_glass" (clear and thin-walled, Finish::m_thin). Each
  * takes the surface's color, so one finish serves many materials (a metal in gold or in steel gray).
  * @param[in] a_finish The finish's number, from 0 to NumFinishes - 1.
  * @return Its name, or an empty string past the last.
@@ -88,7 +96,8 @@ finishName(uint32_t a_finish) noexcept;
 
 /**
  * @brief The named finish of a name (see finishName()).
- * @details Sets every field of a_finish; none of the named finishes disperses (m_abbe 0).
+ * @details Sets every field of a_finish; none of the named finishes disperses (m_abbe 0), and only "thin_glass" is
+ * thin-walled.
  * @tparam T Floating-point precision.
  * @param[in]  a_name   The name.
  * @param[out] a_finish The finish, if the name is one; unchanged otherwise.
@@ -141,6 +150,11 @@ struct NamedFinish
    * @brief Finish::m_brush.
    */
   double m_brush;
+
+  /**
+   * @brief Finish::m_thin.
+   */
+  bool m_thin;
 };
 
 /**
@@ -152,19 +166,20 @@ EBGEOMETRY_HOST
 inline const NamedFinish&
 namedFinish(const uint32_t a_finish) noexcept
 {
-  static const NamedFinish finishes[NumFinishes] = {{"polished_metal", 1.0, 0.05, 0.0, 1.5, 0.0, 0.0},
-                                                    {"metal", 1.0, 0.25, 0.0, 1.5, 0.0, 0.0},
-                                                    {"brushed_metal", 1.0, 0.35, 0.0, 1.5, 0.0, 1.0},
-                                                    {"worn_metal", 1.0, 0.35, 0.0, 1.5, 0.6, 0.0},
-                                                    {"rough_metal", 1.0, 0.6, 0.0, 1.5, 0.0, 0.0},
-                                                    {"glossy", 0.0, 0.1, 0.0, 1.5, 0.0, 0.0},
-                                                    {"satin", 0.0, 0.35, 0.0, 1.5, 0.0, 0.0},
-                                                    {"matte", 0.0, 0.7, 0.0, 1.5, 0.0, 0.0},
-                                                    {"rubber", 0.0, 0.9, 0.0, 1.5, 0.0, 0.0},
-                                                    {"weathered", 0.0, 0.8, 0.0, 1.5, 0.5, 0.0},
-                                                    {"clear", 0.0, 0.0, 1.0, 1.5, 0.0, 0.0},
-                                                    {"frosted", 0.0, 0.4, 1.0, 1.5, 0.0, 0.0},
-                                                    {"liquid", 0.0, 0.0, 1.0, 1.33, 0.0, 0.0}};
+  static const NamedFinish finishes[NumFinishes] = {{"polished_metal", 1.0, 0.05, 0.0, 1.5, 0.0, 0.0, false},
+                                                    {"metal", 1.0, 0.25, 0.0, 1.5, 0.0, 0.0, false},
+                                                    {"brushed_metal", 1.0, 0.35, 0.0, 1.5, 0.0, 1.0, false},
+                                                    {"worn_metal", 1.0, 0.35, 0.0, 1.5, 0.6, 0.0, false},
+                                                    {"rough_metal", 1.0, 0.6, 0.0, 1.5, 0.0, 0.0, false},
+                                                    {"glossy", 0.0, 0.1, 0.0, 1.5, 0.0, 0.0, false},
+                                                    {"satin", 0.0, 0.35, 0.0, 1.5, 0.0, 0.0, false},
+                                                    {"matte", 0.0, 0.7, 0.0, 1.5, 0.0, 0.0, false},
+                                                    {"rubber", 0.0, 0.9, 0.0, 1.5, 0.0, 0.0, false},
+                                                    {"weathered", 0.0, 0.8, 0.0, 1.5, 0.5, 0.0, false},
+                                                    {"clear", 0.0, 0.0, 1.0, 1.5, 0.0, 0.0, false},
+                                                    {"frosted", 0.0, 0.4, 1.0, 1.5, 0.0, 0.0, false},
+                                                    {"liquid", 0.0, 0.0, 1.0, 1.33, 0.0, 0.0, false},
+                                                    {"thin_glass", 0.0, 0.0, 1.0, 1.5, 0.0, 0.0, true}};
 
   return finishes[a_finish];
 }
@@ -194,6 +209,7 @@ finishByName(const std::string_view a_name, Finish<T>& a_finish) noexcept
       a_finish.m_wear         = T(named.m_wear);
       a_finish.m_brush        = T(named.m_brush);
       a_finish.m_abbe         = T(0);
+      a_finish.m_thin         = named.m_thin;
 
       return true;
     }
