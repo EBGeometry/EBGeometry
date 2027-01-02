@@ -158,6 +158,11 @@ The view block
    * - ``mode = "NAME"``
      - the view a viewer opens the model in: ``shaded`` (the default), ``physical`` (lit by the finishes),
        ``xray`` or ``depth``
+   * - ``exposure = 0.5``
+     - the physical view's exposure in stops, from -32 to 32 (0 by default): +1 doubles its light, -1 halves it
+   * - ``tone = "NAME"``
+     - how the physical view maps its light onto the screen: ``shoulder`` (the default) or ``filmic``, a film-like
+       curve for scenes much brighter in places than elsewhere
 
 Limits
 ------

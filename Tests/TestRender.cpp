@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <functional>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -648,6 +649,12 @@ TEST_CASE("Render: rejects an image without pixels, bad supersampling, a degener
      "Render::Renderer: the fill light's intensity must not be negative (-0.5)"},
     {[](auto& a_settings, auto&) { a_settings.m_shoulder = T(1.5); },
      "Render::Renderer: the shoulder must be from 0 to 1 (1.5)"},
+    {[](auto& a_settings, auto&) { a_settings.m_exposure = std::numeric_limits<T>::infinity(); },
+     "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (inf, 0)"},
+    {[](auto& a_settings, auto&) { a_settings.m_exposure = T(40); },
+     "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (40, 0)"},
+    {[](auto& a_settings, auto&) { a_settings.m_toneMap = Render::ToneMap(7); },
+     "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (0, 7)"},
     {[](auto& a_settings, auto&) { a_settings.m_insideSaturation = T(1.5); },
      "Render::Renderer: the saturation and brightness kept from inside must be from 0 to 1 (1.5, 0.55)"},
     {[](auto& a_settings, auto&) { a_settings.m_insideBrightness = T(-0.5); },

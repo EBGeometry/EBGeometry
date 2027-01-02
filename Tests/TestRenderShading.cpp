@@ -1356,3 +1356,107 @@ TEMPLATE_TEST_CASE("Render: toCode() writes the physical view's finishes and bou
   CHECK(code.find("m_finishes[0]") == std::string::npos);
   CHECK(code.find("m_finish.m_roughness") == std::string::npos);
 }
+
+TEMPLATE_TEST_CASE("Render: in the physical view, the exposure scales the light in stops before the tone map, the "
+                   "shoulder or the filmic curve",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  constexpr uint32_t size = 16;
+
+  // A corner pixel misses the sphere and sees the plain background: its value, exposed and tone mapped, is known in
+  // closed form.
+  Render::Settings<T> settings = physicalScene<T>(size);
+
+  const double background[3] = {0.1, 0.3, 0.5};
+
+  settings.m_background = Vec3(T(background[0]), T(background[1]), T(background[2]));
+
+  // The two curves, written out: the shoulder above s = 0.8, and the fitted ACES curve.
+  const auto shoulder = [](const double a_c) {
+    const double s = 0.8;
+
+    return (a_c <= s) ? a_c : (a_c >= 2.0 - s) ? 1.0 : a_c - (a_c - s) * (a_c - s) / (4.0 * (1.0 - s));
+  };
+  const auto filmic = [](const double a_c) {
+    return std::min(1.0, std::max(0.0, a_c * (2.51 * a_c + 0.03) / (a_c * (2.43 * a_c + 0.59) + 0.14)));
+  };
+  const auto level = [](const double a_c) { return int(255.0 * std::pow(a_c, 1.0 / 2.2) + 0.5); };
+
+  struct Case
+  {
+    double          exposure;
+    Render::ToneMap toneMap;
+  };
+
+  for (const Case& c : {Case{0.0, Render::ToneMap::Shoulder},
+                        Case{1.0, Render::ToneMap::Shoulder},
+                        Case{-1.0, Render::ToneMap::Shoulder},
+                        Case{0.0, Render::ToneMap::Filmic},
+                        Case{1.5, Render::ToneMap::Filmic}}) {
+    INFO("exposure " << c.exposure << ", " << Render::toneMapName(c.toneMap));
+
+    settings.m_exposure = T(c.exposure);
+    settings.m_toneMap  = c.toneMap;
+
+    Render::Image image;
+
+    (void)Render::Renderer<T>(settings).render(sphere, camera, image);
+
+    const Channels pixel  = channels(image.at(0, 0));
+    const int      got[3] = {pixel.r, pixel.g, pixel.b};
+
+    for (int k = 0; k < 3; k++) {
+      const double x        = std::exp2(c.exposure) * background[k];
+      const double expected = (c.toneMap == Render::ToneMap::Filmic) ? filmic(x) : shoulder(x);
+
+      CHECK(std::abs(got[k] - level(expected)) <= 1);
+    }
+  }
+}
+
+TEMPLATE_TEST_CASE("Render: the exposure and the tone map change only the physical view, and toCode() writes them",
+                   "[Render]",
+                   EBGEOMETRY_TEST_PRECISIONS)
+{
+  using T    = TestType;
+  using Vec3 = Vec3T<T>;
+
+  const SphereSDF<T> sphere(Vec3::zeros(), T(1));
+  const auto         camera = Render::Camera<T>::fit(sphere.computeBoundingVolume());
+
+  Render::Settings<T> settings = plain<T>(24);
+
+  Render::Image before;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, before);
+
+  settings.m_exposure = T(2);
+  settings.m_toneMap  = Render::ToneMap::Filmic;
+
+  Render::Image after;
+
+  (void)Render::Renderer<T>(settings).render(sphere, camera, after);
+
+  CHECK(before.m_pixels == after.m_pixels);
+
+  const std::string code = Render::toCode(Render::Camera<T>(), settings);
+
+  CHECK(code.find("settings.m_exposure = T(2);\n") != std::string::npos);
+  CHECK(code.find("settings.m_toneMap = EBGeometry::Render::ToneMap::Filmic;\n") != std::string::npos);
+
+  // At their defaults, neither is written.
+  const std::string defaults = Render::toCode(Render::Camera<T>(), Render::Settings<T>());
+
+  CHECK(defaults.find("m_exposure") == std::string::npos);
+  CHECK(defaults.find("m_toneMap") == std::string::npos);
+
+  CHECK(std::string(Render::toneMapName(Render::ToneMap::Shoulder)) == "shoulder");
+  CHECK(std::string(Render::toneMapName(Render::ToneMap::Filmic)) == "filmic");
+}

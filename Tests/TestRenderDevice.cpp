@@ -570,7 +570,7 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the depth an
 }
 
 TEMPLATE_TEST_CASE("Render: the device render matches the host's in the physical view: metal, clear, worn, brushed and "
-                   "dispersive finishes, over a mirror floor under the clouds, and cut",
+                   "dispersive finishes, over a mirror floor under the clouds, cut, exposed and tone mapped",
                    "[Render][gpu]",
                    EBGEOMETRY_TEST_PRECISIONS)
 {
@@ -617,6 +617,15 @@ TEMPLATE_TEST_CASE("Render: the device render matches the host's in the physical
     REQUIRE(Render::finishByName(sphere[variant], settings.m_finishes[1]));
 
     settings.m_hasFinish[1] = true;
+
+    // Exposed up through the filmic curve, and down through the shoulder.
+    if (variant == 1) {
+      settings.m_exposure = T(0.7);
+      settings.m_toneMap  = Render::ToneMap::Filmic;
+    }
+    if (variant == 2) {
+      settings.m_exposure = T(-0.5);
+    }
 
     if (variant == 3) {
       settings.m_finishes[1].m_abbe = T(30);

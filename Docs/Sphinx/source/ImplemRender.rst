@@ -83,6 +83,12 @@ default.
      - In the physical view: the finish of every surface, the finishes of the first ``Settings::PrimitiveColors``
        keys that have their own (colored by primitive), and how many reflections and refractions a ray is followed
        through (6). See `The physical view`_.
+   * - ``m_exposure``, ``m_toneMap``
+     - In the physical view: the exposure in stops (0, from -32 to 32; +1 doubles the light, -1 halves it), and how
+       the exposed light is mapped onto the screen: ``ToneMap::Shoulder`` (the default, the curve ``m_shoulder``
+       sets) or ``Filmic``, a film-like curve with darker shadows and a long roll-off in the highlights, for scenes
+       much brighter in places than elsewhere, which also darkens white a little (``toneMapName()`` gives their
+       names). Both apply to everything the camera sees, the backdrop included.
    * - ``m_colorBy``, ``m_color``, ``m_primitiveColors``
      - How surfaces are colored: ``ColorBy::Normal`` (the default), ``Uniform`` (in ``m_color``) or
        ``Primitive``, by ``HitT::m_primitive`` (a tape's leaf, a mesh's face); ``m_primitiveColors`` gives the
@@ -196,6 +202,12 @@ and a rough surface blurs both over a pixel's rays, so the physical view wants s
 (``m_supersampling``). The color of a surface is the one it has in the other views; the finish adds only how it
 takes the light. The physical view has a kernel of its own, so the other views run the same code with or without
 it; each reflection or refraction it follows costs about another trace of the scene.
+
+The light a pixel receives is exposed and tone mapped as a camera would: ``m_exposure`` scales it in stops, and
+``m_toneMap`` maps it onto the screen, either with the shoulder the other views use (``ToneMap::Shoulder``, the
+default) or with a film-like curve (``ToneMap::Filmic``) that keeps detail in the bright parts of a scene much brighter
+in places than elsewhere. The defaults leave the image as computed. In a model's view block they are ``exposure`` and
+``tone`` (see :ref:`Sec:LanguageView`).
 
 Thirteen named finishes cover the usual surfaces, each in the surface's own color: ``polished_metal``, ``metal``,
 ``brushed_metal``, ``worn_metal``, ``rough_metal``, ``glossy``, ``satin``, ``matte``, ``rubber``, ``weathered``,

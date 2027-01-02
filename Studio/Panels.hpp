@@ -1046,6 +1046,25 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     changed                  = true;
   }
 
+  // The physical view's exposure, in stops, and how its light is mapped onto the screen.
+  if (settings.m_viewMode == Render::ViewMode::Physical) {
+    changed = PanelsDetail::slider("Exposure", settings.m_exposure, -3.0F, 3.0F, "%+.1f stops") || changed;
+    changed = PanelsDetail::resetTo("exposure", settings.m_exposure, defaults.m_exposure) || changed;
+
+    std::vector<std::string> tones;
+
+    for (uint8_t t = 0; t < Render::NumToneMaps; t++) {
+      tones.emplace_back(Render::toneMapName(Render::ToneMap(t)));
+    }
+
+    int tone = static_cast<int>(settings.m_toneMap);
+
+    if (PanelsDetail::combo("Tone", tone, tones)) {
+      settings.m_toneMap = static_cast<Render::ToneMap>(tone);
+      changed            = true;
+    }
+  }
+
   if (PanelsDetail::section("Light")) {
     const bool lightChanged =
       settings.m_lightFromCamera != defaults.m_lightFromCamera ||

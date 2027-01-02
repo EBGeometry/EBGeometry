@@ -5198,6 +5198,8 @@ private:
                                                "floor",
                                                "floor_style",
                                                "mode",
+                                               "exposure",
+                                               "tone",
                                                "units"};
 
     const ExprIndex<T>& index = *m_model.m_index;
@@ -5257,6 +5259,34 @@ private:
                         "view: mode is \"shaded\", \"physical\", \"xray\" or \"depth\"" +
                           (value.m_type == Properties::Type::String ? LanguageDetail::suggest(value.m_string, modes)
                                                                     : std::string()));
+        }
+
+        continue;
+      }
+
+      // The physical view's exposure, in stops: a number the renderer takes.
+      if (key == "exposure") {
+        const Properties::Value& value = *view.find(key);
+
+        if (value.m_type != Properties::Type::Number || !(value.m_number >= -32.0 && value.m_number <= 32.0)) {
+          this->warning(where, "view: exposure is a number of stops from -32 to 32");
+        }
+
+        continue;
+      }
+
+      // The physical view's tone map, by name.
+      if (key == "tone") {
+        static const std::vector<std::string> tones{"shoulder", "filmic"};
+
+        const Properties::Value& value = *view.find(key);
+
+        if (value.m_type != Properties::Type::String ||
+            std::find(tones.begin(), tones.end(), value.m_string) == tones.end()) {
+          this->warning(where,
+                        "view: tone is \"shoulder\" or \"filmic\"" + (value.m_type == Properties::Type::String
+                                                                        ? LanguageDetail::suggest(value.m_string, tones)
+                                                                        : std::string()));
         }
 
         continue;
