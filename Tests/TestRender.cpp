@@ -655,6 +655,15 @@ TEST_CASE("Render: rejects an image without pixels, bad supersampling, a degener
      "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (40, 0)"},
     {[](auto& a_settings, auto&) { a_settings.m_toneMap = Render::ToneMap(7); },
      "Render::Renderer: the exposure must be from -32 to 32, and the tone map one of ToneMap's (0, 7)"},
+    {[](auto& a_settings, auto&) { a_settings.m_causticRays = 0; },
+     "Render::Renderer: the caustic pass's rays and map size must be from 1 to 4096, and its extent positive (0, 256, "
+     "1)"},
+    {[](auto& a_settings, auto&) { a_settings.m_causticSize = 5000; },
+     "Render::Renderer: the caustic pass's rays and map size must be from 1 to 4096, and its extent positive (512, "
+     "5000, 1)"},
+    {[](auto& a_settings, auto&) { a_settings.m_causticExtent = T(0); },
+     "Render::Renderer: the caustic pass's rays and map size must be from 1 to 4096, and its extent positive (512, "
+     "256, 0)"},
     {[](auto& a_settings, auto&) { a_settings.m_numLights = 9; }, "Render::Renderer: there are at most 8 lights (9)"},
     {[](auto& a_settings, auto&) {
        a_settings.m_numLights             = 1;

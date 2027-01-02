@@ -930,6 +930,13 @@ viewOf(const Language::Model<T>&        a_model,
     std::clamp(view.number("bounces", double(a_settings.m_bounces)), 0.0, double(Render::Settings<T>::MaxBounces))));
   a_settings.m_tracedGlass   = view.flag("traced_glass", a_settings.m_tracedGlass);
 
+  // The caustic pass, and its rays and map size, rounded into the renderer's ranges.
+  a_settings.m_caustics = view.flag("caustics", a_settings.m_caustics);
+  a_settings.m_causticRays =
+    uint32_t(std::lround(std::clamp(view.number("caustic_rays", double(a_settings.m_causticRays)), 1.0, 4096.0)));
+  a_settings.m_causticSize =
+    uint32_t(std::lround(std::clamp(view.number("caustic_size", double(a_settings.m_causticSize)), 1.0, 4096.0)));
+
   // The view the model opens in, among those that show it rather than what tracing it costs.
   if (view.has("mode")) {
     const Render::ViewMode modes[] = {
@@ -1156,6 +1163,15 @@ viewText(const Language::Model<T>& a_model, const Render::Camera<T>& a_camera, c
   }
   if (a_settings.m_tracedGlass) {
     text += ", traced_glass = true";
+  }
+  if (a_settings.m_caustics) {
+    text += ", caustics = true";
+  }
+  if (a_settings.m_causticRays != settings.m_causticRays) {
+    text += ", caustic_rays = " + std::to_string(a_settings.m_causticRays);
+  }
+  if (a_settings.m_causticSize != settings.m_causticSize) {
+    text += ", caustic_size = " + std::to_string(a_settings.m_causticSize);
   }
   // The view shown, when it is one a model opens in (see viewOf()) other than the shaded one: a cost view, which no
   // model opens in, is left out.

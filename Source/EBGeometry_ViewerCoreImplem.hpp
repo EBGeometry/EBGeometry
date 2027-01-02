@@ -5729,11 +5729,12 @@ private:
     }
 
     // The live frames of the physical view leave out what only a final image is worth waiting for: they trace one ray
-    // per pixel and at most two bounces, and glass reflects the backdrop only.
+    // per pixel and at most two bounces, glass reflects the backdrop only, and no caustic pass runs before them.
     if (a_stage < 3 && frame.m_viewMode == ViewMode::Physical) {
       frame.m_supersampling = 1;
       frame.m_bounces       = Math::min(frame.m_bounces, LiveBounces);
       frame.m_tracedGlass   = false;
+      frame.m_caustics      = false;
     }
 
     if (a_stage == 0) {

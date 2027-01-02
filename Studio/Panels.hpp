@@ -1270,6 +1270,22 @@ renderPane(EBGeometry::Render::Viewer<S>& a_viewer)
     // What clear solids reflect traced as what they refract (needs several rays per pixel to look even).
     changed = ImGui::Checkbox("Traced glass", &settings.m_tracedGlass) || changed;
 
+    // The light clear solids bend onto the floor, from a pass before the image: its rays per light, along each side.
+    changed = ImGui::Checkbox("Caustics", &settings.m_caustics) || changed;
+
+    if (settings.m_caustics) {
+      ImGui::SameLine();
+
+      int causticRays = static_cast<int>(settings.m_causticRays);
+
+      ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8.0F);
+
+      if (ImGui::SliderInt("rays per light, squared", &causticRays, 64, 2048)) {
+        settings.m_causticRays = static_cast<uint32_t>(causticRays);
+        changed                = true;
+      }
+    }
+
     asked = ImGui::Button("Render image");
 
     ImGui::SameLine();

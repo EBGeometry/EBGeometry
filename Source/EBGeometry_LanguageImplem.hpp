@@ -5240,7 +5240,10 @@ private:
                                                "smooth_normals",
                                                "supersampling",
                                                "bounces",
-                                               "traced_glass"};
+                                               "traced_glass",
+                                               "caustics",
+                                               "caustic_rays",
+                                               "caustic_size"};
 
     const ExprIndex<T>& index = *m_model.m_index;
 
@@ -5325,8 +5328,8 @@ private:
       }
 
       // Whether a triangle mesh is shaded as the smooth surface it approximates, and whether the physical view traces
-      // what a clear solid reflects.
-      if (key == "smooth_normals" || key == "traced_glass") {
+      // what a clear solid reflects and gathers the light it bends onto the floor.
+      if (key == "smooth_normals" || key == "traced_glass" || key == "caustics") {
         if (view.find(key)->m_type != Properties::Type::Bool) {
           this->warning(where, "view: " + key + " is true or false");
         }
@@ -5334,13 +5337,15 @@ private:
         continue;
       }
 
-      // The rays per pixel along each axis, and the physical view's most bounces: whole numbers in the renderer's
-      // ranges.
-      if (key == "supersampling" || key == "bounces") {
+      // The rays per pixel along each axis, the physical view's most bounces, and its caustic pass's rays and map
+      // size: whole numbers in the renderer's ranges.
+      if (key == "supersampling" || key == "bounces" || key == "caustic_rays" || key == "caustic_size") {
         const Properties::Value& value = *view.find(key);
 
-        const int low  = (key == "supersampling") ? 1 : 0;
-        const int high = (key == "supersampling") ? 15 : int(Render::Settings<double>::MaxBounces);
+        const int low  = (key == "bounces") ? 0 : 1;
+        const int high = (key == "supersampling") ? 15
+                         : (key == "bounces")     ? int(Render::Settings<double>::MaxBounces)
+                                                  : 4096;
 
         if (value.m_type != Properties::Type::Number || !(value.m_number >= low && value.m_number <= high) ||
             value.m_number != std::floor(value.m_number)) {

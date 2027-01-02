@@ -624,6 +624,13 @@ TEMPLATE_TEST_CASE(
       settings.m_exposure = T(0.7);
       settings.m_toneMap  = Render::ToneMap::Filmic;
     }
+
+    // The clear sphere's caustics on the floor, from the key light and the lights.
+    if (variant == 1 || variant == 4) {
+      settings.m_caustics    = true;
+      settings.m_causticRays = 128;
+      settings.m_causticSize = 64;
+    }
     if (variant == 2) {
       settings.m_exposure = T(-0.5);
     }
